@@ -1,0 +1,98 @@
+{
+  "2026-11-17": {
+    "sholat_wajib": {
+      "subuh": true,
+      "dzuhur": true,
+      "ashar": true,
+      "maghrib": true,
+      "isya": true
+    },
+    "sholat_sunnah": {
+      "tahajud": true,
+      "taubat": true,
+      "hajat": true,
+      "dhuha": true,
+      "jumat": false
+    }
+  },
+  "2026-11-18": {
+    "sholat_wajib": {
+      "subuh": true,
+      "dzuhur": true,
+      "ashar": true,
+      "maghrib": false,
+      "isya": true
+    },
+    "sholat_sunnah": {
+      "tahajud": true,
+      "taubat": true,
+      "hajat": true,
+      "dhuha": true,
+      "jumat": false
+    }
+  },
+  "2026-11-19": {
+    "sholat_wajib": {
+      "subuh": true,
+      "dzuhur": true,
+      "ashar": false,
+      "maghrib": true,
+      "isya": true
+    },
+    "sholat_sunnah": {
+      "tahajud": true,
+      "taubat": true,
+      "hajat": true,
+      "dhuha": true,
+      "jumat": false
+    }
+  },
+  "2026-11-20": {
+    "sholat_wajib": {
+      "subuh": true,
+      "dzuhur": true,
+      "ashar": true,
+      "maghrib": false,
+      "isya": true
+    },
+    "sholat_sunnah": {
+      "tahajud": true,
+      "taubat": true,
+      "hajat": true,
+      "dhuha": true,
+      "jumat": true
+    }
+  },
+  "2026-11-21": {
+    "sholat_wajib": {
+      "subuh": true,
+      "dzuhur": true,
+      "ashar": false,
+      "maghrib": false,
+      "isya": false
+    },
+    "sholat_sunnah": {
+      "tahajud": true,
+      "taubat": true,
+      "hajat": true,
+      "dhuha": true,
+      "jumat": false
+    }
+  },
+  "2026-11-22": {
+    "sholat_wajib": {
+      "subuh": true,
+      "dzuhur": false,
+      "ashar": false,
+      "maghrib": false,
+      "isya": false
+    },
+    "sholat_sunnah": {
+      "tahajud": true,
+      "taubat": true,
+      "hajat": true,
+      "dhuha": false,
+      "jumat": false
+    }
+  }
+}

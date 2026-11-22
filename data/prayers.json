@@ -1,0 +1,298 @@
+{
+  "subuh": {
+    "name": "Sholat Subuh",
+    "icon": "🌅",
+    "theme": "Rezeki Pagi, Kesehatan & Imun, Belajar CPNS",
+    "bacaan_sunnah": [
+      {
+        "title": "1. Istighfar & Keselamatan",
+        "latin": "\"Astaghfirullahal 'azhim alladzi la ilaha illa huwal hayyul qayyumu wa atubu ilaih.\" (3x)\n\"Allahumma antas salam wa minkas salam, tabarakta ya dzal jalali wal ikram.\"",
+        "arti": "Aku memohon ampun kepada Allah Yang Maha Agung, tiada Tuhan selain Dia Yang Maha Hidup lagi Maha Berdiri Sendiri, dan aku bertaubat kepada-Nya. Ya Allah, Engkau adalah pemberi keselamatan dan dari-Mu keselamatan, Maha Suci Engkau wahai Pemilik keagungan dan kemuliaan."
+      },
+      {
+        "title": "2. Doa Khusus Setelah Subuh (Ilmu, Rezeki & Amal)",
+        "latin": "\"Allahumma inni as-aluka 'ilman nafi'an, wa rizqan thayyiban, wa 'amalan mutaqabbalan.\"",
+        "arti": "Ya Allah, sungguh aku memohon kepada-Mu ilmu yang bermanfaat, rezeki yang halal dan baik, serta amal yang diterima."
+      },
+      {
+        "title": "3. Ayat Kursi (QS. Al-Baqarah: 255)",
+        "latin": "\"Allahu laa ilaaha illaa huwal hayyul qayyuum, laa ta'khudzuhu sinatuw wa laa nauum. Lahuu maa fis-samaawaati wa maa fil-ardh. Man dzalladzii yasyfa'u 'indahuu illaa bi-idznih. Ya'lamu maa baina aidiihim wa maa khalfahum, wa laa yuhiithuuna bisyai-in min 'ilmihii illaa bimaa syaa-a. Wasi'a kursiyyuhus-samaawaati wal-ardh, wa laa ya-uuduhuu hifzhuhumaa, wa huwal 'aliyyul 'azhiim.\"",
+        "arti": "Allah, tidak ada Tuhan selain Dia. Yang Maha Hidup, Yang terus-menerus mengurus (makhluk-Nya), tidak mengantuk dan tidak tidur. Milik-Nya apa yang ada di langit dan di bumi. Tidak ada yang dapat memberi syafaat di sisi-Nya tanpa izin-Nya. Dia mengetahui apa yang di hadapan mereka dan di belakang mereka, dan mereka tidak mengetahui sesuatu apa pun tentang ilmu-Nya melainkan apa yang Dia kehendaki. Kursi-Nya meliputi langit dan bumi. Dan Dia tidak merasa berat memelihara keduanya, dan Dia Maha Tinggi, Maha Besar."
+      },
+      {
+        "title": "4. Tasbih, Tahmid, Takbir & Penutup Dzikir",
+        "latin": "- \"Subhanallah\" (33x) — Maha Suci Allah\n- \"Alhamdulillah\" (33x) — Segala Puji Bagi Allah\n- \"Allahu Akbar\" (33x) — Allah Maha Besar\n- Penggenap 100 (1x):\n  \"Laa ilaaha illallaahu wahdahu laa syariika lah, lahul mulku wa lahul hamdu wa huwa 'alaa kulli syai-in qadiir.\"",
+        "arti": "Tiada Tuhan selain Allah Yang Maha Esa, tiada sekutu bagi-Nya. Bagi-Nya segala kerajaan dan bagi-Nya segala pujian, dan Dia Maha Kuasa atas segala sesuatu."
+      }
+    ],
+    "pembuka_doa": "Bismillahirrahmanirrahim. Alhamdulillahi rabbil 'alamin. Allahumma sholli 'ala Muhammad wa 'ala ali Muhammad.",
+    "doa_khusus": "Ya Allah, ya Fattah ya Razzaq, di pagi yang berkah ini bukakanlah pintu rezeki yang luas, halal, dan penuh berkah untukku agar aku bisa mengejar ketertinggalan materiku.\n\nYa Allah, karuniakanlah kesehatan prima untuk tubuhku. Kuatkanlah sistem imun dan kekebalan tubuhku, hilangkanlah virus HPV dan kutil dari tubuhku sampai bersih tuntas tanpa sisa. Ringankan dan sembuhkanlah asam lambungku, serta mudahkanlah ikhtiarku menurunkan berat badan hingga ideal dan sehat sesuai tinggi badanku.\n\nBimbinglah aku dalam ikhtiar belajar CPNS hari ini, mudahkanlah aku memahami setiap materi, berikanlah fokus, ketenangan, dan kecerdasan berpikir. Aku serahkan segala urusanku kepada-Mu ya Allah. Aamiin.",
+    "doa_penutup": {
+      "title": "Doa Penutup",
+      "latin": "\"Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar.\"\n\"Washallallahu 'ala nabiyyina Muhammad, walhamdulillahi rabbil 'alamin. Aamiin.\"",
+      "arti": "Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka."
+    }
+  },
+  "dzuhur": {
+    "name": "Sholat Dzuhur",
+    "icon": "☀️",
+    "theme": "Ikhtiar Belajar CPNS, Kepasrahan & Stabilitas Karier/Materi",
+    "bacaan_sunnah": [
+      {
+        "title": "Doa Kemudahan Urusan & Belajar",
+        "latin": "Allahumma la sahla illa ma ja'altahu sahla, wa anta taj'alul hazna idza syi'ta sahla.",
+        "arti": "Ya Allah, tidak ada kemudahan selain apa yang Engkau jadikan mudah, dan Engkau menjadikan kesulitan menjadi mudah jika Engkau menghendakinya."
+      },
+      {
+        "title": "Tasbih, Tahmid, Takbir & Tahlil",
+        "latin": "Subhanallah (33x), Alhamdulillah (33x), Allahu Akbar (33x).\nLa ilaha illallahu wahdahu la syarika lah, lahul mulku wa lahul hamdu wa huwa 'ala kulli syai-in qadir.",
+        "arti": "Maha Suci Allah, Segala Puji bagi Allah, Allah Maha Besar. Tidak ada sesembahan yang berhak disembah selain Allah semata, yang tidak ada sekutu bagi-Nya; milik-Nya kerajaan dan bagi-Nya segala pujian, dan Dia Mahakuasa atas segala sesuatu."
+      }
+    ],
+    "doa_khusus": "Ya Allah ya Mudabbiral umur, aku berserah diri sepenuhnya kepada-Mu. Di siang hari ini aku berikhtiar belajar untuk persiapan seleksi CPNS. Kuatkanlah daya ingatku, tajamkanlah ketelitianku, dan berikanlah ketenangan berpikir dalam memahami setiap soal dan materi. Aku pasrahkan hasil akhirnya kepada-Mu ya Allah, aku berusaha semaksimal mungkin dan aku yakin takdir-Mu adalah yang terbaik.\n\nMudahkanlah jalanku menuju kemandirian dan stabilitas finansial. Baik melalui jalan berkarier di bidang QA (Quality Assurance), peluang pengabdian, maupun jalur terbaik lainnya yang Engkau pilihkan, berkahilah setiap langkahku dan tempatkanlah aku di posisi yang paling sesuai dengan kebaikanku.\n\nJauhkanlah aku dari rasa malas, ragu, jenuh, dan putus asa. Karuniakanlah rezeki yang halal, cukup, dan penuh berkah agar aku bisa mandiri menafkahi diri sendiri, mengejar ketertinggalanku, serta membahagiakan keluargaku. Aamiin.",
+    "doa_penutup": {
+      "title": "Doa Sapu Jagat (QS. Al-Baqarah: 201)",
+      "latin": "Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar.",
+      "arti": "Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka."
+    },
+    "pembuka_doa": "Alhamdulillahi rabbil 'alamin, Allahumma shalli 'ala Muhammad wa 'ala ali Muhammad."
+  },
+  "ashar": {
+    "name": "Sholat Ashar",
+    "icon": "🌤️",
+    "theme": "Ketenangan Pikiran, Asam Lambung Sembuh & Anti-Anxiety",
+    "bacaan_sunnah": [
+      {
+        "section": "DZIKIR PEMBUKA BA'DA SHOLAT",
+        "title": "1. Istighfar (3x)",
+        "latin": "\"Astaghfirullah.\" (Aku memohon ampun kepada Allah)",
+        "arti": "Aku memohon ampun kepada Allah"
+      },
+      {
+        "section": "DZIKIR PEMBUKA BA'DA SHOLAT",
+        "title": "2. Doa Ketenangan & Keselamatan (1x)",
+        "latin": "\"Allahumma antas-salam wa minkas-salam, tabarakta ya dzal jalali wal ikram.\"",
+        "arti": "Ya Allah, Engkau Maha Pemberi keselamatan, dan dari-Mu datang keselamatan. Maha Suci Engkau, wahai Pemilik keagungan dan kemuliaan."
+      },
+      {
+        "section": "DZIKIR PEMBUKA BA'DA SHOLAT",
+        "title": "3. Ayat Kursi (1x)",
+        "latin": "\"Allahu la ilaha illa huwal hayyul qayyum. La ta'khudzuhu sinatuw wa la naum. Lahu ma fis-samawati wa ma fil-ardh. Man dzalladzi yasyfa'u 'indahu illa bi-idznih. Ya'lamu ma baina aidihim wa ma khalfahum, wa la yuhithuna bi syai-im min 'ilmihi illa bima sya'. Wasi'a kursiyyuhus-samawati wal-ardh, wa la ya-uduhu hifzhuhuma wa huwal 'aliyyul 'azhim.\"",
+        "arti": "Allah, tidak ada tuhan selain Dia. Yang Maha Hidup, yang terus-menerus mengurus (makhluk-Nya), tidak mengantuk dan tidak tidur. Milik-Nya apa yang ada di langit dan di bumi. Tidak ada yang dapat memberi syafaat di sisi-Nya tanpa izin-Nya. Dia mengetahui apa yang di hadapan mereka dan apa yang di belakang mereka, dan mereka tidak mengetahui sesuatu pun tentang ilmu-Nya melainkan apa yang Dia kehendaki. Kursi-Nya meliputi langit dan bumi. Dan Dia tidak merasa berat memelihara keduanya, dan Dia Maha Tinggi, Maha Besar."
+      },
+      {
+        "section": "DZIKIR PETANG & DOA SUNNAH",
+        "title": "1. Doa Perlindungan dari Gelisah, Malas & Beban (1x)",
+        "latin": "\"Allahumma inni a'udzu bika minal hammi wal hazan, wa a'udzu bika minal 'ajzi wal kasal, wa a'udzu bika minal jubni wal bukhl, wa a'udzu bika min ghalabatid daini wa qahrir rijal.\"",
+        "arti": "Ya Allah, aku berlindung kepada-Mu dari rasa gelisah dan sedih, dari kelemahan dan kemalasan, dari rasa takut dan kikir, serta dari lilitan utang dan tekanan orang lain."
+      },
+      {
+        "section": "DZIKIR PETANG & DOA SUNNAH",
+        "title": "2. Doa Kesehatan Badan (3x)",
+        "latin": "\"Allahumma 'afini fi badani, Allahumma 'afini fi sam'i, Allahumma 'afini fi bashari, la ilaha illa anta.\"",
+        "arti": "Ya Allah, sehatkanlah badanku, sehatkanlah pendengaranku, sehatkanlah penglihatanku. Tiada Tuhan selain Engkau."
+      },
+      {
+        "section": "DZIKIR PETANG & DOA SUNNAH",
+        "title": "3. Doa Penenang Hati dari Overthinking (7x)",
+        "latin": "\"Hasbiyallahu la ilaha illa huwa, 'alaihi tawakkaltu wa huwa rabbul 'arsyil 'azhim.\"",
+        "arti": "Cukuplah Allah bagiku, tidak ada Tuhan selain Dia. Hanya kepada-Nya aku bertawakal, dan Dia adalah Tuhan pemilik 'Arsy yang agung."
+      },
+      {
+        "section": "DZIKIR PETANG & DOA SUNNAH",
+        "title": "4. Doa Ruqyah Mandiri untuk Asam Lambung (7x)",
+        "latin": "(Letakkan tangan kanan di bagian ulu hati/perut, baca \"Bismillah\" 3x, lalu baca:)\n\"A'udzu billahi wa qudratihi min syarri ma ajidu wa uhadzir.\"",
+        "arti": "Aku berlindung kepada Allah dan kekuasaan-Nya dari keburukan apa yang aku rasakan (sakit fisik) dan apa yang aku khawatirkan (kecemasan)."
+      }
+    ],
+    "pembuka_doa": "Alhamdulillahi rabbil 'alamin, Allahumma shalli 'ala Muhammad wa 'ala ali Muhammad.",
+    "doa_khusus": "Ya Allah ya Salam ya Mu'min, tenangkanlah pikiran dan batinku di sore hari ini. Jauhkanlah aku dari overthinking, ketakutan akan masa depan, dan rasa cemas yang mengganggu jiwaku.\n\nYa Allah ya Syaafi, sembuhkanlah asam lambungku secara total, jadikanlah lambung dan sistem pencernaanku nyaman, tenang, dingin, dan sehat kembali. Karuniakanlah rasa damai di dadaku, kesehatan jasmani yang bugar, dan ringankanlah segala beban yang kupikul hari ini.\n\nYa Allah ya Lathiif ya Waduud, tenangkanlah hatiku dari rasa sepi dan kekhawatiran akan masa depan. Pertemukanlah aku di waktu yang paling tepat dengan jodoh yang bisa menerima masa laluku apa adanya, apapun itu baik dan buruknya, seseorang yang bisa diajak berdiskusi dan diajak ngobrol nyambung, serta menjadi tempatku untuk bersandar melepas lelah dunia. Aamiin.",
+    "doa_penutup": {
+      "title": "Doa Penutup",
+      "latin": "\"Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar. Washallallahu 'ala nabiyyina Muhammad, walhamdulillahi rabbil 'alamin.\"",
+      "arti": "Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka. Semoga shalawat tercurah kepada Nabi kami Muhammad, dan segala puji bagi Allah Tuhan semesta alam."
+    }
+  },
+  "maghrib": {
+    "name": "Sholat Maghrib",
+    "icon": "🌆",
+    "theme": "Ibu Sembuh dari Kanker & Eyang Putri Husnul Khatimah",
+    "bacaan_sunnah": [
+      {
+        "title": "Doa Ampunan & Kasih Sayang Orang Tua",
+        "latin": "Rabbighfirli waliwalidayya warhamhuma kama rabbayani shaghira.",
+        "arti": "Wahai Tuhanku, ampunilah aku dan kedua orang tuaku, dan sayangilah mereka berdua sebagaimana mereka menyayangiku di waktu kecil."
+      },
+      {
+        "title": "Doa Kesembuhan Penyakit Berat (Nabi SAW)",
+        "latin": "Allahumma robban naas, adz-hibil ba's, isyfi antasy-syaafi, laa syifaa-a illaa syifaa-uka, syifaa-an laa yughaadiru saqama.",
+        "arti": "Ya Allah, Tuhan seluruh manusia, hilangkanlah rasa sakit ini, sembuhkanlah karena Engkau Maha Penyembuh, tiada kesembuhan selain kesembuhan-Mu, kesembuhan yang tidak meninggalkan penyakit."
+      }
+    ],
+    "doa_khusus": "Ya Allah ya Syaafi ya Rahman ya Rahim, dengan segala keagungan dan kekuasaan-Mu, angkatlah dan sembuhkanlah secara sempurna penyakit kanker payudara pada Ibu kandungku tercinta. Hancurkanlah sel-sel penyakitnya hingga bersih tuntas tanpa sisa, angkatlah segala rasa sakit dan kelelahan dari tubuhnya, serta karuniakanlah beliau umur yang panjang, sehat wal 'afiat, dan penuh kebahagiaan agar aku sempat berbakti dan membahagiakan beliau di dunia ini.\n\nYa Allah ya Hafizh ya Razzaq, berikanlah kesehatan prima, keselamatan, perlindungan, dan kelapangan rezeki halal bagi Ayahku yang terus berjuang keras menopang dan membimbing langkah hidupku. Berkahilah setiap tetes keringatnya dan lindungilah beliau dari segala mara bahaya.\n\nDan untuk Eyang Putriku tercinta yang telah berpulang ke hadirat-Mu, ya Allah ampunilah segala dosa dan kekhilafannya, luaskanlah dan terangilah alam kuburnya dengan cahaya rahmat-Mu, jadikanlah kuburnya taman dari taman surga-Mu, dan kumpulkanlah kami kembali bersama beliau di surga Firdaus-Mu kelak. Aamiin ya Rabbal 'alamin.",
+    "doa_penutup": {
+      "title": "Doa Sapu Jagat (QS. Al-Baqarah: 201)",
+      "latin": "Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar.",
+      "arti": "Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka."
+    },
+    "pembuka_doa": "Alhamdulillahi rabbil 'alamin, Allahumma shalli 'ala Muhammad wa 'ala ali Muhammad."
+  },
+  "isya": {
+    "name": "Sholat Isya",
+    "icon": "🌌",
+    "theme": "Jodoh yang Menerima Apa Adanya & Nyambung, Kedamaian Tidur",
+    "bacaan_sunnah": [
+      {
+        "title": "Doa Pasangan Penyejuk Hati",
+        "latin": "Rabbana hab lana min azwajina wa dzurriyyatina qurrata a'yun, waj'alna lil muttaqina imama.",
+        "arti": "Wahai Tuhan kami, anugerahkanlah kepada kami pasangan dan keturunan kami sebagai penyejuk hati kami, dan jadikanlah kami pemimpin bagi orang-orang yang bertakwa."
+      },
+      {
+        "title": "Doa Perlindungan Malam Hari",
+        "latin": "A'udzu bikalimatillahit tammati min syarri ma khalaq. (3x)\nBismillahi la yadhurru ma'asmihi syai-un fil ardhi wa la fis sama-i wa huwas sami'ul 'alim. (3x)",
+        "arti": "Aku berlindung dengan kalimat-kalimat Allah yang sempurna dari kejahatan makhluk-Nya... Dengan nama Allah yang bersama nama-Nya tidak ada sesuatu pun yang membahayakan..."
+      }
+    ],
+    "doa_khusus": "Ya Allah ya Wadud ya Jami'an naas, Dzat Yang Maha Menyatukan hati hamba-hamba-Nya. Jika telah tiba waktu yang terbaik menurut ketetapan-Mu, pertemukanlah aku dengan jodoh dan pasangan hidup sejatiku yang sholeh/ah, beriman, dewasa, dan berakhlak mulia.\n\nHadirkanlah pasangan yang berhati lapang, yang bisa menerima masa laluku apa adanya, apapun itu baik dan buruknya dengan tulus dan penuh kasih sayang. Pasangan yang bisa diajak berdiskusi dan diajak ngobrol nyambung, sefrekuensi, saling memahami, serta menjadi tempatku untuk bersandar, berbagi cerita, dan saling menguatkan dalam ketaatan kepada-Mu.\n\nYa Rabb, di malam yang tenang ini, bersihkanlah pikiranku dari rasa gelisah dan overthinking. Bentengilah diriku dari godaan maksiat dan dorongan buruk PMO di jam rawan malam. Karuniakanlah tidur yang nyenyak dan pulas, serta bangunkanlah aku esok hari dalam keadaan jiwa dan raga yang segar beribadah kepada-Mu. Aamiin ya Rabbal 'alamin.",
+    "doa_penutup": {
+      "title": "Doa Sapu Jagat (QS. Al-Baqarah: 201)",
+      "latin": "Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar.",
+      "arti": "Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka."
+    },
+    "pembuka_doa": "Alhamdulillahi rabbil 'alamin, Allahumma shalli 'ala Muhammad wa 'ala ali Muhammad."
+  },
+  "tahajud": {
+    "name": "Sholat Tahajud",
+    "icon": "🌙",
+    "theme": "Taubat & Lepas PMO, Kesembuhan Ibu & Keluarga, Kesehatan Total, Jodoh All-In, Lolos CPNS & Wishlist Impian",
+    "bacaan_sunnah": [
+      {
+        "title": "Doa Tahajud Nabi Muhammad SAW",
+        "latin": "Allahumma lakal hamdu anta nurus samawati wal ardh wa man fihinna, wa lakal hamdu anta qayyumus samawati wal ardh wa man fihinna. Antal haqqu, wa wa'dukal haqqu, wa liqa-uka haqqun, wa qaulukal haqqun, wal jannatu haqqun, wan naru haqqun... Allahumma aslamtu, wa bika amantu, wa 'alaika tawakkaltu.",
+        "arti": "Ya Allah, bagi-Mu segala puji, Engkau cahaya langit dan bumi beserta isinya. Bagi-Mu segala puji, Engkau pemelihara langit dan bumi beserta isinya. Engkaulah yang benar, janji-Mu benar... Kepada-Mu aku berserah diri, kepada-Mu aku beriman, dan kepada-Mu aku bertawakkal."
+      },
+      {
+        "title": "Doa Ismul A'zham (Kunci Pembuka Ijabah Doa)",
+        "latin": "Allahumma inni as-aluka bi anni asyhadu annaka antallahu la ilaha illa anta, al-ahadus shamad, alladzi lam yalid wa lam yulad wa lam yakun lahu kufuwan ahad.",
+        "arti": "Ya Allah, sesungguhnya aku memohon kepada-Mu dengan bersaksi bahwa Engkau adalah Allah, tiada Tuhan selain Engkau, Yang Maha Esa, tempat bergantung segala sesuatu, yang tidak beranak dan tidak diperanakkan, dan tiada seorang pun yang setara dengan-Nya."
+      },
+      {
+        "title": "Istighfar Sahar (Dzikir Sepertiga Malam)",
+        "latin": "Astaghfirullahal 'azhim alladzi la ilaha illa huwal hayyul qayyumu wa atubu ilaih. (3x / 33x)",
+        "arti": "Aku memohon ampun kepada Allah Yang Maha Agung, yang tiada Tuhan selain Dia Yang Maha Hidup lagi Maha Berdiri Sendiri, dan aku bertaubat kepada-Nya."
+      }
+    ],
+    "doa_khusus": "Ya Allah ya Hayyu ya Qayyum, Dzat Yang Maha Hidup lagi Maha Berdiri Sendiri. Di sepertiga malam yang sunyi dan hening ini, saat seluruh dunia terlelap, aku datang bersimpuh di hadapan-Mu dengan segala kerendahan dan kehinaan diriku. Aku mengetuk pintu rahmat-Mu yang tak pernah tertutup. Dengarkanlah rintihan jiwa dan munajat pribadiku:\n\n1. **Ampunan Dosa, Taubat Nasuha & Pelepasan PMO:**\nYa Allah ya Ghaffar ya Tawwab, ampunilah seluruh dosa, maksiat, dan kekhilafanku di masa lalu. Engkau Maha Mengetahui bagaimana aku sangat menyesali masa laluku saat pernah terjerumus dalam perbuatan HS. Jangan Engkau hinakan aku karena dosa-dosaku, dan tutuplah aibku di dunia dan akhirat. Bersihkanlah lembaran hidupku mulai malam ini ya Allah. Dan ya Rabb, kuatkanlah tekad dan imanku untuk lepas secara permanen dari kebiasaan buruk PMO. Cabutlah dorongan syahwat yang merusak pikiran dan mematikan hatiku, jauhkan rasa malas yang merusak kekhusyukan ibadah dan doaku. Berikanlah aku hati yang bersih, pikiran yang jernih, dan bimbinglah aku agar senantiasa istiqomah menjaga kesucian diri hingga akhir hayatku dalam ridho-Mu.\n\n2. **Keluarga Tercinta (Ibu, Ayah, & Eyang Putri):**\nYa Allah ya Syaafi, Tuhan Penguasa raga manusia, aku memohon mukjizat kesembuhan total untuk Ibu kandungku tercinta dari penyakit kanker payudara. Hancurkan dan angkatlah seluruh sel-sel kankernya hingga bersih tuntas tanpa sisa. Angkatlah segala rasa sakit, nyeri, dan letih dari tubuhnya akibat proses pengobatan. Kuatkanlah fisiknya, berikanlah beliau umur panjang yang sehat, bahagia, dan penuh berkah. Izinkanlah aku memiliki waktu dan kesempatan untuk membahagiakan serta memuliakan beliau.\nUntuk Ayahku tercinta, ya Allah berikanlah beliau kesehatan yang prima, keselamatan di setiap langkahnya, serta kelapangan rezeki yang halal dan melimpah. Berkahilah setiap tetes keringatnya yang terus bekerja keras menopang dan mendukung langkah hidupku.\nDan untuk Eyang Putriku tercinta yang telah berpulang ke hadirat-Mu, ampunilah seluruh kekhilafannya, luaskanlah dan terangilah alam kuburnya dengan cahaya rahmat-Mu. Jadikanlah kuburnya taman dari taman surga-Mu, bebaskanlah beliau dari siksa kubur, dan kumpulkanlah kami kembali bersama beliau di surga Firdaus-Mu kelak.\n\n3. **Kesehatan Fisik & Kebugaran Tubuh:**\nYa Allah ya Kafi ya Mu'afi, hilangkanlah secara tuntas virus HPV dan kutil kelamin dari tubuhku. Matikanlah virus ini dari akarnya, kuatkanlah sistem imun dan antibodiku berlipat ganda, dan mudahkanlah ikhtiar pengobatan cauter yang akan kujalani nanti agar bersih tuntas tanpa pernah kambuh lagi.\nSembuhkanlah pula penyakit asam lambungku secara total, jadikanlah lambung dan sistem pencernaanku dingin, nyaman, dan tenang kembali agar aku bisa berpuasa dan beribadah dengan khusyuk.\nBerkahilah ikhtiarku dalam melatih fisik, mulai dari wall push up hingga kelak mampu push up sempurna, dan mudahkanlah aku menurunkan berat badan hingga mencapai berat badan ideal yang sehat dan bugar sesuai tinggi badanku.\n\n4. **Ketenangan Hati & Jodoh Impian (Komitmen All-In):**\nYa Allah ya Wadud ya Jami'an naas, curahkanlah ketenangan (sakinah) di dadaku dan cukupkanlah hatiku bersama-Mu. Bila telah tiba waktu yang Engkau ridhoi, pertemukanlah aku dengan jodoh terbaik pilihan-Mu. Sosok pendamping hidup yang tulus dan berlapang dada menerima masa laluku apa adanya, apapun itu baik dan buruknya. Pasangan yang bisa diajak berdiskusi, bisa diajak ngomong tentang banyak hal, nyambung diajak bertukar pikiran, serta benar-benar mengerti dan memahami diriku. Jadikanlah ia tempatku untuk bersandar melepas lelah dunia.\nYa Rabb, Engkau Maha Mengetahui isi hatiku: jika kelak Engkau pertemukan aku dengan jodoh sejatiku, aku bertekad di hadapan-Mu bahwa aku akan all in mencintainya, aku akan meratukan dan memuliakannya, serta memberikan segalanya yang terbaik yang kumiliki untuk membahagiakannya lahir dan batin di jalan-Mu.\n\n5. **Ikhtiar Karier, Ujian CPNS & Kemandirian Materi:**\nYa Allah ya Mudabbiral umur, aku serahkan seluruh urusan masa depan dan karierku kepada-Mu. Saat ini aku sedang berjuang sekuat tenaga belajar mempersiapkan seleksi CPNS. Bimbinglah akal pikiranku, mudahkanlah aku menguasai materi SKD dan TIU berhitung, kuatkanlah daya ingatku, dan tajamkanlah ketelitian serta fokusku. Hilangkanlah rasa panik dan gugup saat latihan maupun saat ujian nanti. Angkatlah derajatku ya Allah, mudahkanlah aku lolos dalam seleksi CPNS ini dengan nilai terbaik.\nBukakanlah pula pintu rezeki dan kemandirian finansial untukku, baik melalui jalur CPNS, karier di bidang QA (Quality Assurance), maupun jalan halal terbaik lainnya yang Engkau ridhoi, agar aku bisa mandiri secara materi, mengejar ketertinggalanku, dan tidak lagi menjadi beban bagi siapapun.\n\n6. **Wishlist Besar Masa Depan & Ilmu:**\nYa Allah yang Maha Kaya, Pemilik seluruh perbendaharaan langit dan bumi. Tiada yang mustahil bagi kekuasaan-Mu. Jika Engkau menghendaki sesuatu, cukup Engkau berfirman Kun fa yakun, maka jadilah ia. Wujudkanlah impian besarku:\n- Memiliki rumah tinggal sendiri yang luas, indah, nyaman, dan penuh berkah di kawasan BSD atau Pondok Indah.\n- Memiliki mobil sport impian Toyota GT86 / GR86 yang keren, gagah, dan menyenangkan seperti mobil balap Kanata Rivington di MF Ghost, sebagai sarana mobilitas berkah dan rasa syukur.\n- Memiliki perangkat kerja penunjang karya terbaik berupa MacBook Pro terbaru dan iPhone terbaru.\n- Serta karuniakanlah rezeki, kecerdasan, dan jalan beasiswa untuk melanjutkan studi S2 dan S3 di luar negeri di universitas top dunia.\nJadikanlah seluruh pencapaian materi dan ilmuku kelak sebagai wasilah untuk lebih tunduk kepada-Mu, membahagiakan orang tuaku, dan menebar manfaat seluas-luasnya.\n\nTiada daya dan upaya melainkan dengan pertolongan-Mu ya Allah yang Maha Luhur lagi Maha Agung. Kabulkanlah seluruh proposal hajatku ini dengan keagungan kalimat Kun fa yakun-Mu. Aamiin ya Rabbal 'alamin.",
+    "doa_penutup": {
+      "title": "Doa Sapu Jagat (QS. Al-Baqarah: 201)",
+      "latin": "Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar.",
+      "arti": "Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka."
+    }
+  },
+  "dhuha": {
+    "name": "Sholat Dhuha",
+    "icon": "🌅",
+    "theme": "Kelapangan Rezeki, Penjemput Impian & Wishlist (Mobil GT86/GR86, Rumah, S2/S3)",
+    "bacaan_sunnah": [
+      {
+        "title": "Dzikir Pembuka Setelah Salam",
+        "latin": "Astaghfirullahal 'azhim. (3x)\nAllahumma sholli 'ala Sayyidina Muhammad wa 'ala ali Sayyidina Muhammad. (3x)",
+        "arti": "Aku memohon ampun kepada Allah Yang Maha Agung. (3x)\nYa Allah, limpahkanlah rahmat kepada junjungan kami Nabi Muhammad dan kepada keluarga Nabi Muhammad. (3x)"
+      },
+      {
+        "title": "Doa Sholat Dhuha",
+        "latin": "Allahumma innad dhuha-a dhuha-uka, wal baha-a baha-uka, wal jamala jamaluka, wal quwwata quwwatuka, wal 'ishmata 'ishmatuka.\nAllahumma in kana rizqi fis sama-i fa anzilhu, wa in kana fil ardhi fa akhrijhu, wa in kana mu'assaran fa yassirhu, wa in kana haraman fa thahhirhu, wa in kana ba'idan fa qarribhu, bihaqqi dhuha-ika wa baha-ika wa jamalika wa quwwatika wa 'ishmatika, atini ma ataita 'ibadakas shalihin.",
+        "arti": "Ya Allah, sesungguhnya waktu dhuha adalah waktu dhuha-Mu, keagungan adalah keagungan-Mu, keindahan adalah keindahan-Mu, kekuatan adalah kekuatan-Mu, dan penjagaan adalah penjagaan-Mu... limpahkanlah kepadaku apa yang Engkau limpahkan kepada hamba-hamba-Mu yang sholeh."
+      },
+      {
+        "title": "Ayat Seribu Dinar (QS. At-Talaq: 2-3)",
+        "latin": "Wa may yattaqillaaha yaj'al lahuu makhrajaa, wa yarzuqhu min haitsu laa yahtasib. Wa may yatawakkal 'alallaahi fahuwa hasbuh. Innallaaha baalighu amrih, qad ja'alallaahu likulli syai-in qadraa.",
+        "arti": "Barangsiapa bertakwa kepada Allah niscaya Dia akan mengadakan baginya jalan keluar, dan memberinya rezeki dari arah yang tidak disangka-sangkanya. Dan barangsiapa bertawakkal kepada Allah niscaya Allah akan mencukupkan (keperluan)nya. Sesungguhnya Allah melaksanakan urusan yang (dikehendaki)-Nya. Sesungguhnya Allah telah mengadakan ketentuan bagi tiap-tiap sesuatu."
+      }
+    ],
+    "doa_khusus": "Ya Allah ya Ghaniyy ya Mughni ya Razzaq, Dzat Yang Maha Kaya dan Maha Memberi Kekayaan. Di waktu Dhuha yang penuh berkah ini, limpahkanlah rezeki yang halal, luas, mudah, dan penuh keberkahan dari jalan yang tak pernah kusangka-sangka agar aku bisa mandiri secara finansial dan mengejar ketertinggalan hidupku.\n\nLancarkanlah ikhtiar karier dan rezekiku saat ini. Cukupkanlah kebutuhanku dan lapangkanlah rezekiku untuk mewujudkan impian-impian hidupku:\n- Memiliki rumah tinggal sendiri yang berkah, nyaman, dan asri di kawasan BSD atau Pondok Indah.\n- Memiliki mobil sport impian Toyota GT86 / GR86 yang keren, gagah, dan menyenangkan seperti mobil balap Kanata Rivington, sebagai sarana mobilitas dan rasa syukur atas nikmat-Mu.\n- Memiliki sarana berkarya terbaik berupa laptop MacBook Pro dan iPhone terbaru.\n- Serta rezeki dan jalan beasiswa untuk melanjutkan pendidikan S2 dan S3 di luar negeri di universitas top dunia.\n\nJadikanlah kelapangan materi dan ilmu ini sebagai wasilah untuk semakin taat dan tunduk kepada-Mu, sarana membahagiakan orang tuaku, dan bekal berbuat kebaikan seluas-luasnya. Aamiin ya Rabbal 'alamin.",
+    "doa_penutup": {
+      "title": "Doa Sapu Jagat (QS. Al-Baqarah: 201)",
+      "latin": "Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar.",
+      "arti": "Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka."
+    },
+    "pembuka_doa": "Alhamdulillahi rabbil 'alamin, Allahumma shalli 'ala Muhammad wa 'ala ali Muhammad."
+  },
+  "taubat": {
+    "name": "Sholat Taubat",
+    "icon": "🌿",
+    "theme": "Taubat Nasuha, Pembersihan Masa Lalu (HS), Kesembuhan Total HPV & Kutil",
+    "bacaan_sunnah": [
+      {
+        "title": "Sayyidul Istighfar (Penghulu Istighfar)",
+        "latin": "Allahumma anta rabbi la ilaha illa anta khalaqtani wa ana 'abduka wa ana 'ala 'ahdika wa wa'dika mastatha'tu, a'udzu bika min syarri ma shana'tu, abu-u laka bini'matika 'alayya wa abu-u bi dzanbi faghfirli fa innahu la yaghfirudz dzunuba illa anta.",
+        "arti": "Ya Allah, Engkau adalah Tuhanku, tiada Tuhan selain Engkau... Aku mengakui nikmat-Mu kepadaku dan aku mengakui dosaku kepada-Mu, maka ampunilah aku, sesungguhnya tiada yang mengampuni dosa selain Engkau."
+      },
+      {
+        "title": "Doa Nabi Yunus (Pembersih Gelisah & Dosa)",
+        "latin": "La ilaha illa anta subhanaka inni kuntu minaz zhalimin.",
+        "arti": "Tiada Tuhan selain Engkau, Maha Suci Engkau, sesungguhnya aku termasuk orang-orang yang zalim."
+      }
+    ],
+    "doa_khusus": "Ya Allah ya Ghaffar ya Tawwab ya 'Afuww, Dzat Yang Maha Pengampun lagi Maha Penerima Taubat. Aku datang bersimpuh di hadapan-Mu dengan penuh penyesalan yang mendalam atas segala dosa, maksiat, dan kekhilafan yang pernah kulakukan di masa lalu. Engkau Maha Mengetahui bagaimana aku sangat menyesali perbuatan HS di masa laluku.\n\nAku bertaubat nasuha kepada-Mu ya Allah. Ampunilah dosaku, hapuskanlah aibku di dunia dan akhirat, dan janganlah Engkau hinakan aku karena dosa-dosa masa laluku. Bersihkanlah lembaran hidupku mulai saat ini. Kuatkanlah iman dan tekadku untuk lepas secara permanen dari kebiasaan buruk PMO. Cabutlah dorongan syahwat yang merusak pikiran dan mematikan hatiku, serta karuniakanlah aku hati yang suci dan istiqomah menjaga kesucian diri.\n\nYa Allah ya Syaafi, sebagai ikhtiar dan buah taubatku, sembuhkanlah aku secara total dari virus HPV ini. Hilangkanlah kutil ini sampai ke akar-akarnya tanpa sisa, bersihkan tubuhku, kuatkan sistem imun dan kekebalanku, serta lancarkan ikhtiar tindakan cauter nanti agar tuntas bersih dan jangan pernah kambuh lagi seumur hidupku. Jadikanlah aku hamba-Mu yang kembali suci, sehat, dan bugar dalam ridho-Mu. Aamiin ya Rabbal 'alamin.",
+    "doa_penutup": {
+      "title": "Doa Sapu Jagat (QS. Al-Baqarah: 201)",
+      "latin": "Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar.",
+      "arti": "Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka."
+    },
+    "pembuka_doa": "Astaghfirullahal 'azhim alladzi la ilaha illa huwal hayyul qayyumu wa atubu ilaih. Allahumma shalli 'ala Muhammad."
+  },
+  "hajat": {
+    "name": "Sholat Hajat",
+    "icon": "🎯",
+    "theme": "Hajat Mendesak: Lolos Seleksi CPNS & Mukjizat Kesembuhan Ibu Tercinta",
+    "bacaan_sunnah": [
+      {
+        "title": "Doa Pokok Sholat Hajat",
+        "latin": "La ilaha illallahul halimul karim, subhanallahi rabbil 'arsyil 'azhim. Alhamdulillahi rabbil 'alamin. As-aluka mujibati rahmatika wa 'aza-ima maghfiratika wal ghanimata min kulli birr, was salamata min kulli itsm. La tada' li dzanban illa ghafartahu, wa la hamman illa farrajtahu, wa la hajatan hiya laka ridhan illa qadhaitaha ya arhamar rahimin.",
+        "arti": "Tiada Tuhan selain Allah Yang Maha Penyantun lagi Maha Mulia, Maha Suci Allah Pemelihara 'Arsy yang agung... Janganlah Engkau tinggalkan bagiku dosa melainkan Engkau ampuni, dan tiada kesusahan melainkan Engkau beri jalan keluar, dan tiada suatu hajat yang Engkau ridhoi melainkan Engkau penuhi wahai Yang Maha Penyayang."
+      },
+      {
+        "title": "Doa Kesembuhan Mukjizat Nabi Ayyub AS (QS. Al-Anbiya: 83)",
+        "latin": "Rabbi inni massaniyad-durru wa anta arhamur-rahimin.",
+        "arti": "Ya Tuhanku, sesungguhnya aku telah ditimpa penyakit, dan Engkau adalah Tuhan Yang Maha Penyayang di antara semua penyayang."
+      },
+      {
+        "title": "Tasbih Nabi Yunus AS (Pengurai Kesulitan & Kebuntuan)",
+        "latin": "La ilaha illa anta subhanaka inni kuntu minaz zhalimin.",
+        "arti": "Tiada Tuhan selain Engkau, Maha Suci Engkau, sesungguhnya aku termasuk orang-orang yang zalim."
+      }
+    ],
+    "doa_khusus": "Ya Allah ya Qadhiyal hajat, Dzat Yang Maha Mengabulkan segala hajat dan kebutuhan hamba-Nya. Engkau mendengar setiap bisikan hati dan mengetahui setiap hajat yang kupikul. Malam ini aku bersujud memohon pertolongan-Mu untuk dua hajat terbesarku saat ini:\n\n1. **Hajat Mukjizat Kesembuhan Ibu Tercinta:**\nYa Allah ya Syaafi, turunkanlah mukjizat kesembuhan yang sempurna untuk Ibu kandungku tercinta. Angkat dan musnahkanlah seluruh sel-sel kanker payudara dari tubuhnya hingga ke akar-akarnya tanpa sisa. Berikanlah beliau kekuatan fisik, hilangkan segala rasa sakitnya, dan panjangkanlah umur beliau dalam kesehatan wal 'afiat agar aku sempat membahagiakan beliau di dunia ini.\n\n2. **Hajat Kelulusan Seleksi CPNS:**\nYa Allah ya Fattaah ya 'Alim, bukakanlah pintu kelulusan CPNS untukku. Bimbinglah akalku dalam memahami setiap materi SKD dan TIU, berikanlah ketelitian, ketenangan, dan kemudahan dalam mengerjakan setiap soal ujian. Takdirkanlah namaku tercantum dalam daftar peserta yang lolos dengan nilai terbaik, sebagai jalan pengabdian dan kemandirian rezeki halal bagiku.\n\nTiada yang mustahil bagi-Mu ya Allah. Cukup Engkau berfirman \"Kun fa yakun\", maka terkabullah hajatku ini. Aamiin ya Rabbal 'alamin.",
+    "doa_penutup": {
+      "title": "Doa Sapu Jagat (QS. Al-Baqarah: 201)",
+      "latin": "Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar.",
+      "arti": "Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka."
+    },
+    "pembuka_doa": "Alhamdulillahi rabbil 'alamin, Allahumma shalli 'ala Muhammad wa 'ala ali Muhammad."
+  },
+  "jumat": {
+    "name": "Sholat Jumat",
+    "icon": "🕌",
+    "theme": "Shalawat, Keberkahan Rezeki Sepekan, Doa Mustajab Orang Tua",
+    "bacaan_sunnah": [
+      {
+        "title": "1. Shalawat Nabi Muhammad SAW",
+        "latin": "Allahumma shalli 'ala sayyidina Muhammad wa 'ala ali sayyidina Muhammad kama shallayta 'ala sayyidina Ibrahim wa 'ala ali sayyidina Ibrahim, wa barik 'ala sayyidina Muhammad wa 'ala ali sayyidina Muhammad kama barakta 'ala sayyidina Ibrahim wa 'ala ali sayyidina Ibrahim, fil 'alamina innaka hamidum majid. (10x / 100x)",
+        "arti": "Ya Allah, limpahkanlah rahmat kepada junjungan kami Nabi Muhammad beserta keluarganya sebagaimana Engkau limpahkan rahmat kepada Nabi Ibrahim beserta keluarganya..."
+      },
+      {
+        "title": "2. Sayyidul Istighfar Hari Jumat",
+        "latin": "Allahumma anta rabbi la ilaha illa anta khalaqtani wa ana 'abduka wa ana 'ala 'ahdika wa wa'dika mastatha'tu, a'udzu bika min syarri ma shana'tu, abu-u laka bini'matika 'alayya wa abu-u bi dzanbi faghfirli fa innahu la yaghfirudz-dzunuba illa anta.",
+        "arti": "Ya Allah, Engkau adalah Tuhanku, tiada Tuhan selain Engkau yang telah menciptakanku..."
+      }
+    ],
+    "doa_khusus": "Ya Allah, di hari Jumat yang mulia dan penuh berkah ini, limpahkanlah shalawat dan salam kepada junjungan kami Nabi Muhammad SAW. Limpahkanlah keberkahan rezeki, ketenangan jiwa, dan keselamatan untukku sepekan ke depan.\n\nDi waktu mustajab hari Jumat ini, kabulkanlah doaku untuk kedua orang tuaku: karuniakanlah mukjizat kesembuhan total bagi Ibu kandungku dari penyakit kanker payudara, berikanlah kesehatan prima dan kelapangan rezeki bagi Ayahku yang terus berjuang menopang hidupku, serta terangilah dan luaskanlah alam kubur Eyang Putriku dengan cahaya rahmat dan taman surga-Mu.\n\nBerkahilah pula ikhtiar belajarku dalam menghadapi seleksi CPNS, mudahkanlah aku memahami materi dan berikanlah ketenangan berpikir. Jadikanlah hari-hariku senantiasa berada dalam bimbingan, taufik, dan ridho-Mu. Aamiin ya Rabbal 'alamin.",
+    "doa_penutup": {
+      "title": "Doa Sapu Jagat (QS. Al-Baqarah: 201)",
+      "latin": "Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar.",
+      "arti": "Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka."
+    },
+    "pembuka_doa": "Alhamdulillahi rabbil 'alamin. Allahumma shalli 'ala sayyidina Muhammad wa 'ala ali sayyidina Muhammad."
+  }
+}

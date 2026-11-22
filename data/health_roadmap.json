@@ -1,0 +1,288 @@
+{
+  "title": "Roadmap Kesehatan & Pemulihan Fisik",
+  "starting_weight": 104,
+  "target_weight": 70,
+  "phases": [
+    {
+      "id": "fase-1",
+      "name": "Fase 1: Fondasi Harian",
+      "period": "Sekarang – Akhir November 2026",
+      "status": "in_progress",
+      "status_label": "Sedang Berjalan",
+      "focus": "Stabilisasi Lambung, Imun & Kebiasaan",
+      "cost_estimate": "Rp0 (Nabung Rp350.000)",
+      "action_items": [
+        {
+          "id": "f1-1",
+          "category": "Habit Fisik",
+          "text": "Konsisten wall push-up 30x sebelum sholat 5 waktu (Senin–Sabtu), libur di hari Minggu.",
+          "done": true
+        },
+        {
+          "id": "f1-2",
+          "category": "Pola Makan & IF",
+          "text": "Mulai Intermittent Fasting ringan 12:12 (misal berhenti makan jam 8 malam, sarapan jam 8 pagi). Kurangi porsi nasi sedikit, perbanyak protein & sayur.",
+          "done": false
+        },
+        {
+          "id": "f1-3",
+          "category": "Manajemen Tidur & Sinus",
+          "text": "Tidur miring ke kiri dengan 2 bantal agak tinggi, hirup uap air hangat sebelum tidur jika lendir mengganjal, dan arahkan AC/kipas ke tembok agar tidak menggigil.",
+          "done": false
+        },
+        {
+          "id": "f1-4",
+          "category": "Kontrol Diri",
+          "text": "Hindari gesekan berlebih/PMO pada penis dan nabung rutin untuk jadwal cauter.",
+          "done": true
+        }
+      ],
+      "notes": "Fokus pada konsistensi harian, lambung tenang, dan persiapan dana cauter."
+    },
+    {
+      "id": "fase-2",
+      "name": "Fase 2: Tindakan Medis Utama",
+      "period": "Desember 2026 – Januari 2027",
+      "status": "upcoming",
+      "status_label": "Mendatang",
+      "focus": "Pembersihan Kutil HPV (Cauter)",
+      "cost_estimate": "~Rp350.000 (+ ~Rp30.000 obat perawatan luka di apotek)",
+      "action_items": [
+        {
+          "id": "f2-1",
+          "category": "Tindakan Medis",
+          "text": "Lakukan cauter untuk 3 titik kutil aktif bersama pendamping ODHIV. (Ingatkan untuk tidak membakar ulang bagian bekas trauma/jaringan parut lama).",
+          "done": false
+        },
+        {
+          "id": "f2-2",
+          "category": "Perawatan Luka (2–3 Minggu)",
+          "text": "Puasa aktivitas seksual/masturbasi sampai keropeng lepas sempurna. Bersihkan luka dengan cairan infus NaCl 0,9%, kasa steril, salep antibiotik oles, dan pakai boxer katun longgar.",
+          "done": false
+        },
+        {
+          "id": "f2-3",
+          "category": "Upgrade Latihan",
+          "text": "Naikkan level wall push-up ke incline push-up (tumpuan meja/kasur) dan tambah jalan kaki santai 20–30 menit/hari.",
+          "done": false
+        }
+      ],
+      "notes": "Pembersihan tuntas tanpa komplikasi luka."
+    },
+    {
+      "id": "fase-3",
+      "name": "Fase 3: Pemulihan & Penurunan Berat Badan",
+      "period": "Februari – April 2027",
+      "status": "upcoming",
+      "status_label": "Mendatang",
+      "focus": "Masa Pemantauan HPV & Penurunan Bobot Bertahap",
+      "cost_estimate": "Rp0",
+      "action_items": [
+        {
+          "id": "f3-1",
+          "category": "Pantau Kekambuhan",
+          "text": "Cek area kelamin seminggu sekali. Jika tidak ada kutil baru tumbuh, artinya imun tubuh sedang sukses menekan sisa virus.",
+          "done": false
+        },
+        {
+          "id": "f3-2",
+          "category": "Target Berat Badan",
+          "text": "Turunkan berat badan bertahap dari 104 kg menuju kisaran 90–95 kg dulu. Naikkan pola IF ke 14:10 jika lambung sudah nyaman.",
+          "done": false
+        },
+        {
+          "id": "f3-3",
+          "category": "Dampak Otomatis",
+          "text": "Lemak perut dan leher berkurang sehingga tekanan pada klep lambung (GERD) serta saluran napas (ngorok & lendir sinus) membaik drastis.",
+          "done": false
+        }
+      ],
+      "notes": "Imun kuat menjaga HPV tetap laten / hilang dan tubuh terasa jauh lebih enteng."
+    },
+    {
+      "id": "fase-4",
+      "name": "Fase 4: Perawatan Gigi & Perlindungan Jangka Panjang",
+      "period": "Pertengahan 2027 ke Atas",
+      "status": "upcoming",
+      "status_label": "Mendatang",
+      "focus": "Kesehatan Gigi & Vaksinasi HPV",
+      "cost_estimate": "Terjangkau (Puskesmas/Klinik) & Tabungan Vaksin",
+      "action_items": [
+        {
+          "id": "f4-1",
+          "category": "Perawatan Gigi",
+          "text": "Kunjungi Puskesmas atau klinik gigi untuk scaling (pembersihan karang gigi) dan penambalan gigi berlubang agar sarang bakteri hilang dan proses mengunyah optimal.",
+          "done": false
+        },
+        {
+          "id": "f4-2",
+          "category": "Vaksin HPV",
+          "text": "Ambil suntik vaksin HPV (4-valen atau 9-valen) sebagai perlindungan jangka panjang terhadap tipe HPV risiko tinggi lainnya saat dana longgar.",
+          "done": false
+        },
+        {
+          "id": "f4-3",
+          "category": "Target BB Ideal",
+          "text": "Lanjutkan penurunan bobot bertahap menuju angka 70–75 kg.",
+          "done": false
+        }
+      ],
+      "notes": "Kesehatan jangka panjang yang prima, gigi rapi, dan proteksi maksimal."
+    }
+  ],
+  "immunity_intro": "Saat imun sedang kuat, virus HPV lebih mudah ditekan agar tidak memicu lesi baru, lambung tidak gampang bereaksi, dan tubuh tidak gampang tumbang. Ini tips praktis yang paling pas buat kondisi dan budget-mu:",
+  "immunity_pillars": [
+    {
+      "id": "pillar-1",
+      "icon": "💤",
+      "title": "Lindungi Kualitas Tidur (Lawan Sinusitis & Begadang)",
+      "subtitle": "Kualitas tidur & manajemen saluran napas",
+      "points": [
+        {
+          "heading": "Posisi Tidur Penyelamat Napas",
+          "desc": "Tidur miring dengan kepala sedikit lebih tinggi (pakai bantal tambahan) membantu mengurangi sumbatan napas akibat sinus dan menekan refluks asam lambung saat tidur."
+        },
+        {
+          "heading": "Jaga Suhu Ruangan",
+          "desc": "Atur AC atau kipas angin supaya tidak menerpa langsung ke tubuh, dan gunakan selimut secukupnya agar tidak memicu rasa dingin/menggigil saat asam lambung naik atau bangun tidur."
+        },
+        {
+          "heading": "Hindari Chaser Effect Larut Malam",
+          "desc": "Begadang sambil main HP di kamar gelap memicu dorongan PMO berulang yang bikin tidur makin mundur dan badan lemas keesokan harinya."
+        }
+      ]
+    },
+    {
+      "id": "pillar-2",
+      "icon": "🥣",
+      "title": "Jaga Lambung Tetap Tenang dengan Makanan Terjangkau & Padat Gizi",
+      "subtitle": "Nutrisi saluran cerna ramah kantong",
+      "points": [
+        {
+          "heading": "Jangan Biarkan Perut Kosong Terlalu Lama Saat Adaptasi",
+          "desc": "Kalau mulai Intermittent Fasting (misal 12:12 dulu), pastikan jendela makan diisi makanan yang ramah lambung dan mengenyangkan—seperti telur rebus, tahu/tempe, ayam, sayur, dan nasi porsi terukur."
+        },
+        {
+          "heading": "Batasi Pemicu Iritasi",
+          "desc": "Kurangi makanan terlalu pedas, terlalu berminyak, atau kopi saat perut kosong supaya asam lambung tidak naik dan memicu rasa tidak nyaman di badan."
+        },
+        {
+          "heading": "Cukup Air Putih Hangat",
+          "desc": "Membantu mengencerkan lendir di tenggorokan/sinus dan terasa lebih nyaman di lambung dibanding air es saat cuaca dingin atau ber-AC."
+        }
+      ]
+    },
+    {
+      "id": "pillar-3",
+      "icon": "🚶‍♂️",
+      "title": "Konsisten Gerak Ringan, Jangan \"All-Out\" Berlebihan",
+      "subtitle": "Aktivitas fisik teratur tanpa burnout",
+      "points": [
+        {
+          "heading": "Pertahankan Ritme Wall Push-Up",
+          "desc": "Rutinitas 30x sebelum sholat 5 waktu (6 hari seminggu, libur Minggu) sudah bagus untuk menjaga sirkulasi dan menguatkan tubuh bagian atas tanpa bikin burnout."
+        },
+        {
+          "heading": "Tambahkan Jalan Kaki Santai",
+          "desc": "Jalan kaki ringan 15–20 menit di pagi atau sore hari membantu metabolisme, melancarkan pernapasan, dan mendukung penurunan berat badan bertahap dari 104 kg."
+        }
+      ]
+    },
+    {
+      "id": "pillar-4",
+      "icon": "🧠",
+      "title": "Kelola Overthinking & Rasa Bersalah",
+      "subtitle": "Kesehatan mental & kestabilan kortisol",
+      "points": [
+        {
+          "heading": "Gunakan Pegangan Fakta",
+          "desc": "Ingat kembali fakta yang sudah jelas—kutil aktifnya sudah ada rencana cauter Rp350.000, bekas trauma bukan kanker penis, dan tidak perlu buang uang untuk tes yang tidak mengubah tindakan."
+        },
+        {
+          "heading": "Putus Lingkaran Rasa Bersalah",
+          "desc": "Kalau sempat kepleset, cukup bersihkan diri, lanjutkan kewajiban dan kebiasaan baik berikutnya tanpa menghukum diri seharian."
+        }
+      ]
+    }
+  ],
+  "circadian_protocol": {
+    "title": "Ritme Sirkadian & Jam Biologis",
+    "subtitle": "Panduan kebiasaan harian dari pagi sampai kasur untuk memulihkan tidur, sinus, lambung & imun",
+    "intro": "Berikut kebiasaan harian terpadu yang bisa langsung kamu terapkan secara bertahap:",
+    "stages": [
+      {
+        "id": "stage-1",
+        "time": "Pagi Hari (06.00 – 09.00)",
+        "badge": "Fase 1: Pagi",
+        "icon": "🌅",
+        "title": "Pagi Hari: Kunci Jam Biologis (Circadian Rhythm)",
+        "items": [
+          {
+            "heading": "Kena sinar matahari pagi (10–15 menit)",
+            "desc": "Begitu matahari mulai naik (sekitar jam 06.30–08.00), keluar sebentar ke teras atau buka jendela. Cahaya matahari pagi memberi sinyal ke otak untuk menghentikan hormon tidur (melatonin) dan menyetel \"timer\" otomatis supaya hormon kantuknya muncul lagi tepat 14–16 jam kemudian (sekitar jam 20.30–21.30)."
+          },
+          {
+            "heading": "Tetap aktif di pagi/siang",
+            "desc": "Rutinitas wall push-up sebelum sholatmu ditambah jalan kaki santai 15–20 menit di pagi atau sore hari akan membangun rasa lelah fisik yang sehat (sleep drive), sehingga malamnya badan lebih gampang pulas."
+          }
+        ]
+      },
+      {
+        "id": "stage-2",
+        "time": "Siang & Sore (12.00 – 17.00)",
+        "badge": "Fase 2: Siang & Sore",
+        "icon": "☀️",
+        "title": "Siang & Sore: Jaga \"Tabungan Kantuk\"",
+        "items": [
+          {
+            "heading": "Stop kafein setelah jam 14.00",
+            "desc": "Kopi, teh kental, atau minuman bersoda bisa bertahan di tubuh sampai 6–8 jam. Kalau diminum sore hari, otak bakal tetap siaga di malam hari meskipun badan terasa capek."
+          },
+          {
+            "heading": "Hindari tidur sore",
+            "desc": "Kalau siang hari ngantuk berat, cukup power nap maksimal 20–30 menit sebelum jam 15.00. Tidur sore yang kelamaan langsung \"mencuri\" jatah kantuk malammu."
+          }
+        ]
+      },
+      {
+        "id": "stage-3",
+        "time": "Malam Hari (18.00 – 21.00)",
+        "badge": "Fase 3: Malam",
+        "icon": "🌙",
+        "title": "Malam Hari: Siapkan Lambung & Napas",
+        "items": [
+          {
+            "heading": "Makan malam lebih awal (maksimal jam 18.00–18.30)",
+            "desc": "Beri jeda minimal 2–3 jam sebelum tidur. Ini sekaligus nyambung dengan pola Intermittent Fasting 12:12 dan mencegah asam lambung naik saat kamu rebahan."
+          },
+          {
+            "heading": "Mandi air hangat atau hirup uap hangat",
+            "desc": "Dilakukan 1 jam sebelum tidur. Selain membantu melonggarkan lendir sinus biar tidak gampang ngorok, penurunan suhu tubuh setelah mandi hangat adalah pemicu alami rasa kantuk."
+          },
+          {
+            "heading": "Redupkan lampu kamar",
+            "desc": "Mulai jam 20.00, matikan lampu utama yang terang dan pakai lampu tidur redup supaya otak langsung memproduksi melatonin."
+          }
+        ]
+      },
+      {
+        "id": "stage-4",
+        "time": "Menjelang Tidur (21.00 ke Atas)",
+        "badge": "Fase 4: Di Kasur",
+        "icon": "🛏️",
+        "title": "Di Atas Kasur: Putus Pemicu Begadang",
+        "items": [
+          {
+            "heading": "Taruh HP di luar jangkauan tangan",
+            "desc": "30–45 menit sebelum target tidur, charge HP agak jauh dari kasur. Ini cara paling efektif untuk menghentikan kebiasaan scrolling, overthinking, dan dorongan PMO di jam rawan."
+          },
+          {
+            "heading": "Atur posisi dan suhu",
+            "desc": "Tidur miring ke kiri dengan bantal sedikit lebih tinggi (untuk sinus dan lambung), dan pastikan angin AC/kipas tidak langsung menghantam badan biar kamu tidak kebangun kedinginan di tengah malam."
+          }
+        ]
+      }
+    ],
+    "golden_rule": "Jangan langsung memaksa tidur jam 20.30 malam ini kalau biasanya kamu baru merem jam 23.00, karena malah bikin gelisah di kasur. Majukan jam tidurmu bertahap 20–30 menit lebih awal setiap 3 hari sekali sampai tubuhmu nyaman di durasi 7–8 jam."
+  }
+}

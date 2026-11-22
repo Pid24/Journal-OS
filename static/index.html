@@ -1,0 +1,1671 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Journal OS — Minimalist Life Operating System</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+
+<!-- APP LOCK SCREEN OVERLAY -->
+<div id="lock-overlay" class="lock-overlay hidden" aria-modal="true" role="dialog">
+  <div class="lock-card">
+    <div class="lock-avatar-wrap">
+      <div class="lock-icon">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      </div>
+    </div>
+    <h2 class="lock-title">Journal OS Terkunci</h2>
+    <p class="lock-subtitle">Masukkan kata sandi untuk membuka catatan pribadimu</p>
+    
+    <form id="lock-form" onsubmit="handleUnlockSubmit(event)" class="lock-form">
+      <div class="lock-input-group">
+        <input
+          type="password"
+          id="lock-password-input"
+          class="lock-input"
+          placeholder="Masukkan kata sandi..."
+          autocomplete="current-password"
+          required
+        />
+        <button type="button" class="lock-pwd-toggle" onclick="toggleLockPasswordVisibility()" title="Lihat / Sembunyikan Sandi">
+          <span id="lock-eye-icon">👁️</span>
+        </button>
+      </div>
+      <div id="lock-error-msg" class="lock-error hidden">Kata sandi salah. Silakan coba lagi.</div>
+      <button type="submit" class="lock-submit-btn">
+        <span>Buka Kunci</span>
+        <span class="lock-btn-arrow">→</span>
+      </button>
+    </form>
+    <div class="lock-footer-hint">Keamanan Privasi Personal • Password Aktif</div>
+  </div>
+</div>
+
+<!-- MAIN APP WRAPPER -->
+<div id="workspace-blur">
+<div id="app">
+
+  <!-- HEADER -->
+  <header id="app-header">
+    <div class="header-left">
+      <div class="header-date-nav">
+        <button type="button" class="btn-header-arrow" onclick="navigateDay(-1)" title="Hari Sebelumnya (Kemarin)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+
+        <div class="header-date-pill" onclick="triggerHeaderDatePicker()" title="Klik untuk pilih tanggal (Kalender)">
+          <span class="header-day-tag" id="header-day-label">JUMAT // 20</span>
+          <span class="header-date" id="header-date-display">20 Nov 2026</span>
+          <span class="header-date-dot">•</span>
+          <span class="header-hijri" id="header-hijri">10 Jumadilakhir 1448 H</span>
+          <input type="date" id="header-date-input" class="hidden-date-input" onchange="onHeaderDateSelected(this.value)">
+        </div>
+
+        <button type="button" class="btn-header-arrow" onclick="navigateDay(1)" title="Hari Berikutnya (Besok)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="header-center">
+      <div class="weather-pill" id="header-weather-cell" onclick="openWeatherModal()" title="Klik untuk atur lokasi & cuaca (GPS / Pilih Kota)">
+        <span class="weather-icon" id="weather-icon-el">📍</span>
+        <span id="weather-display">Memuat cuaca...</span>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <div class="sync-pill" id="sync-status" title="Status Sinkronisasi Otomatis">
+        <span class="sync-indicator"></span>
+        <span class="sync-text">Tersimpan</span>
+      </div>
+
+      <!-- Modern Digital Clock -->
+      <div id="digital-clock" class="digital-clock-pill" onclick="toggleClockFormat()" ondblclick="copyCurrentTime(event)" title="Waktu Saat Ini • Klik untuk ubah format (24 Jam / 12 Jam) • Dobel klik untuk salin waktu">
+        <span class="digital-clock-dot" aria-hidden="true"></span>
+        <div class="digital-clock-display">
+          <span id="clock-hours" class="clock-num">00</span>
+          <span class="clock-colon">:</span>
+          <span id="clock-minutes" class="clock-num">00</span>
+          <span class="clock-seconds-wrap">
+            <span class="clock-colon-sec">:</span>
+            <span id="clock-seconds" class="clock-num clock-sec">00</span>
+          </span>
+        </div>
+        <span id="clock-format-badge" class="clock-format-badge">WIB</span>
+      </div>
+
+      <!-- Header Live No-PMO Streak Pill -->
+      <div id="header-pmo-pill" class="header-pmo-pill" onclick="switchView('health', { tab: 'pmo' })" title="Bebas PMO Live • Klik untuk buka Tracker & Bantuan Darurat">
+        <span class="header-pmo-icon">⚔️</span>
+        <span class="header-pmo-label" id="header-pmo-timer">00j 00m 00d</span>
+      </div>
+
+      <div class="header-actions-divider"></div>
+
+      <!-- Toggle Right Panel Button -->
+      <button id="toggle-right-col-btn" class="header-btn header-icon-btn" onclick="toggleRightSidebar()" title="Sembunyikan / Tampilkan Panel Harian">
+        <span id="panel-toggle-icon">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg>
+        </span>
+        <span id="panel-toggle-text" class="sr-only">Panel Harian</span>
+      </button>
+
+      <!-- Theme Toggle Button -->
+      <button id="theme-toggle-btn" class="header-btn header-icon-btn" onclick="toggleTheme()" title="Ganti Mode Terang / Gelap">
+        <span id="theme-icon">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </span>
+        <span id="theme-text" class="sr-only">Dark</span>
+      </button>
+
+      <!-- App Lock Button -->
+      <button id="lock-btn" class="header-btn header-icon-btn" onclick="lockApp()" title="Kunci Aplikasi (Kata Sandi)">
+        <span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </span>
+        <span class="sr-only">Kunci</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- LEFT SIDEBAR (CLEAN MINIMALIST NOTION STYLE) -->
+  <aside id="left-col">
+    <!-- Brand / Workspace Header -->
+    <div class="sidebar-brand" onclick="switchView('dashboard')" style="cursor: pointer;" title="Kembali ke Beranda">
+      <div class="sidebar-brand-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6"/><path d="M2.1 13.5a13.8 13.8 0 0 0 19.8 0"/><path d="M4.5 9.5a13.8 13.8 0 0 1 15 0"/></svg>
+      </div>
+      <div class="sidebar-brand-info">
+        <span class="sidebar-brand-title">Journal OS</span>
+        <span class="sidebar-brand-subtitle">Personal Sanctuary</span>
+      </div>
+    </div>
+
+    <!-- Primary Notion-Style Navigation Menu -->
+    <nav class="sidebar-nav-menu">
+      <button type="button" class="nav-item active" data-view="dashboard" onclick="switchView('dashboard')">
+        <span class="nav-item-icon">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        </span>
+        <span class="nav-item-label">Beranda</span>
+      </button>
+      <button type="button" class="nav-item" data-view="journal" onclick="switchView('journal')">
+        <span class="nav-item-icon">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+        </span>
+        <span class="nav-item-label">Jurnal Harian</span>
+      </button>
+      <button type="button" class="nav-item" data-view="comics" onclick="switchView('comics')">
+        <span class="nav-item-icon">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
+        </span>
+        <span class="nav-item-label">Tracker Komik</span>
+      </button>
+      <button type="button" class="nav-item" data-view="health" onclick="switchView('health')">
+        <span class="nav-item-icon">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        </span>
+        <span class="nav-item-label">Roadmap Kesehatan</span>
+      </button>
+      <button type="button" class="nav-item" data-view="prayers" onclick="switchView('prayers')">
+        <span class="nav-item-icon">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="M19 3v4"/><path d="M21 5h-4"/></svg>
+        </span>
+        <span class="nav-item-label">Doa &amp; Ibadah</span>
+      </button>
+      <button type="button" class="nav-item" data-view="wishlist" onclick="switchView('wishlist')">
+        <span class="nav-item-icon">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+        </span>
+        <span class="nav-item-label">Wishlist &amp; Impian</span>
+      </button>
+      <button type="button" class="nav-item" data-view="bank" onclick="switchView('bank')">
+        <span class="nav-item-icon">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/></svg>
+        </span>
+        <span class="nav-item-label">Tugas &amp; Bank Task</span>
+      </button>
+    </nav>
+
+    <!-- Spacer to push footer to bottom -->
+    <div class="sidebar-spacer"></div>
+
+    <!-- Sidebar Footer: Backup & Shortcuts Info -->
+    <div class="sidebar-footer">
+      <button class="sidebar-backup-btn" onclick="exportDataBackup()" title="Download seluruh catatan & data ke file .ZIP">
+        <span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+        </span>
+        <span>Cadangkan Data (ZIP)</span>
+      </button>
+      <div class="sidebar-shortcuts-hint">
+        <span><kbd>⌘S</kbd> Simpan</span>
+        <span>•</span>
+        <span><kbd>⌘K</kbd> Cari</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN CENTER COLUMN -->
+  <main id="main-col">
+
+    <!-- ═══════════════ PAGE 1: BERANDA (DASHBOARD) ═══════════════ -->
+    <div id="view-dashboard" class="app-view">
+      <div id="dashboard-view" class="dashboard-hero-wrap">
+
+        <!-- Hero Greeting -->
+        <div class="dash-hero-header">
+          <h1 class="dash-hero-greeting" id="dashboard-greeting">Selamat Malam</h1>
+          <p class="dash-hero-sub" id="dashboard-date-line">
+            <span id="dashboard-date">Kamis, 19 November 2026</span>
+            <span class="dash-sub-sep">•</span>
+            <span id="dashboard-hijri-dash">9 Jumadilakhir 1448 H</span>
+            <span class="dash-sub-sep">•</span>
+            <span id="dash-weather-inline" onclick="openWeatherModal()" style="cursor: pointer;" title="Klik untuk ubah lokasi / cuaca">📍 Memuat cuaca...</span>
+          </p>
+        </div>
+
+        <!-- Quick Primary Action -->
+        <div class="dash-primary-actions">
+          <button type="button" class="btn-hero-primary" onclick="startJournalToday()">
+            <span class="btn-icon">✍️</span>
+            <span>Tulis Jurnal Hari Ini</span>
+          </button>
+          <button type="button" class="btn-hero-secondary" onclick="openYesterdayJournal()">
+            <span class="btn-icon">⏪</span>
+            <span>Jurnal Kemarin</span>
+          </button>
+          <div class="dash-date-jump-pill">
+            <span class="pill-icon">📅</span>
+            <span class="pill-label">Pilih Tanggal:</span>
+            <input type="date" id="dash-date-picker" class="dash-date-pill-input" onchange="if(this.value) switchView('journal', { date: this.value })">
+          </div>
+        </div>
+
+        <!-- 2x2 Clean Balanced Feature Cards Grid -->
+        <div class="dash-quad-grid">
+
+          <!-- Card 1: Sholat & Ibadah Hari Ini -->
+          <div class="dash-quad-card">
+            <div class="dash-card-header">
+              <div class="dash-card-title-group">
+                <span class="dash-card-icon">🕌</span>
+                <div>
+                  <h3 class="dash-card-title">Sholat &amp; Ibadah Hari Ini</h3>
+                  <span class="dash-card-sub" id="dash-ibadah-sub">Sholat 5 Waktu &amp; Sunnah</span>
+                </div>
+              </div>
+              <span class="dash-card-counter-badge" id="dash-ibadah-val">0/5</span>
+            </div>
+
+            <!-- Progress Bar -->
+            <div class="progress-box" style="margin: 4px 0 12px;">
+              <div class="progress-track">
+                <div class="progress-bar-fill" id="dash-ibadah-bar" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <!-- 5 Sholat Waktu Grid -->
+            <div class="dash-prayer-grid">
+              <div class="prayer-chip" onclick="toggleIbadah('wajib','subuh')" id="dash-chip-subuh">
+                <div class="modern-checkbox" id="dash-cb-subuh"></div>
+                <span class="prayer-name">Subuh</span>
+                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'subuh' })" title="Lihat Doa Subuh">📖</span>
+              </div>
+              <div class="prayer-chip" onclick="toggleIbadah('wajib','dzuhur')" id="dash-chip-dzuhur">
+                <div class="modern-checkbox" id="dash-cb-dzuhur"></div>
+                <span class="prayer-name">Dzuhur</span>
+                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'dzuhur' })" title="Lihat Doa Dzuhur">📖</span>
+              </div>
+              <div class="prayer-chip" onclick="toggleIbadah('wajib','ashar')" id="dash-chip-ashar">
+                <div class="modern-checkbox" id="dash-cb-ashar"></div>
+                <span class="prayer-name">Ashar</span>
+                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'ashar' })" title="Lihat Doa Ashar">📖</span>
+              </div>
+              <div class="prayer-chip" onclick="toggleIbadah('wajib','maghrib')" id="dash-chip-maghrib">
+                <div class="modern-checkbox" id="dash-cb-maghrib"></div>
+                <span class="prayer-name">Maghrib</span>
+                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'maghrib' })" title="Lihat Doa Maghrib">📖</span>
+              </div>
+              <div class="prayer-chip" onclick="toggleIbadah('wajib','isya')" id="dash-chip-isya">
+                <div class="modern-checkbox" id="dash-cb-isya"></div>
+                <span class="prayer-name">Isya</span>
+                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'isya' })" title="Lihat Doa Isya">📖</span>
+              </div>
+            </div>
+
+            <!-- Sholat Sunnah Row -->
+            <div class="dash-sunnah-row" style="display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;">
+              <!-- Sholat Jumat: Hanya tampil otomatis jika hari Jumat -->
+              <div class="prayer-chip friday-special" id="dash-chip-jumat" onclick="toggleIbadah('sunnah','jumat')" style="display: none; flex: 1.2; min-width: 120px;">
+                <div class="modern-checkbox" id="dash-cb-jumat"></div>
+                <span class="prayer-name">Sholat Jumat</span>
+                <span class="friday-tag">Khusus Jumat</span>
+                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'jumat' })" title="Lihat Doa Hari Jumat">📖</span>
+              </div>
+              <div class="prayer-chip" onclick="toggleIbadah('sunnah','tahajud')" id="dash-chip-tahajud" style="flex: 1; min-width: 90px;">
+                <div class="modern-checkbox" id="dash-cb-tahajud"></div>
+                <span class="prayer-name">Tahajud</span>
+                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'tahajud' })" title="Lihat Doa Tahajud">📖</span>
+              </div>
+              <div class="prayer-chip" onclick="toggleIbadah('sunnah','dhuha')" id="dash-chip-dhuha" style="flex: 1; min-width: 90px;">
+                <div class="modern-checkbox" id="dash-cb-dhuha"></div>
+                <span class="prayer-name">Dhuha</span>
+                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'dhuha' })" title="Lihat Doa Dhuha">📖</span>
+              </div>
+              <div class="prayer-chip" onclick="toggleIbadah('sunnah','taubat')" id="dash-chip-taubat" style="flex: 1; min-width: 90px;">
+                <div class="modern-checkbox" id="dash-cb-taubat"></div>
+                <span class="prayer-name">Taubat</span>
+                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'taubat' })" title="Lihat Doa Taubat">📖</span>
+              </div>
+              <div class="prayer-chip" onclick="toggleIbadah('sunnah','hajat')" id="dash-chip-hajat" style="flex: 1; min-width: 90px;">
+                <div class="modern-checkbox" id="dash-cb-hajat"></div>
+                <span class="prayer-name">Hajat</span>
+                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'hajat' })" title="Lihat Doa Hajat">📖</span>
+              </div>
+            </div>
+
+            <div class="dash-card-footer-action" onclick="switchView('prayers')">
+              <span>Buka Panduan Dzikir &amp; Doa Lengkap</span>
+              <span class="footer-arrow">→</span>
+            </div>
+          </div>
+
+          <!-- Card 2: Tugas Hari Ini (To-Do List) -->
+          <div class="dash-quad-card">
+            <div class="dash-card-header">
+              <div class="dash-card-title-group">
+                <span class="dash-card-icon">📋</span>
+                <div>
+                  <h3 class="dash-card-title">Tugas &amp; Prioritas</h3>
+                  <span class="dash-card-sub">To-Do List Aktif Hari Ini</span>
+                </div>
+              </div>
+              <span class="dash-card-counter-badge" id="dash-tasks-val">0 tugas</span>
+            </div>
+
+            <!-- Quick Add Task -->
+            <div class="dash-task-quick-add">
+              <input type="text" id="dash-task-input" placeholder="Tambah tugas baru..." onkeydown="if(event.key==='Enter') addDashboardTask()">
+              <select id="dash-task-prio" class="priority-select">
+                <option value="P0">P0</option>
+                <option value="P1" selected>P1</option>
+                <option value="P2">P2</option>
+              </select>
+              <button type="button" class="btn-primary" onclick="addDashboardTask()">+ Tambah</button>
+            </div>
+
+            <!-- Active Tasks Mini List -->
+            <div class="dash-tasks-mini-list" id="dash-tasks-mini-list">
+              <!-- Populated by JS -->
+            </div>
+
+            <div class="dash-card-footer-action" onclick="switchView('bank')">
+              <span id="dash-bank-footer-label">Buka Bank Task (Riwayat Selesai)</span>
+              <span class="footer-arrow">→</span>
+            </div>
+          </div>
+
+          <!-- Card 3: Roadmap Kesehatan (Fase 1: Fondasi Harian) -->
+          <div class="dash-quad-card">
+            <div class="dash-card-header">
+              <div class="dash-card-title-group">
+                <span class="dash-card-icon">🩺</span>
+                <div>
+                  <h3 class="dash-card-title">Roadmap Kesehatan</h3>
+                  <span class="dash-card-sub" id="dash-health-phase-label">Fase 1: Fondasi Harian</span>
+                </div>
+              </div>
+              <span class="dash-card-pill-badge" id="dash-health-badge-card">Sedang Berjalan</span>
+            </div>
+
+            <div class="dash-health-target-row">
+              <span class="health-target-icon">⚖️</span>
+              <span class="health-target-text">Target Bobot: <strong>104 kg ➔ 70–75 kg</strong></span>
+            </div>
+
+            <div class="dash-pmo-row" onclick="switchView('health', { tab: 'pmo' })" title="Buka Tracker Bebas PMO & Pemulihan">
+              <span class="dash-pmo-icon">⚔️</span>
+              <span class="dash-pmo-text">Bebas PMO: <strong id="dash-pmo-streak-text">0 Hari 0 Jam</strong></span>
+              <span class="dash-pmo-subtag" id="dash-pmo-stage-subtag">Fase 1</span>
+            </div>
+
+            <!-- 4 Checklist Items for Fase 1 -->
+            <div class="dash-health-items-list" id="dash-health-items-list">
+              <!-- Populated by JS -->
+            </div>
+
+            <div class="dash-card-footer-row" style="display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border-subtle); gap: 6px; flex-wrap: wrap;">
+              <div class="dash-card-footer-action" style="margin: 0; padding: 0; border: none;" onclick="switchView('health', { tab: 'roadmap' })">
+                <span>Detail 4 Fase</span>
+                <span class="footer-arrow">→</span>
+              </div>
+              <div style="display: flex; gap: 6px;">
+                <button type="button" class="btn-subtle-pill" onclick="switchView('health', { tab: 'pmo' })" title="Buka Tracker Bebas PMO & Pemulihan">
+                  <span>⚔️ No-PMO</span>
+                </button>
+                <button type="button" class="btn-subtle-pill" onclick="switchView('health', { tab: 'immunity' })" title="Buka 4 Pilar Peningkat Imunitas">
+                  <span>🛡️ Imun</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 4: Catatan Terakhir -->
+          <div class="dash-quad-card">
+            <div class="dash-card-header">
+              <div class="dash-card-title-group">
+                <span class="dash-card-icon">📖</span>
+                <div>
+                  <h3 class="dash-card-title">Catatan Terakhir</h3>
+                  <span class="dash-card-sub" id="dash-last-date-card">Memori Terkini</span>
+                </div>
+              </div>
+              <span class="dash-card-pill-badge" id="dash-last-mood-badge">Catatan</span>
+            </div>
+
+            <div class="dash-journal-snippet-box" id="dash-last-journal-box">
+              <div class="dash-snippet-title" id="dash-last-title">Mencoba Untuk Sembuh</div>
+              <div class="dash-snippet-body" id="dash-last-snippet">Belum ada catatan jurnal. Klik tombol tulis untuk memulai!</div>
+              <div class="dash-snippet-tags" id="dash-last-tags"></div>
+            </div>
+
+            <div class="dash-card-footer-action" onclick="openLastJournalEntry()">
+              <span>Lanjutkan Membaca / Edit Catatan</span>
+              <span class="footer-arrow">→</span>
+            </div>
+          </div>
+
+        </div><!-- end .dash-quad-grid -->
+
+      </div><!-- end #dashboard-view -->
+    </div><!-- end #view-dashboard -->
+
+    <!-- ═══════════════ PAGE 2: JURNAL HARIAN (EDITOR) ═══════════════ -->
+    <div id="view-journal" class="app-view hidden">
+      <div id="editor-view" style="width: 100%; height: 100%; display: flex; flex-direction: column; position: relative;">
+
+        <!-- Top Navigation Bar -->
+        <div class="editor-top-bar">
+          <div class="editor-bar-left">
+            <button class="btn-back-dashboard" onclick="switchView('dashboard')" title="Kembali ke Beranda">
+              ← Beranda
+            </button>
+            <button type="button" class="btn-drawer-toggle" onclick="toggleJournalArchiveDrawer()" title="Buka Riwayat Catatan &amp; Cari">
+              📂 Riwayat Catatan (<span id="editor-archive-count">0</span>)
+            </button>
+          </div>
+
+          <div class="editor-date-navigation">
+            <button class="editor-nav-btn" onclick="changeEditorDate(-1)" title="Hari Sebelumnya (Kemarin)">‹ Kemarin</button>
+            <div class="editor-date-picker-wrap" title="Klik untuk pilih tanggal">
+              <span id="editor-current-date-label">19 Nov 2026</span>
+              <input type="date" id="editor-date-picker" class="editor-native-date-input" onchange="onEditorDateChange(this.value)">
+            </div>
+            <button class="editor-nav-btn" onclick="changeEditorDate(1)" title="Hari Berikutnya (Besok)">Besok ›</button>
+            <button class="editor-today-btn" onclick="showEditor(getTodayDate())" title="Kembali ke Hari Ini">Hari Ini</button>
+          </div>
+        </div>
+
+        <!-- Slide-over Drawer for Journal Archive (when writing) -->
+        <div id="journal-archive-drawer" class="journal-drawer hidden">
+          <div class="drawer-header">
+            <div class="drawer-header-title">
+              <span class="drawer-icon">📂</span>
+              <span class="drawer-title">Riwayat Catatan Jurnal</span>
+            </div>
+            <button type="button" class="btn-drawer-close" onclick="toggleJournalArchiveDrawer(false)" title="Tutup">✕</button>
+          </div>
+
+          <div class="drawer-search-wrap">
+            <span class="drawer-search-icon">🔍</span>
+            <input type="text" id="sidebar-search-input" placeholder="Cari catatan, tag, teks..." autocomplete="off" oninput="handleSidebarSearch(this.value)">
+            <button id="search-clear-btn" class="search-clear-btn hidden" onclick="clearSidebarSearch()" title="Hapus pencarian">✕</button>
+          </div>
+
+          <div class="drawer-quick-date">
+            <label for="archive-date-picker">📅 Buka Tanggal Apapun:</label>
+            <input type="date" id="archive-date-picker" class="modern-input" onchange="if(this.value) { showEditor(this.value); toggleJournalArchiveDrawer(false); }">
+          </div>
+
+          <div class="drawer-entries-scroll" id="journal-archive-list">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+      <!-- Floating Minimalist Toolbar -->
+      <div id="editor-toolbar">
+        <div class="toolbar-group">
+          <button class="toolbar-btn" onclick="formatDoc('bold')" title="Tebal (Ctrl+B)"><b>B</b></button>
+          <button class="toolbar-btn" onclick="formatDoc('italic')" title="Miring (Ctrl+I)"><i>I</i></button>
+          <button class="toolbar-btn" onclick="formatDoc('underline')" title="Garis Bawah (Ctrl+U)"><u>U</u></button>
+        </div>
+        <div class="toolbar-separator"></div>
+        <div class="toolbar-group">
+          <button class="toolbar-btn" onclick="formatHeading(1)" title="Heading 1">H1</button>
+          <button class="toolbar-btn" onclick="formatHeading(2)" title="Heading 2">H2</button>
+          <button class="toolbar-btn" onclick="formatDoc('formatBlock', 'blockquote')" title="Kutipan">" Quote</button>
+          <button class="toolbar-btn" onclick="formatDoc('insertUnorderedList')" title="Daftar Bullet">• List</button>
+        </div>
+        <div class="toolbar-separator"></div>
+        <div class="toolbar-group">
+          <button class="toolbar-btn btn-highlight" onclick="triggerPhotoUpload()" title="Unggah Foto">
+            <span>📷 Foto</span>
+          </button>
+          <button class="toolbar-btn btn-highlight" onclick="triggerEmbedUrl()" title="Sematkan Link / Website">
+            <span>🔗 Link Card</span>
+          </button>
+        </div>
+        <input type="file" id="photo-file-input" accept="image/*" style="display:none" onchange="handlePhotoUpload(event)">
+      </div>
+
+      <!-- Editor Document Wrapper -->
+      <div class="editor-scroll-container" id="editor-area">
+        <div class="editor-paper">
+          <!-- CARD 0: HEADER, METADATA & SUASANA HATI -->
+          <div class="journal-block-card card-meta">
+            <!-- Full Date Title Badge -->
+            <div class="card-meta-top">
+              <div class="card-date-badge" id="card-full-date-label">Selasa, 17 November 2026</div>
+              <div class="card-status-pill" id="card-status-pill">Catatan Harian</div>
+            </div>
+
+            <!-- Title Input (Optional) -->
+            <input type="text"
+                   id="journal-title-input"
+                   class="journal-title-modern"
+                   placeholder="Judul Jurnal (Opsional)..."
+                   autocomplete="off"
+                   spellcheck="false">
+
+            <!-- Meta Strip: Location, Weather, Sync -->
+            <div class="journal-meta-bar">
+              <div class="meta-tag-input">
+                <span class="meta-icon">📍</span>
+                <input type="text" id="journal-location-input" placeholder="Lokasi (cth: Depok, ID)" spellcheck="false">
+              </div>
+              <div class="meta-tag-input">
+                <span class="meta-icon">🌤️</span>
+                <input type="text" id="journal-weather-input" placeholder="Cuaca (cth: 28°C Cerah)" spellcheck="false">
+              </div>
+              <button id="sync-weather-entry-btn" type="button" class="meta-sync-btn" onclick="applyLiveWeatherToEntry()" title="Salin cuaca terkini ke catatan ini">
+                ⚡ Sync Cuaca
+              </button>
+            </div>
+
+            <!-- Suasana Hati (Mood) 1-5 Stars -->
+            <div class="mood-selector-block">
+              <div class="mood-header-row">
+                <div class="mood-title-wrap">
+                  <span class="mood-icon">Suasana Hati:</span>
+                </div>
+                <span class="mood-status-text" id="mood-status-text">Pilih suasana hati</span>
+              </div>
+              <div class="star-rating" id="star-rating">
+                <button type="button" class="star-btn" data-star="1" onclick="setMood(1)" onmouseenter="previewMood(1)" onmouseleave="resetMoodPreview()" title="1: Sangat Buruk">★</button>
+                <button type="button" class="star-btn" data-star="2" onclick="setMood(2)" onmouseenter="previewMood(2)" onmouseleave="resetMoodPreview()" title="2: Kurang Baik">★</button>
+                <button type="button" class="star-btn" data-star="3" onclick="setMood(3)" onmouseenter="previewMood(3)" onmouseleave="resetMoodPreview()" title="3: Biasa Saja">★</button>
+                <button type="button" class="star-btn" data-star="4" onclick="setMood(4)" onmouseenter="previewMood(4)" onmouseleave="resetMoodPreview()" title="4: Baik">★</button>
+                <button type="button" class="star-btn" data-star="5" onclick="setMood(5)" onmouseenter="previewMood(5)" onmouseleave="resetMoodPreview()" title="5: Luar Biasa">★</button>
+              </div>
+            </div>
+
+            <!-- Tagging System Strip -->
+            <div class="journal-tags-strip">
+              <div class="tags-list" id="journal-tags-list"></div>
+              <div class="tag-input-wrap">
+                <span class="tag-hash">#</span>
+                <input type="text" id="tag-input" placeholder="Tambah tag (Enter)..." class="tag-input" onkeydown="handleTagKeyDown(event)">
+              </div>
+            </div>
+          </div>
+
+          <!-- CARD 1: FOKUS UTAMA HARI INI (THE ONE THING) -->
+          <div class="journal-block-card card-focus">
+            <div class="block-card-header">
+              <span class="block-card-icon">🎯</span>
+              <div class="block-card-title-group">
+                <h3 class="block-card-title">Fokus Utama Hari Ini (The One Thing)</h3>
+                <p class="block-card-subtitle">Apa satu hal terpenting yang harus selesai hari ini?</p>
+              </div>
+            </div>
+            <div class="block-card-content">
+              <input type="text"
+                     id="journal-focus-input"
+                     class="focus-main-input"
+                     placeholder="Tuliskan 1 hal prioritas tertinggi hari ini..."
+                     autocomplete="off"
+                     spellcheck="false"
+                     oninput="onFocusInput()">
+            </div>
+          </div>
+
+          <!-- CARD 2: 3 HAL YANG SAYA SYUKURI (GRATITUDE) -->
+          <div class="journal-block-card card-gratitude">
+            <div class="block-card-header">
+              <span class="block-card-icon">🙏</span>
+              <div class="block-card-title-group">
+                <h3 class="block-card-title">3 Hal yang Saya Syukuri Hari Ini (Gratitude)</h3>
+                <p class="block-card-subtitle">Sebutkan secara spesifik apa saja yang membuatmu bersyukur hari ini</p>
+              </div>
+            </div>
+            <div class="block-card-content gratitude-rows">
+              <div class="gratitude-row">
+                <span class="gratitude-number">1</span>
+                <input type="text" id="gratitude-1" class="gratitude-input" placeholder="Sebutkan secara spesifik, contoh: Obrolan hangat dengan teman saat makan siang" autocomplete="off" oninput="onGratitudeInput()">
+              </div>
+              <div class="gratitude-row">
+                <span class="gratitude-number">2</span>
+                <input type="text" id="gratitude-2" class="gratitude-input" placeholder="Contoh: Kopi pagi yang enak dan menenangkan" autocomplete="off" oninput="onGratitudeInput()">
+              </div>
+              <div class="gratitude-row">
+                <span class="gratitude-number">3</span>
+                <input type="text" id="gratitude-3" class="gratitude-input" placeholder="Contoh: Selesai menyelesaikan tugas tepat waktu" autocomplete="off" oninput="onGratitudeInput()">
+              </div>
+            </div>
+          </div>
+
+          <!-- CARD 3: CATATAN BEBAS / BRAIN DUMP (WILD CARD) -->
+          <div class="journal-block-card card-braindump">
+            <div class="block-card-header">
+              <span class="block-card-icon">💭</span>
+              <div class="block-card-title-group">
+                <h3 class="block-card-title">Catatan Bebas / Brain Dump (Wild Card)</h3>
+                <p class="block-card-subtitle">Apa pun yang ada di pikiran, perasaan, atau kejadian menarik hari ini</p>
+              </div>
+            </div>
+            <div class="block-card-content">
+              <!-- Body Writing Area -->
+              <div id="journal-body"
+                   contenteditable="true"
+                   spellcheck="false"
+                   data-placeholder="Tuliskan renungan, ide, atau kegiatan hari ini di sini... (bisa drag &amp; drop foto langsung ke sini)">
+              </div>
+
+              <!-- Dedicated Block-based Image Attachments -->
+              <div id="journal-attachments-section" class="journal-attachments-section">
+                <div class="attachments-header">
+                  <div class="attachments-title">
+                    <span>🖼️</span>
+                    <span>Lampiran Gambar</span>
+                    <span class="attachments-count" id="attachments-count">0</span>
+                  </div>
+                  <button type="button" class="btn-add-more-img" onclick="triggerBlockPhotoUpload()">+ Tambah Foto</button>
+                </div>
+                <div class="attachments-grid" id="attachments-grid"></div>
+              </div>
+              <input type="file" id="block-photo-file-input" accept="image/*" style="display:none" onchange="handleBlockPhotoUpload(event)">
+            </div>
+          </div>
+
+          <!-- CARD 4: REFLEKSI MALAM (OPSIONAL) -->
+          <div class="journal-block-card card-reflection">
+            <div class="block-card-header">
+              <span class="block-card-icon">🌙</span>
+              <div class="block-card-title-group">
+                <h3 class="block-card-title">Refleksi Malam (Opsional)</h3>
+                <p class="block-card-subtitle">Jeda sejenak sebelum beristirahat untuk merenungi hari ini</p>
+              </div>
+            </div>
+            <div class="block-card-content reflection-grid">
+              <div class="reflection-field">
+                <label for="reflection-good" class="reflection-field-label">
+                  <span class="field-icon">✨</span>
+                  <span>Apa hal baik yang terjadi hari ini?</span>
+                </label>
+                <textarea id="reflection-good" class="reflection-textarea" rows="2" placeholder="Hal menyenangkan, keberhasilan kecil, atau momen berharga hari ini..." oninput="onReflectionInput()"></textarea>
+              </div>
+              <div class="reflection-field">
+                <label for="reflection-better" class="reflection-field-label">
+                  <span class="field-icon">🌱</span>
+                  <span>Apa satu hal yang bisa saya lakukan lebih baik besok?</span>
+                </label>
+                <textarea id="reflection-better" class="reflection-textarea" rows="2" placeholder="Evaluasi diri, perbaikan kebiasaan, atau rencana langkah ke depan..." oninput="onReflectionInput()"></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- end #editor-view -->
+    </div><!-- end #view-journal -->
+
+    <!-- ═══════════════ PAGE 3: ROADMAP KESEHATAN (HEALTH HUB) ═══════════════ -->
+    <div id="view-health" class="app-view hidden">
+      <div class="page-container">
+        <!-- Page Header -->
+        <div class="page-header">
+          <div class="page-title-group">
+            <div class="page-title-row">
+              <span class="page-title-icon">🩺</span>
+              <div>
+                <h1 class="page-title">Roadmap Kesehatan &amp; Pemulihan Fisik</h1>
+                <p class="page-subtitle">Panduan langkah konkret: stabilisasi lambung (GERD), imun tubuh, cauter HPV, dan penurunan berat badan (2026–2027)</p>
+              </div>
+            </div>
+          </div>
+          <div class="page-header-actions">
+            <button type="button" class="btn-secondary" onclick="copyHealthRoadmapText()">📋 Salin Ringkasan</button>
+          </div>
+        </div>
+
+        <!-- Sub-Nav Switcher: Roadmap 4 Fase vs 4 Pilar Imunitas vs Ritme Sirkadian -->
+        <div class="health-subnav-bar">
+          <button type="button" class="health-subnav-btn active" id="tab-btn-roadmap" onclick="switchHealthTab('roadmap')">
+            <span>🗓️ Roadmap 4 Fase</span>
+          </button>
+          <button type="button" class="health-subnav-btn" id="tab-btn-immunity" onclick="switchHealthTab('immunity')">
+            <span>🛡️ 4 Pilar Imunitas Tubuh</span>
+            <span class="subnav-pill-tag">Tips Praktis</span>
+          </button>
+          <button type="button" class="health-subnav-btn" id="tab-btn-circadian" onclick="switchHealthTab('circadian')">
+            <span>⏰ Ritme Tidur &amp; Sirkadian</span>
+            <span class="subnav-pill-tag tag-blue">Jam Biologis</span>
+          </button>
+          <button type="button" class="health-subnav-btn" id="tab-btn-pmo" onclick="switchHealthTab('pmo')">
+            <span>⚔️ Tracker Bebas PMO</span>
+            <span class="subnav-pill-tag tag-amber" id="subnav-pmo-streak-tag">0 Hari</span>
+          </button>
+        </div>
+
+        <!-- TAB 1: ROADMAP 4 FASE -->
+        <div id="health-tab-roadmap" class="health-tab-pane">
+          <!-- Key Metrics Banner -->
+          <div class="health-metrics-banner">
+            <div class="health-metric-box">
+              <span class="metric-icon">⚖️</span>
+              <div class="metric-info">
+                <span class="metric-label">Target Berat Badan</span>
+                <span class="metric-value">104 kg ➔ 70–75 kg</span>
+              </div>
+            </div>
+            <div class="health-metric-box">
+              <span class="metric-icon">🔥</span>
+              <div class="metric-info">
+                <span class="metric-label">Latihan Fisik</span>
+                <span class="metric-value">Wall Push-up 30x (Senin–Sabtu)</span>
+              </div>
+            </div>
+            <div class="health-metric-box">
+              <span class="metric-icon">🏥</span>
+              <div class="metric-info">
+                <span class="metric-label">Jadwal Tindakan</span>
+                <span class="metric-value">Cauter Kutil HPV (Des 2026)</span>
+              </div>
+            </div>
+            <div class="health-metric-box">
+              <span class="metric-icon">💰</span>
+              <div class="metric-info">
+                <span class="metric-label">Estimasi Biaya Utama</span>
+                <span class="metric-value">~Rp350.000 (+ obat luka)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Phase Stepper Navigation Pills -->
+          <div class="health-phase-stepper" id="health-phase-stepper">
+            <!-- Populated by JS -->
+          </div>
+
+          <!-- Phase Content & Action Checklist Container -->
+          <div class="health-modal-body" id="health-modal-body">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- TAB 2: 4 PILAR IMUNITAS TUBUH -->
+        <div id="health-tab-immunity" class="health-tab-pane hidden">
+          <!-- Immunity Intro Callout -->
+          <div class="immunity-intro-card">
+            <div class="intro-card-icon">🛡️</div>
+            <div class="intro-card-text">
+              <h4>Kenapa Imunitas Sangat Krusial?</h4>
+              <p id="immunity-intro-text">Saat imun sedang kuat, virus HPV lebih mudah ditekan agar tidak memicu lesi baru, lambung tidak gampang bereaksi, dan tubuh tidak gampang tumbang. Ini tips praktis yang paling pas buat kondisi dan budget-mu:</p>
+            </div>
+          </div>
+
+          <!-- 2x2 Immunity Pillars Grid -->
+          <div class="immunity-pillars-grid" id="immunity-pillars-grid">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- TAB 3: RITME TIDUR & SIRKADIAN -->
+        <div id="health-tab-circadian" class="health-tab-pane hidden">
+          <!-- Circadian Intro Callout -->
+          <div class="circadian-intro-card">
+            <div class="circadian-intro-icon">⏰</div>
+            <div class="circadian-intro-text">
+              <h4>Sinkronisasi Jam Biologis (Circadian Rhythm)</h4>
+              <p id="circadian-intro-text">Panduan kebiasaan harian dari pagi hingga kasur untuk memulihkan kualitas tidur, meredakan lendir sinus &amp; ngorok, menjaga asam lambung tetap tenang, serta menghentikan siklus begadang.</p>
+            </div>
+          </div>
+
+          <!-- Timeline Grid of 4 Stages -->
+          <div class="circadian-stages-container" id="circadian-stages-container">
+            <!-- Populated by JS -->
+          </div>
+
+          <!-- Golden Rule Box -->
+          <div class="circadian-golden-rule">
+            <div class="golden-rule-icon">💡</div>
+            <div class="golden-rule-text">
+              <strong>Prinsip Penyesuaian Bertahap:</strong>
+              <span id="circadian-golden-rule-text">Jangan langsung memaksa tidur jam 20.30 malam ini kalau biasanya kamu baru merem jam 23.00, karena malah bikin gelisah di kasur. <strong>Majukan jam tidurmu bertahap 20–30 menit lebih awal setiap 3 hari sekali</strong> sampai tubuhmu nyaman di durasi 7–8 jam.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: TRACKER BEBAS PMO & PEMULIHAN (NO-PMO) -->
+        <div id="health-tab-pmo" class="health-tab-pane hidden">
+          <!-- Hero Clean Streak Card -->
+          <div class="pmo-hero-card">
+            <div class="pmo-hero-top">
+              <div class="pmo-status-tag-row">
+                <span class="pmo-badge-clean" id="pmo-hero-stage-badge">⚔️ Fase 1: Detoks Awal &amp; Chaser Effect</span>
+                <span class="pmo-badge-since" id="pmo-hero-since-label">Bersih Sejak: 21 Nov 2026, 09:30 WIB</span>
+              </div>
+              <div class="pmo-hero-actions">
+                <button type="button" class="btn-pmo-sos" onclick="openPmoSosModal()" title="Aktifkan bantuan darurat saat nafsu/dorongan muncul">
+                  <span>🚨 Darurat Nafsu (SOS)</span>
+                </button>
+                <button type="button" class="btn-pmo-relapse" onclick="openPmoRelapseModal()" title="Catat jika terjadi relapse untuk evaluasi">
+                  <span>⚠️ Catat Relapse</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Real-Time Dynamic Timer Counter -->
+            <div class="pmo-timer-container">
+              <div class="pmo-timer-unit">
+                <span class="pmo-timer-num" id="pmo-timer-days">0</span>
+                <span class="pmo-timer-label">HARI</span>
+              </div>
+              <span class="pmo-timer-colon">:</span>
+              <div class="pmo-timer-unit">
+                <span class="pmo-timer-num" id="pmo-timer-hours">00</span>
+                <span class="pmo-timer-label">JAM</span>
+              </div>
+              <span class="pmo-timer-colon">:</span>
+              <div class="pmo-timer-unit">
+                <span class="pmo-timer-num" id="pmo-timer-minutes">00</span>
+                <span class="pmo-timer-label">MENIT</span>
+              </div>
+              <span class="pmo-timer-colon">:</span>
+              <div class="pmo-timer-unit">
+                <span class="pmo-timer-num pmo-timer-sec" id="pmo-timer-seconds">00</span>
+                <span class="pmo-timer-label">DETIK</span>
+              </div>
+            </div>
+
+            <!-- Motivation & Next Milestone Progress -->
+            <div class="pmo-next-milestone-wrap">
+              <div class="pmo-milestone-meta">
+                <span id="pmo-milestone-target-text">🎯 Target Terdekat: <strong>24 Jam (Reset Reseptor Dopamin)</strong></span>
+                <span id="pmo-milestone-percent-text">0%</span>
+              </div>
+              <div class="progress-box">
+                <div class="progress-track">
+                  <div class="progress-bar-fill" id="pmo-milestone-bar" style="width: 0%"></div>
+                </div>
+              </div>
+              <div class="pmo-hero-quote" id="pmo-hero-quote">
+                "Relapse adalah data evaluasi pemicu, bukan akhir dari segalanya. Tubuh dan otakmu langsung memulai proses pemulihan detik ini juga."
+              </div>
+            </div>
+          </div>
+
+          <!-- Secondary Metrics Stats Banner -->
+          <div class="health-metrics-banner" style="margin-top: 18px;">
+            <div class="health-metric-box">
+              <span class="metric-icon">🔥</span>
+              <div class="metric-info">
+                <span class="metric-label">Streak Saat Ini</span>
+                <span class="metric-value" id="pmo-stat-current">0 Jam</span>
+              </div>
+            </div>
+            <div class="health-metric-box">
+              <span class="metric-icon">🏆</span>
+              <div class="metric-info">
+                <span class="metric-label">Rekor Terpanjang</span>
+                <span class="metric-value" id="pmo-stat-longest">0 Jam</span>
+              </div>
+            </div>
+            <div class="health-metric-box">
+              <span class="metric-icon">📊</span>
+              <div class="metric-info">
+                <span class="metric-label">Total Riwayat Relapse</span>
+                <span class="metric-value" id="pmo-stat-total">1 Kali</span>
+              </div>
+            </div>
+            <div class="health-metric-box" style="cursor: pointer;" onclick="openPmoResetModal()" title="Klik untuk edit jam awal bersih">
+              <span class="metric-icon">⏱️</span>
+              <div class="metric-info">
+                <span class="metric-label">Waktu Awal Bersih</span>
+                <span class="metric-value" id="pmo-stat-clean-since" style="font-size:0.8rem;">21 Nov, 09:30</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Section: Neuroscience Recovery Milestones -->
+          <div class="pmo-section-card" style="margin-top: 18px;">
+            <div class="pmo-section-header">
+              <div class="pmo-section-title-wrap">
+                <h3 class="pmo-section-title">🧠 Tahapan Pemulihan Otak &amp; Fisik (Neuroplasticity Roadmap)</h3>
+                <p class="pmo-section-desc">Pahami apa yang terjadi pada sistem biologis dan reseptor dopaminmu seiring berjalannya waktu bersih:</p>
+              </div>
+            </div>
+            <div class="pmo-milestones-grid" id="pmo-milestones-grid">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <!-- Section: Spiritual Anchor (Sholat Taubat & Tahajud) -->
+          <div class="pmo-spiritual-callout">
+            <div class="spiritual-icon-wrap">🤲</div>
+            <div class="spiritual-content">
+              <h4>Bimbingan Ruhani &amp; Pelepas Beban Dosa</h4>
+              <p>Rasa bersalah, sedih, dan letih pasca PMO adalah sinyal fitrah agar kembali mendekat kepada Allah. Ambil wudhu dan luapkan munajat penyesalanmu dalam sholat khusus:</p>
+              <div class="spiritual-btn-group">
+                <button type="button" class="btn-subtle-pill" onclick="switchView('prayers', { sholatKey: 'taubat' })">
+                  <span>🕌 Buka Doa Sholat Taubat (Lepas PMO &amp; Sembuh HPV) →</span>
+                </button>
+                <button type="button" class="btn-subtle-pill" onclick="switchView('prayers', { sholatKey: 'tahajud' })">
+                  <span>🌙 Buka Doa Sholat Tahajud (Kesiapan Jodoh All-In) →</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Section: Relapse History List -->
+          <div class="pmo-section-card" style="margin-top: 18px;">
+            <div class="pmo-section-header">
+              <div class="pmo-section-title-wrap">
+                <h3 class="pmo-section-title">📝 Riwayat Relapse &amp; Evaluasi Pemicu</h3>
+                <p class="pmo-section-desc">Identifikasi pola (jam rawan, pemicu scrolling, stres) agar bisa mengantisipasi sebelum dorongan membesar.</p>
+              </div>
+            </div>
+            <div class="pmo-relapse-history-list" id="pmo-relapse-history-list">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════ PAGE 4: PANDUAN BACAAN & DOA ═══════════════ -->
+    <div id="view-prayers" class="app-view hidden">
+      <div class="page-container">
+        <!-- Page Header -->
+        <div class="page-header">
+          <div class="page-title-group">
+            <div class="page-title-row">
+              <span class="page-title-icon" id="prayer-modal-icon">🌅</span>
+              <div>
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                  <h1 class="page-title" id="prayer-modal-title">Panduan Bacaan &amp; Doa</h1>
+                  <span class="prayer-theme-badge" id="prayer-theme-badge">Rezeki Pagi &amp; CPNS</span>
+                </div>
+                <p class="page-subtitle" id="prayer-modal-subtitle">Dzikir sunnah (latin) &amp; curahan doa pribadi terpadu pasca sholat</p>
+              </div>
+            </div>
+          </div>
+          <div class="page-header-actions">
+            <button type="button" class="btn-copy-prayer" id="btn-copy-prayer" onclick="copyCurrentPrayerText()" title="Salin seluruh bacaan &amp; doa sholat ini">
+              <span class="btn-icon">📋</span>
+              <span id="copy-btn-label">Salin Semua Doa (Copas)</span>
+            </button>
+            <button type="button" class="btn-edit-doa" id="btn-edit-doa" onclick="toggleEditDoaKhusus()" title="Edit doa pribadimu untuk sholat ini">
+              <span class="btn-icon">✏️</span>
+              <span id="edit-btn-label">Edit Doa Khusus</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Sholat Navigation Tabs Bar -->
+        <div class="prayer-tabs-bar" id="prayer-tabs-bar">
+          <!-- Populated by JS -->
+        </div>
+
+        <!-- Scrollable Content -->
+        <div class="prayer-modal-body" id="prayer-modal-body">
+          <!-- Section 1: Dzikir & Doa Sunnah (Latin) -->
+          <div class="prayer-section">
+            <div class="prayer-section-header">
+              <span class="section-badge">DZIKIR &amp; DOA SUNNAH (LATIN)</span>
+              <span class="section-hint">Dibaca sesudah salam</span>
+            </div>
+            <div class="prayer-cards-list" id="prayer-sunnah-list">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <!-- Section 2: Doa Khusus Pribadimu -->
+          <div class="prayer-section">
+            <div class="prayer-section-header">
+              <span class="section-badge badge-personal">DOA KHUSUS PRIBADIMU</span>
+              <span class="section-hint">Hajat &amp; curahan hati pribadi</span>
+            </div>
+            
+            <!-- Pembuka Doa (Optional) -->
+            <div class="pembuka-doa-box" id="pembuka-doa-box" style="display: none;">
+              <span class="pembuka-doa-label">PEMBUKA DOA</span>
+              <p class="pembuka-doa-text" id="pembuka-doa-text"></p>
+            </div>
+
+            <!-- View Mode -->
+            <div class="personal-prayer-view" id="personal-prayer-view">
+              <!-- Populated by JS -->
+            </div>
+
+            <!-- Edit Mode -->
+            <div class="personal-prayer-edit-box hidden" id="personal-prayer-edit-box">
+              <textarea id="personal-prayer-textarea" class="personal-prayer-textarea" rows="8" placeholder="Tuliskan doa pribadimu di sini..."></textarea>
+              <div class="editor-action-row">
+                <button type="button" class="btn-save-prayer" onclick="saveCustomPrayer()">💾 Simpan Perubahan</button>
+                <button type="button" class="btn-cancel-prayer" onclick="toggleEditDoaKhusus(false)">Batal</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Section 3: Doa Penutup (Doa Sapu Jagat) -->
+          <div class="prayer-section">
+            <div class="prayer-section-header">
+              <span class="section-badge badge-closing">🤲 DOA PENUTUP (DOA SAPU JAGAT)</span>
+              <span class="section-hint">QS. Al-Baqarah: 201 • Pengunci Seluruh Hajat</span>
+            </div>
+            <div class="closing-prayer-card" id="closing-prayer-card">
+              <div class="closing-card-latin">"Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar."</div>
+              <div class="closing-card-arti">Artinya: "Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka."</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════ PAGE 5: WISHLIST & IMPIAN ═══════════════ -->
+    <div id="view-wishlist" class="app-view hidden">
+      <div class="page-container">
+        <!-- Page Header -->
+        <div class="page-header">
+          <div class="page-title-group">
+            <div class="page-title-row">
+              <span class="page-title-icon">🎯</span>
+              <div>
+                <h1 class="page-title">Wishlist &amp; Impian Hidup</h1>
+                <p class="page-subtitle">Daftar target kepemilikan, karier, dan tujuan hidup yang sedang diikhtiarkan</p>
+              </div>
+            </div>
+          </div>
+          <div class="wishlist-stats-banner">
+            <div class="wishlist-stat-box">
+              <span class="stat-number" id="wishlist-total-count">0</span>
+              <span class="stat-label">Total Impian</span>
+            </div>
+            <div class="wishlist-stat-box">
+              <span class="stat-number stat-success" id="wishlist-acquired-count">0</span>
+              <span class="stat-label">Tercapai</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Add Impian Form -->
+        <div class="wishlist-add-box-page">
+          <div class="wishlist-add-title">➕ Tambah Wishlist / Impian Baru</div>
+          <div class="wishlist-input-grid">
+            <input type="text" id="wishlist-name-input" placeholder="Nama impian (cth: Rumah BSD/Pondok Indah, MacBook Pro, iPhone, S2/S3)..." class="modern-input" onkeydown="if(event.key==='Enter') addWishlistItem()">
+            <input type="text" id="wishlist-cat-input" placeholder="Kategori" class="modern-input" onkeydown="if(event.key==='Enter') addWishlistItem()">
+            <input type="text" id="wishlist-link-input" placeholder="Link / Catatan Target" class="modern-input" onkeydown="if(event.key==='Enter') addWishlistItem()">
+            <button class="btn-primary" onclick="addWishlistItem()">+ Simpan Impian</button>
+          </div>
+        </div>
+
+        <!-- Table Container -->
+        <div class="wishlist-table-container-page">
+          <table id="wishlist-table">
+            <thead>
+              <tr>
+                <th style="width: 70px; text-align: center;">Status</th>
+                <th>Nama Barang / Impian</th>
+                <th style="width: 140px;">Kategori</th>
+                <th style="width: 180px;">Link / Target</th>
+                <th style="width: 70px; text-align: center;">Hapus</th>
+              </tr>
+            </thead>
+            <tbody id="wishlist-tbody">
+              <!-- Populated by JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════ PAGE 6: BANK TUGAS (ARSIP TUGAS SELESAI) ═══════════════ -->
+    <div id="view-bank" class="app-view hidden">
+      <div class="page-container">
+        <!-- Page Header -->
+        <div class="page-header">
+          <div class="page-title-group">
+            <div class="page-title-row">
+              <span class="page-title-icon">🏦</span>
+              <div>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <h1 class="page-title">Bank Task</h1>
+                  <span class="bank-modal-badge" id="bank-modal-count-badge">0 Selesai</span>
+                </div>
+                <p class="page-subtitle">Riwayat &amp; pencapaian semua tugas yang telah diselesaikan</p>
+              </div>
+            </div>
+          </div>
+          <div class="page-header-actions">
+            <button type="button" class="btn-clear-bank" onclick="confirmClearBankTasks()" title="Hapus semua riwayat tugas selesai">
+              🗑️ Bersihkan Semua
+            </button>
+          </div>
+        </div>
+
+        <!-- Toolbar: Search & Filter -->
+        <div class="bank-modal-toolbar">
+          <div class="bank-search-wrap">
+            <span class="bank-search-icon">🔍</span>
+            <input type="text" id="bank-search-input" class="bank-search-input" placeholder="Cari riwayat tugas selesai..." oninput="handleBankSearch(this.value)">
+            <button id="bank-search-clear" class="bank-search-clear hidden" onclick="clearBankSearch()">✕</button>
+          </div>
+          <div class="bank-filter-pills">
+            <button type="button" class="bank-filter-btn active" data-filter="all" onclick="filterBankTasks('all')">Semua</button>
+            <button type="button" class="bank-filter-btn" data-filter="today" onclick="filterBankTasks('today')">Hari Ini</button>
+            <button type="button" class="bank-filter-btn" data-filter="P0" onclick="filterBankTasks('P0')">P0 Urgent</button>
+            <button type="button" class="bank-filter-btn" data-filter="P1" onclick="filterBankTasks('P1')">P1 Penting</button>
+            <button type="button" class="bank-filter-btn" data-filter="P2" onclick="filterBankTasks('P2')">P2 Normal</button>
+          </div>
+        </div>
+
+        <!-- Bank Task List -->
+        <div class="bank-task-list" id="bank-task-list">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════ PAGE 7: TRACKER KOMIK & BACAAN ═══════════════ -->
+    <div id="view-comics" class="app-view hidden">
+      <div class="page-container">
+        <!-- Page Header -->
+        <div class="page-header">
+          <div class="page-title-group">
+            <div class="page-title-row">
+              <span class="page-title-icon">📚</span>
+              <div>
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                  <h1 class="page-title">Tracker Komik &amp; Bacaan</h1>
+                  <span class="comic-total-badge" id="comics-header-badge">56 Judul</span>
+                </div>
+                <p class="page-subtitle">Pantau progres chapter Manhwa, Manhua, &amp; Manga harian tanpa ribet unduh cover</p>
+              </div>
+            </div>
+          </div>
+          <div class="page-header-actions">
+            <button type="button" class="btn-primary" onclick="openComicModal()" title="Tambah komik baru ke daftar">
+              <span>➕ Tambah Komik</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Quick Summary Stats Bar -->
+        <div class="comics-stats-banner">
+          <div class="comic-stat-card active" id="stat-card-all" onclick="setComicTypeFilter('all')">
+            <div class="stat-icon">📖</div>
+            <div class="stat-info">
+              <span class="stat-num" id="stat-comic-all">56</span>
+              <span class="stat-name">Semua Komik</span>
+            </div>
+          </div>
+          <div class="comic-stat-card" id="stat-card-manhwa" onclick="setComicTypeFilter('Manhwa')">
+            <div class="stat-icon">🇰🇷</div>
+            <div class="stat-info">
+              <span class="stat-num" id="stat-comic-manhwa">51</span>
+              <span class="stat-name">Manhwa</span>
+            </div>
+          </div>
+          <div class="comic-stat-card" id="stat-card-manhua" onclick="setComicTypeFilter('Manhua')">
+            <div class="stat-icon">🇨🇳</div>
+            <div class="stat-info">
+              <span class="stat-num" id="stat-comic-manhua">4</span>
+              <span class="stat-name">Manhua</span>
+            </div>
+          </div>
+          <div class="comic-stat-card" id="stat-card-manga" onclick="setComicTypeFilter('Manga')">
+            <div class="stat-icon">🇯🇵</div>
+            <div class="stat-info">
+              <span class="stat-num" id="stat-comic-manga">1</span>
+              <span class="stat-name">Manga</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Toolbar: Search & Filters -->
+        <div class="comics-toolbar">
+          <div class="comics-search-wrap">
+            <span class="comics-search-icon">🔍</span>
+            <input type="text" id="comics-search-input" class="comics-search-input" placeholder="Cari judul komik..." oninput="handleComicSearch(this.value)">
+            <button id="comics-search-clear" class="comics-search-clear hidden" onclick="clearComicSearch()">✕</button>
+          </div>
+
+          <div class="comics-filter-group">
+            <div class="comics-type-pills">
+              <button type="button" class="comic-type-btn active" data-type="all" onclick="setComicTypeFilter('all')">Semua</button>
+              <button type="button" class="comic-type-btn" data-type="Manhwa" onclick="setComicTypeFilter('Manhwa')">🇰🇷 Manhwa</button>
+              <button type="button" class="comic-type-btn" data-type="Manhua" onclick="setComicTypeFilter('Manhua')">🇨🇳 Manhua</button>
+              <button type="button" class="comic-type-btn" data-type="Manga" onclick="setComicTypeFilter('Manga')">🇯🇵 Manga</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Comics Items Sections Container -->
+        <div id="comics-grid-container" class="comics-sections-wrap">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- RIGHT SLIDE-OVER DRAWER (PANEL HARIAN) -->
+  <aside id="right-col" class="right-drawer">
+    <div class="drawer-header-bar">
+      <div class="drawer-header-title">
+        <span class="drawer-header-icon">📋</span>
+        <span class="drawer-header-text">Panel Harian (Ibadah &amp; Tugas)</span>
+      </div>
+      <button type="button" class="btn-drawer-close" onclick="toggleRightSidebar(false)" title="Tutup Panel">✕</button>
+    </div>
+
+    <!-- MODULE 01: IBADAH TRACKER -->
+    <div class="card-module">
+      <div class="module-header">
+        <div class="module-title-group">
+          <span class="module-icon">🕌</span>
+          <span class="module-title">Ibadah Harian</span>
+        </div>
+        <div class="module-header-actions">
+          <button type="button" class="btn-prayer-guide" onclick="openPrayerGuideModal()" title="Buka Panduan Dzikir &amp; Doa Sholat">
+            <span>📖 Doa &amp; Dzikir</span>
+          </button>
+          <span class="module-badge" id="ibadah-counter">0/5</span>
+        </div>
+      </div>
+
+      <!-- Sholat 5 Waktu -->
+      <div class="ibadah-subgroup">
+        <div class="subgroup-title">SHOLAT WAJIB 5 WAKTU</div>
+        <div class="prayer-grid">
+          <div class="prayer-chip" onclick="toggleIbadah('wajib','subuh')" id="ibadah-wajib-subuh">
+            <div class="modern-checkbox" id="cb-wajib-subuh"></div>
+            <span class="prayer-name">Subuh</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('subuh')" title="Lihat Dzikir &amp; Doa Subuh">📖</span>
+          </div>
+          <div class="prayer-chip" onclick="toggleIbadah('wajib','dzuhur')" id="ibadah-wajib-dzuhur">
+            <div class="modern-checkbox" id="cb-wajib-dzuhur"></div>
+            <span class="prayer-name">Dzuhur</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('dzuhur')" title="Lihat Dzikir &amp; Doa Dzuhur">📖</span>
+          </div>
+          <div class="prayer-chip" onclick="toggleIbadah('wajib','ashar')" id="ibadah-wajib-ashar">
+            <div class="modern-checkbox" id="cb-wajib-ashar"></div>
+            <span class="prayer-name">Ashar</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('ashar')" title="Lihat Dzikir &amp; Doa Ashar">📖</span>
+          </div>
+          <div class="prayer-chip" onclick="toggleIbadah('wajib','maghrib')" id="ibadah-wajib-maghrib">
+            <div class="modern-checkbox" id="cb-wajib-maghrib"></div>
+            <span class="prayer-name">Maghrib</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('maghrib')" title="Lihat Dzikir &amp; Doa Maghrib">📖</span>
+          </div>
+          <div class="prayer-chip" onclick="toggleIbadah('wajib','isya')" id="ibadah-wajib-isya">
+            <div class="modern-checkbox" id="cb-wajib-isya"></div>
+            <span class="prayer-name">Isya</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('isya')" title="Lihat Dzikir &amp; Doa Isya">📖</span>
+          </div>
+        </div>
+
+        <!-- Progress Bar -->
+        <div class="progress-box">
+          <div class="progress-track">
+            <div class="progress-bar-fill" id="ibadah-wajib-bar" style="width: 0%"></div>
+          </div>
+          <span class="progress-label" id="ibadah-wajib-progress">0/5 Selesai</span>
+        </div>
+      </div>
+
+      <!-- Sholat Sunnah (Termasuk Sholat Jumat jika Hari Jumat) -->
+      <div class="ibadah-subgroup">
+        <div class="subgroup-title">SHOLAT SUNNAH &amp; JUMAT</div>
+        <div class="sunnah-list">
+          <!-- Sholat Jumat: Hanya tampil otomatis jika hari Jumat -->
+          <div class="prayer-chip friday-special" id="ibadah-sunnah-jumat" onclick="toggleIbadah('sunnah','jumat')" style="display: none;">
+            <div class="modern-checkbox" id="cb-sunnah-jumat"></div>
+            <span class="prayer-name">Sholat Jumat</span>
+            <span class="friday-tag">Khusus Jumat</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('jumat')" title="Lihat Doa Hari Jumat">📖</span>
+          </div>
+
+          <div class="prayer-chip" onclick="toggleIbadah('sunnah','tahajud')" id="ibadah-sunnah-tahajud">
+            <div class="modern-checkbox" id="cb-sunnah-tahajud"></div>
+            <span class="prayer-name">Tahajud</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('tahajud')" title="Lihat Doa Tahajud">📖</span>
+          </div>
+          <div class="prayer-chip" onclick="toggleIbadah('sunnah','dhuha')" id="ibadah-sunnah-dhuha">
+            <div class="modern-checkbox" id="cb-sunnah-dhuha"></div>
+            <span class="prayer-name">Dhuha</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('dhuha')" title="Lihat Doa Dhuha">📖</span>
+          </div>
+          <div class="prayer-chip" onclick="toggleIbadah('sunnah','taubat')" id="ibadah-sunnah-taubat">
+            <div class="modern-checkbox" id="cb-sunnah-taubat"></div>
+            <span class="prayer-name">Taubat</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('taubat')" title="Lihat Doa Taubat">📖</span>
+          </div>
+          <div class="prayer-chip" onclick="toggleIbadah('sunnah','hajat')" id="ibadah-sunnah-hajat">
+            <div class="modern-checkbox" id="cb-sunnah-hajat"></div>
+            <span class="prayer-name">Hajat</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('hajat')" title="Lihat Doa Hajat">📖</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODULE 02: TASK MANAGER -->
+    <div class="card-module flex-1">
+      <div class="module-header">
+        <div class="module-title-group">
+          <span class="module-icon">📋</span>
+          <span class="module-title">Tugas &amp; Prioritas</span>
+        </div>
+        <div class="module-header-actions">
+          <button type="button" class="btn-bank-task" onclick="openBankTaskModal()" title="Buka Bank Task (Riwayat Tugas Selesai)">
+            <span>🏦 Bank</span>
+            <span class="bank-task-badge" id="bank-task-badge">0</span>
+          </button>
+          <span class="module-badge" id="task-counter" title="Tugas aktif belum selesai">0</span>
+        </div>
+      </div>
+
+      <!-- Add Task Row -->
+      <div class="task-add-container">
+        <input type="text" class="modern-input" id="task-input" placeholder="Tambah tugas baru..." onkeydown="if(event.key==='Enter') addTask()">
+        <div class="task-add-controls">
+          <select class="priority-select" id="task-priority-select">
+            <option value="P0">P0 Urgent</option>
+            <option value="P1" selected>P1 Penting</option>
+            <option value="P2">P2 Normal</option>
+          </select>
+          <button class="btn-primary" onclick="addTask()">+ Tambah</button>
+        </div>
+      </div>
+
+      <!-- Task List -->
+      <div class="tasks-scroll" id="task-list">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+  </aside>
+  <!-- Backdrop for Right Drawer -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden" onclick="toggleRightSidebar(false)"></div>
+
+  <!-- MODAL: ADD / EDIT COMIC -->
+  <div id="modal-comic" class="modal-backdrop hidden" onclick="if(event.target === this) closeComicModal()">
+    <div class="comic-modal-card">
+      <div class="comic-modal-header">
+        <div class="comic-modal-title-wrap">
+          <h3 id="comic-modal-title" class="comic-modal-title">➕ Tambah Komik Baru</h3>
+          <p class="comic-modal-subtitle">Pantau progress bacaan chapter komik favoritmu</p>
+        </div>
+        <button type="button" class="btn-modal-close" onclick="closeComicModal()" title="Tutup Modal">✕</button>
+      </div>
+      <form id="form-comic" onsubmit="event.preventDefault(); submitComicForm();">
+        <input type="hidden" id="comic-form-id" value="">
+        <div class="comic-modal-body">
+          <div class="modal-form-group">
+            <label class="modal-label">Judul Komik <span style="color:var(--accent-danger);">*</span></label>
+            <input type="text" id="comic-form-title" class="modern-input" placeholder="Contoh: Solo Leveling : Ragnarok" required autocomplete="off">
+          </div>
+          <div class="modal-form-row">
+            <div class="modal-form-group" style="flex: 1.2;">
+              <label class="modal-label">Tipe Komik</label>
+              <select id="comic-form-type" class="modern-input">
+                <option value="Manhwa" selected>🇰🇷 Manhwa</option>
+                <option value="Manhua">🇨🇳 Manhua</option>
+                <option value="Manga">🇯🇵 Manga</option>
+                <option value="Comic">🇺🇸 Western Comic</option>
+              </select>
+            </div>
+            <div class="modal-form-group" style="flex: 0.8;">
+              <label class="modal-label">Chapter Terakhir</label>
+              <input type="number" id="comic-form-chapter" class="modern-input" min="1" value="1" required>
+            </div>
+          </div>
+        </div>
+        <div class="comic-modal-footer">
+          <button type="button" class="btn-secondary" onclick="closeComicModal()">Batal</button>
+          <button type="submit" class="btn-primary" id="btn-save-comic">Simpan Komik</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CATAT RELAPSE PMO -->
+  <div id="modal-pmo-relapse" class="modal-backdrop hidden" onclick="if(event.target === this) closePmoRelapseModal()">
+    <div class="comic-modal-card" style="max-width: 480px;">
+      <div class="comic-modal-header">
+        <div class="comic-modal-title-wrap">
+          <h3 class="comic-modal-title" style="color: var(--accent-danger, #ef4444);">⚠️ Catat Relapse PMO</h3>
+          <p class="comic-modal-subtitle">Jujur pada diri sendiri. Relapse adalah data evaluasi, bukan vonis gagal.</p>
+        </div>
+        <button type="button" class="btn-modal-close" onclick="closePmoRelapseModal()" title="Tutup Modal">✕</button>
+      </div>
+      <form id="form-pmo-relapse" onsubmit="event.preventDefault(); submitPmoRelapseForm();">
+        <div class="comic-modal-body">
+          <div class="modal-form-group">
+            <label class="modal-label">Tanggal &amp; Waktu Relapse <span style="color:var(--accent-danger);">*</span></label>
+            <input type="datetime-local" id="pmo-form-datetime" class="modern-input" required>
+          </div>
+          <div class="modal-form-group">
+            <label class="modal-label">Pemicu Utama (Trigger) <span style="color:var(--accent-danger);">*</span></label>
+            <select id="pmo-form-trigger" class="modern-input" required>
+              <option value="Bosan / Tidak ada aktivitas terarah">🥱 Bosan / Menganggur tanpa target jelas</option>
+              <option value="Kelelahan fisik / Kurang tidur / Begadang">🌙 Kelelahan fisik / Kurang tidur / Begadang</option>
+              <option value="Stres / Cemas masa depan & CPNS / Overthinking">🧠 Stres / Overthinking masa depan / Cemas CPNS</option>
+              <option value="Scrolling medsos / Trigger visual konten vulgar">📱 Scrolling medsos / Trigger visual tidak sengaja</option>
+              <option value="Sendirian di kamar tertutup bersama HP/Laptop">🚪 Sendirian di kamar tertutup bersama HP</option>
+              <option value="Chaser effect (dorongan berulang pasca relapse baru)">⚡ Chaser effect (dorongan berulang 1-3 hari pertama)</option>
+              <option value="Kesepian / Kebutuhan emosional belum tersalurkan">💭 Kesepian / Butuh teman bicara</option>
+              <option value="Lainnya">Lainnya</option>
+            </select>
+          </div>
+          <div class="modal-form-group">
+            <label class="modal-label">Suasana Hati Sebelum Kejadian</label>
+            <input type="text" id="pmo-form-mood" class="modern-input" placeholder="Misal: Lelah, suntuk, kesepian, overthinking...">
+          </div>
+          <div class="modal-form-group">
+            <label class="modal-label">Catatan Refleksi &amp; Rencana Perbaikan</label>
+            <textarea id="pmo-form-notes" class="modern-input" rows="3" placeholder="Apa yang terjadi dan bagaimana mengantisipasinya ke depan? (Misal: Jangan bawa HP ke kasur, langsung ambil wudhu jika lelah...)"></textarea>
+          </div>
+        </div>
+        <div class="comic-modal-footer">
+          <button type="button" class="btn-secondary" onclick="closePmoRelapseModal()">Batal</button>
+          <button type="submit" class="btn-primary" style="background: var(--accent-danger, #ef4444); border-color: var(--accent-danger, #ef4444);" id="btn-save-relapse">Simpan &amp; Reset Timer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: PROTOKOL DARURAT NAFSU (SOS URGE) -->
+  <div id="modal-pmo-sos" class="modal-backdrop hidden" onclick="if(event.target === this) closePmoSosModal()">
+    <div class="comic-modal-card pmo-sos-card" style="max-width: 500px;">
+      <div class="comic-modal-header" style="border-bottom: none; padding-bottom: 0;">
+        <div class="comic-modal-title-wrap">
+          <h3 class="comic-modal-title" style="color: #f59e0b;">🚨 Bantuan Darurat Nafsu (SOS Urge)</h3>
+          <p class="comic-modal-subtitle">Dorongan dopamin memuncak hanya 10–15 menit. Tahan dan alihkan sekarang!</p>
+        </div>
+        <button type="button" class="btn-modal-close" onclick="closePmoSosModal()" title="Tutup Modal">✕</button>
+      </div>
+
+      <div class="comic-modal-body" style="padding-top: 10px;">
+        <!-- Breathing Visual Widget -->
+        <div class="pmo-breathing-wrap">
+          <div class="pmo-breathing-circle" id="pmo-breathing-circle">
+            <span class="breathing-phase-text" id="pmo-breathing-text">Tarik Napas (4s)</span>
+          </div>
+          <span class="breathing-instruction">Metode 4-7-8: Tenangkan sistem saraf simpatikmu</span>
+        </div>
+
+        <!-- 4 Emergency Physical Actions Checklist -->
+        <div class="pmo-sos-actions-box">
+          <div class="sos-action-item">
+            <span class="sos-num">1</span>
+            <div class="sos-text">
+              <strong>Tinggalkan Kasur / Ruangan:</strong> Letakkan HP di meja luar, buka pintu, dan berdiri sekarang juga.
+            </div>
+          </div>
+          <div class="sos-action-item">
+            <span class="sos-num">2</span>
+            <div class="sos-text">
+              <strong>Thermal Shock (Air Dingin / Wudhu):</strong> Basuh muka dengan air dingin atau ambil air wudhu untuk memutus siklus arousal.
+            </div>
+          </div>
+          <div class="sos-action-item">
+            <span class="sos-num">3</span>
+            <div class="sos-text">
+              <strong>Bakar Energi (15x Wall Push-up):</strong> Alihkan darah dari area genital ke otot motorik besar tubuhmu.
+            </div>
+          </div>
+          <div class="sos-action-item">
+            <span class="sos-num">4</span>
+            <div class="sos-text">
+              <strong>Ingat Impianmu:</strong> Kutil HPV sembuh total, berat badan bugar 70kg, lolos CPNS, dan memuliakan calon istri kelak!
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="comic-modal-footer">
+        <button type="button" class="btn-primary" style="width: 100%;" onclick="closePmoSosModal(true)">
+          ✓ Saya Berhasil Melewati Dorongan Ini!
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: SESUAIKAN WAKTU AWAL BERSIH -->
+  <div id="modal-pmo-reset" class="modal-backdrop hidden" onclick="if(event.target === this) closePmoResetModal()">
+    <div class="comic-modal-card" style="max-width: 420px;">
+      <div class="comic-modal-header">
+        <div class="comic-modal-title-wrap">
+          <h3 class="comic-modal-title">⏱️ Sesuaikan Waktu Bersih</h3>
+          <p class="comic-modal-subtitle">Ubah tanggal &amp; jam awal mula bersih dari PMO</p>
+        </div>
+        <button type="button" class="btn-modal-close" onclick="closePmoResetModal()" title="Tutup Modal">✕</button>
+      </div>
+      <form id="form-pmo-reset" onsubmit="event.preventDefault(); submitPmoResetForm();">
+        <div class="comic-modal-body">
+          <div class="modal-form-group">
+            <label class="modal-label">Waktu Awal Bersih (Clean Since) <span style="color:var(--accent-danger);">*</span></label>
+            <input type="datetime-local" id="pmo-reset-input-datetime" class="modern-input" required>
+          </div>
+        </div>
+        <div class="comic-modal-footer">
+          <button type="button" class="btn-secondary" onclick="closePmoResetModal()">Batal</button>
+          <button type="submit" class="btn-primary">Perbarui Waktu</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ATUR LOKASI & CUACA -->
+  <div id="modal-weather-location" class="modal-backdrop hidden" onclick="if(event.target === this) closeWeatherModal()">
+    <div class="comic-modal-card" style="max-width: 480px;">
+      <div class="comic-modal-header">
+        <div class="comic-modal-title-wrap">
+          <h3 class="comic-modal-title">📍 Pengaturan Lokasi &amp; Cuaca</h3>
+          <p class="comic-modal-subtitle">Pilih kota atau deteksi otomatis wilayahmu saat ini</p>
+        </div>
+        <button type="button" class="btn-modal-close" onclick="closeWeatherModal()" title="Tutup Modal">✕</button>
+      </div>
+
+      <div class="comic-modal-body" style="padding-top: 14px;">
+        <!-- Current Active Location Banner -->
+        <div class="location-current-banner">
+          <span class="loc-pin-icon">📍</span>
+          <div class="loc-current-info">
+            <span class="loc-current-label">Lokasi Aktif Saat Ini:</span>
+            <strong class="loc-current-val" id="loc-current-display">Memuat...</strong>
+          </div>
+        </div>
+
+        <!-- 1-Click Auto Detection Button -->
+        <div style="margin: 16px 0 14px;">
+          <button type="button" class="btn-detect-gps-primary" id="btn-detect-gps-auto" onclick="detectLocationAuto()">
+            <span class="gps-btn-icon">🛰️</span>
+            <span>Deteksi Otomatis (GPS &amp; Jaringan)</span>
+          </button>
+          <div class="gps-detect-status" id="gps-detect-status">Klik tombol di atas untuk deteksi wilayah otomatis</div>
+        </div>
+
+        <!-- Divider -->
+        <div class="modal-divider-row">
+          <span>atau pilih cepat wilayah berikut</span>
+        </div>
+
+        <!-- Section 1: DKI Jakarta (Spesifik per Wilayah Administrasi) -->
+        <div style="margin-top: 10px;">
+          <div class="loc-section-title">
+            <span>🏙️ DKI Jakarta (Wilayah Administrasi)</span>
+          </div>
+          <div class="city-preset-grid">
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Jakarta Timur')">🏢 Jakarta Timur</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Jakarta Selatan')">🌳 Jakarta Selatan</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Jakarta Pusat')">🏛️ Jakarta Pusat</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Jakarta Barat')">🏬 Jakarta Barat</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Jakarta Utara')">🌊 Jakarta Utara</button>
+          </div>
+        </div>
+
+        <!-- Section 2: Kecamatan & Area Populer Jakarta Timur -->
+        <div style="margin-top: 14px;">
+          <div class="loc-section-title">
+            <span>📍 Kecamatan / Area Populer Jakarta Timur</span>
+          </div>
+          <div class="city-preset-grid sub-grid">
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Rawamangun')">Rawamangun</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Duren Sawit')">Duren Sawit</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Cakung')">Cakung</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Jatinegara')">Jatinegara</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Pasar Rebo')">Pasar Rebo</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Ciracas')">Ciracas</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Cibubur')">Cibubur</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Matraman')">Matraman</button>
+          </div>
+        </div>
+
+        <!-- Section 3: Sekitar Jakarta (Bodetabek) -->
+        <div style="margin-top: 14px;">
+          <div class="loc-section-title">
+            <span>🏡 Bodetabek (Sekitar Jakarta)</span>
+          </div>
+          <div class="city-preset-grid sub-grid">
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Bekasi')">🏭 Bekasi</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Depok')">🌳 Depok</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Bogor')">🌧️ Bogor</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Tangerang')">✈️ Tangerang</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Tangerang Selatan')">🏡 Tangsel (BSD)</button>
+          </div>
+        </div>
+
+        <!-- Section 4: Kota Besar Lainnya -->
+        <div style="margin-top: 14px;">
+          <div class="loc-section-title">
+            <span>☕ Kota Besar Lainnya</span>
+          </div>
+          <div class="city-preset-grid sub-grid">
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Bandung')">Bandung</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Yogyakarta')">Yogyakarta</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Surabaya')">Surabaya</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Semarang')">Semarang</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Bali')">Bali</button>
+            <button type="button" class="city-preset-chip" onclick="selectPresetCity('Medan')">Medan</button>
+          </div>
+        </div>
+
+        <!-- Search other cities / kecamatan -->
+        <div style="margin-top: 16px;">
+          <label class="modal-label">Cari Kecamatan, Kelurahan, atau Kota Bebas</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="text" id="loc-search-input" class="modern-input" placeholder="Ketik nama wilayah (cth: Jakarta Timur, Cakung, Tebet...)" onkeydown="if(event.key==='Enter') searchCustomCity()">
+            <button type="button" class="btn-secondary" onclick="searchCustomCity()" style="flex-shrink:0;">Cari</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="comic-modal-footer">
+        <button type="button" class="btn-primary" style="width: 100%;" onclick="closeWeatherModal()">Selesai</button>
+      </div>
+    </div>
+  </div>
+
+</div><!-- end #app -->
+</div><!-- end #workspace-blur -->
+
+<!-- Floating Toast Notification -->
+<div id="app-toast" class="app-toast hidden">
+  <span class="toast-icon">✓</span>
+  <span class="toast-msg" id="toast-msg">Tugas masuk ke Bank Task</span>
+  <button type="button" class="toast-action-btn" id="toast-action-btn" onclick="openBankTaskModal()">Lihat Bank</button>
+</div>
+
+<script src="/static/app.js" defer></script>
+</body>
+</html>

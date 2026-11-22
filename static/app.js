@@ -1,0 +1,4354 @@
+// ============================================================
+// JOURNAL OS — app.js
+// Clean & Modern Minimalist Engine (Notion / Craft Inspired)
+// Supports Dark / Light Mode & Friday Auto-Detection
+// ============================================================
+
+// ─── SECTION 1: STATE & CONFIG ───────────────────────────────
+
+const API_BASE = ''; // relative paths
+let currentDate = getTodayDate(); // YYYY-MM-DD
+let currentView = 'dashboard'; // 'dashboard' | 'editor'
+let saveDebounceTimer = null;
+let panicMode = false;
+let liveWeatherString = (() => {
+  const saved = localStorage.getItem('journal_user_location');
+  if (saved) {
+    try {
+      const parsed = JSON.parse(saved);
+      if (parsed.cityName) return `${parsed.cityName}, ID • Memuat cuaca...`;
+    } catch (e) {}
+  }
+  return 'Jakarta Timur, ID • Memuat cuaca...';
+})();
+
+// Guided prompt journaling state
+let currentMood = 0; // 1 to 5
+let currentFocus = '';
+let currentGratitude = ['', '', ''];
+let currentReflGood = '';
+let currentReflBetter = '';
+let currentTags = [];
+let currentImages = [];
+let allJournalEntries = [];
+let currentSearchQuery = '';
+
+let ibadahState = {
+  sholat_wajib: { subuh: false, dzuhur: false, ashar: false, maghrib: false, isya: false },
+  sholat_sunnah: { tahajud: false, taubat: false, hajat: false, dhuha: false, jumat: false }
+};
+let tasks = [];
+let wishlist = [];
+
+// ─── SECTION 2: UTILITY FUNCTIONS ────────────────────────────
+
+function getTodayDate() {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function getYesterdayDate() {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function getOffsetDate(baseDateStr, daysOffset) {
+  const d = new Date(baseDateStr + 'T12:00:00');
+  d.setDate(d.getDate() + daysOffset);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function formatDateDisplay(dateStr) {
+  const [year, month, day] = dateStr.split('-');
+  const monthNames = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+  return `${parseInt(day, 10)} ${monthNames[parseInt(month, 10) - 1]} ${year}`;
+}
+
+function formatFriendlyDate(dateStr) {
+  const today = getTodayDate();
+  const yesterday = getYesterdayDate();
+  const base = formatDateDisplay(dateStr);
+  if (dateStr === today) return `Hari Ini (${base})`;
+  if (dateStr === yesterday) return `Kemarin (${base})`;
+  return base;
+}
+
+function formatDayLabel(dateStr) {
+  const d = new Date(dateStr + 'T12:00:00');
+  const dayNames = ['MINGGU','SENIN','SELASA','RABU','KAMIS','JUMAT','SABTU'];
+  const dayName = dayNames[d.getDay()];
+  const dayNum = String(d.getDate()).padStart(2, '0');
+  return `${dayName} // ${dayNum}`;
+}
+
+function formatTimestamp() {
+  const d = new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function generateId() {
+  return Math.random().toString(36).substring(2, 11) + Math.random().toString(36).substring(2, 6);
+}
+
+function getSortedTasks(taskArr) {
+  const priorityOrder = { P0: 0, P1: 1, P2: 2 };
+  return [...taskArr].sort((a, b) => {
+    if (a.completed !== b.completed) {
+      return a.completed ? 1 : -1;
+    }
+    const pa = priorityOrder[a.priority] ?? 3;
+    const pb = priorityOrder[b.priority] ?? 3;
+    return pa - pb;
+  });
+}
+
+function hijriDate(d) {
+  try {
+    const formatted = new Intl.DateTimeFormat('id-TN-u-ca-islamic-umalqura', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    }).format(d);
+    return formatted.replace('AH', 'H');
+  } catch (e) {
+    return '1448 H';
+  }
+}
+
+function isMeaningfullyEmpty(htmlStr) {
+  if (!htmlStr) return true;
+  const text = htmlStr.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  return text.length === 0;
+}
+
+// ─── MICRO-INTERACTION AUDIO FEEDBACK (Zero-dependency Web Audio API) ──
+let audioCtx = null;
+function getAudioContext() {
+  if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+  return audioCtx;
+}
+
+function playHapticSound(type = 'check') {
+  if (localStorage.getItem('journal_sound_fx') === 'false') return;
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    if (type === 'check') {
+      // Tactile Apple / Things 3 gentle completion pop (587Hz -> 880Hz)
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(587.33, now); // D5
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.07); // A5
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.11);
+    } else if (type === 'uncheck') {
+      // Soft downward release pop (784Hz -> 523Hz)
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(783.99, now); // G5
+      osc.frequency.exponentialRampToValueAtTime(523.25, now + 0.06); // C5
+      gain.gain.setValueAtTime(0.04, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } else if (type === 'lock') {
+      // Mechanical latch click
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(260, now);
+      osc.frequency.exponentialRampToValueAtTime(110, now + 0.06);
+      gain.gain.setValueAtTime(0.07, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } else if (type === 'unlock') {
+      // Gentle warm chime chord
+      [523.25, 659.25].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.04);
+        gain.gain.setValueAtTime(0.04, now + idx * 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.04 + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.04);
+        osc.stop(now + idx * 0.04 + 0.18);
+      });
+    } else if (type === 'error') {
+      // Soft double buzz for invalid PIN
+      [140, 120].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.09);
+        gain.gain.setValueAtTime(0.05, now + idx * 0.09);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + 0.07);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.09);
+        osc.stop(now + idx * 0.09 + 0.07);
+      });
+    }
+  } catch (e) {
+    // Graceful fallback if Web Audio is unsupported or blocked
+  }
+}
+
+// ─── SECTION 2.5: VIEW MANAGEMENT & DATE NAVIGATION ──────────
+
+function collectJournalPayload() {
+  const titleEl = document.getElementById('journal-title-input');
+  const locEl = document.getElementById('journal-location-input');
+  const wxEl = document.getElementById('journal-weather-input');
+  const focusEl = document.getElementById('journal-focus-input');
+  const g1El = document.getElementById('gratitude-1');
+  const g2El = document.getElementById('gratitude-2');
+  const g3El = document.getElementById('gratitude-3');
+  const bodyEl = document.getElementById('journal-body');
+  const rgEl = document.getElementById('reflection-good');
+  const rbEl = document.getElementById('reflection-better');
+
+  const title = titleEl ? titleEl.value.trim() : '';
+  const location = locEl ? locEl.value.trim() : '';
+  const weather = wxEl ? wxEl.value.trim() : '';
+  const focus = focusEl ? focusEl.value.trim() : '';
+  const gratitude = [
+    g1El ? g1El.value.trim() : '',
+    g2El ? g2El.value.trim() : '',
+    g3El ? g3El.value.trim() : ''
+  ];
+  const body = bodyEl ? bodyEl.innerHTML : '';
+  const reflection_good = rgEl ? rgEl.value.trim() : '';
+  const reflection_better = rbEl ? rbEl.value.trim() : '';
+
+  const hasText = !isMeaningfullyEmpty(body);
+  const hasTitle = !!title;
+  const hasFocus = !!focus;
+  const hasGratitude = gratitude.some(g => !!g);
+  const hasRefl = !!(reflection_good || reflection_better);
+  const hasTags = currentTags.length > 0;
+  const hasImages = currentImages.length > 0;
+  const hasMood = currentMood > 0;
+
+  const isBlank = !hasTitle && !hasText && !hasFocus && !hasGratitude && !hasRefl && !hasTags && !hasImages && !hasMood;
+
+  return {
+    isBlank,
+    payload: {
+      title,
+      location,
+      weather,
+      mood: currentMood,
+      focus,
+      gratitude,
+      body,
+      reflection_good,
+      reflection_better,
+      tags: currentTags,
+      images: currentImages
+    }
+  };
+}
+
+function saveJournalImmediately() {
+  if (saveDebounceTimer) {
+    clearTimeout(saveDebounceTimer);
+    saveDebounceTimer = null;
+  }
+  const { isBlank, payload } = collectJournalPayload();
+  if (isBlank) return;
+
+  try {
+    localStorage.setItem('journal_draft_' + currentDate, JSON.stringify(payload));
+  } catch (e) {}
+
+  fetch(`${API_BASE}/api/journal/${currentDate}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+    .then(r => r.json())
+    .then(() => {
+      try {
+        localStorage.removeItem('journal_draft_' + currentDate);
+      } catch (e) {}
+      loadJournalArchive();
+    })
+    .catch(err => console.error('saveJournalImmediately error:', err));
+}
+
+function switchView(viewName, params = {}) {
+  // If leaving journal editor, save immediately
+  if (currentView === 'journal' || currentView === 'editor') {
+    saveJournalImmediately();
+  }
+
+  // Normalize view name
+  if (viewName === 'editor') viewName = 'journal';
+  currentView = viewName;
+
+  // Hide all view panels
+  const allViews = document.querySelectorAll('.app-view');
+  allViews.forEach(v => {
+    v.classList.add('hidden');
+    v.style.display = 'none';
+  });
+
+  // Target view
+  const targetView = document.getElementById(`view-${viewName}`);
+  if (targetView) {
+    targetView.classList.remove('hidden');
+    targetView.style.display = 'flex';
+    targetView.scrollTop = 0;
+  }
+
+  // Update active state in sidebar nav items
+  document.querySelectorAll('.nav-item').forEach(item => {
+    item.classList.toggle('active', item.dataset.view === viewName);
+  });
+
+  const app = document.getElementById('app');
+
+  // Handle wide view layout for spacious hubs
+  if (viewName === 'health' || viewName === 'prayers' || viewName === 'wishlist' || viewName === 'bank' || viewName === 'comics') {
+    if (app) app.classList.add('view-expanded');
+  } else {
+    if (app && isRightSidebarVisible) {
+      app.classList.remove('view-expanded');
+    }
+  }
+
+  // View-specific initialization
+  if (viewName === 'dashboard') {
+    currentDate = getTodayDate();
+    initHeader();
+    loadIbadah(currentDate);
+    loadDashboard();
+  } else if (viewName === 'journal') {
+    currentDate = params.date || currentDate || getTodayDate();
+    updateEditorDateUI(currentDate);
+    initHeader();
+    loadJournal(currentDate);
+    loadIbadah(currentDate);
+    loadOnThisDay();
+    const editorArea = document.getElementById('editor-area');
+    if (editorArea) editorArea.scrollTop = 0;
+  } else if (viewName === 'comics') {
+    initHeader();
+    loadComics();
+  } else if (viewName === 'health') {
+    initHeader();
+    loadHealthRoadmap();
+    if (params.tab === 'immunity') {
+      switchHealthTab('immunity');
+    } else if (params.tab === 'circadian') {
+      switchHealthTab('circadian');
+    } else if (params.tab === 'pmo') {
+      switchHealthTab('pmo');
+    } else {
+      switchHealthTab('roadmap');
+    }
+    if (typeof params.phaseIdx === 'number') {
+      activeHealthPhaseIndex = params.phaseIdx;
+    }
+    renderHealthModal(activeHealthPhaseIndex);
+  } else if (viewName === 'prayers') {
+    initHeader();
+    if (params.sholatKey && SHOLAT_ORDER.includes(params.sholatKey)) {
+      activePrayerKey = params.sholatKey;
+    }
+    if (!prayersData || Object.keys(prayersData).length === 0) {
+      loadPrayers();
+    } else {
+      renderPrayerModal();
+    }
+  } else if (viewName === 'wishlist') {
+    initHeader();
+    loadWishlist();
+  } else if (viewName === 'bank') {
+    initHeader();
+    renderBankTasks();
+    updateBankTaskBadge();
+  }
+}
+
+function showDashboard() {
+  switchView('dashboard');
+}
+
+function showEditor(date) {
+  switchView('journal', { date });
+}
+
+let isRightSidebarVisible = false;
+function toggleRightSidebar(forceState) {
+  const drawer = document.getElementById('right-col');
+  const backdrop = document.getElementById('drawer-backdrop');
+  if (!drawer) return;
+  const isOpen = typeof forceState === 'boolean' ? forceState : !drawer.classList.contains('drawer-open');
+  drawer.classList.toggle('drawer-open', isOpen);
+  if (backdrop) backdrop.classList.toggle('hidden', !isOpen);
+  const text = document.getElementById('panel-toggle-text');
+  if (text) text.textContent = isOpen ? 'Tutup Panel' : 'Panel Harian';
+  isRightSidebarVisible = isOpen;
+}
+
+function toggleJournalArchiveDrawer(forceState) {
+  const drawer = document.getElementById('journal-archive-drawer');
+  if (!drawer) return;
+  const isOpen = typeof forceState === 'boolean' ? forceState : drawer.classList.contains('hidden');
+  drawer.classList.toggle('hidden', !isOpen);
+}
+
+let latestJournalDate = null;
+function openLastJournalEntry() {
+  if (latestJournalDate) {
+    showEditor(latestJournalDate);
+  } else {
+    showEditor(getTodayDate());
+  }
+}
+
+let currentSidebarSubTab = 'archive';
+function switchSidebarSubTab(tab) {
+  currentSidebarSubTab = tab;
+  const subArchive = document.getElementById('sidebar-sub-archive');
+  const subMemori = document.getElementById('sidebar-sub-memori');
+  const btnArchive = document.getElementById('subtab-archive');
+  const btnMemori = document.getElementById('subtab-memori');
+
+  if (tab === 'archive') {
+    if (subArchive) subArchive.classList.remove('hidden');
+    if (subMemori) subMemori.classList.add('hidden');
+    if (btnArchive) btnArchive.classList.add('active');
+    if (btnMemori) btnMemori.classList.remove('active');
+  } else {
+    if (subArchive) subArchive.classList.add('hidden');
+    if (subMemori) subMemori.classList.remove('hidden');
+    if (btnArchive) btnArchive.classList.remove('active');
+    if (btnMemori) btnMemori.classList.add('active');
+    loadOnThisDay();
+  }
+}
+
+function updateEditorDateUI(dateStr) {
+  const edLabel = document.getElementById('editor-current-date-label');
+  const edPicker = document.getElementById('editor-date-picker');
+  const cardDate = document.getElementById('card-full-date-label');
+  if (edLabel) edLabel.textContent = formatFriendlyDate(dateStr);
+  if (edPicker) edPicker.value = dateStr;
+  if (cardDate) {
+    const d = new Date(dateStr + 'T12:00:00');
+    const dayNames = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
+    const monthNames = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+    cardDate.textContent = `${dayNames[d.getDay()]}, ${d.getDate()} ${monthNames[d.getMonth()]} ${d.getFullYear()}`;
+  }
+}
+
+function startJournalToday() {
+  showEditor(getTodayDate());
+}
+
+function openYesterdayJournal() {
+  showEditor(getYesterdayDate());
+}
+
+function changeEditorDate(offsetDays) {
+  const nextDate = getOffsetDate(currentDate, offsetDays);
+  showEditor(nextDate);
+}
+
+function onEditorDateChange(newDateStr) {
+  if (newDateStr) {
+    showEditor(newDateStr);
+  }
+}
+
+function navigateDay(offsetDays) {
+  const targetDate = getOffsetDate(currentDate, offsetDays);
+  showEditor(targetDate);
+}
+
+function triggerHeaderDatePicker() {
+  const picker = document.getElementById('header-date-input');
+  if (picker) {
+    if (typeof picker.showPicker === 'function') {
+      picker.showPicker();
+    } else {
+      picker.focus();
+    }
+  }
+}
+
+function onHeaderDateSelected(newDateStr) {
+  if (newDateStr) {
+    showEditor(newDateStr);
+  }
+}
+
+function loadDashboard() {
+  const viewDash = document.getElementById('view-dashboard');
+  if (viewDash) viewDash.scrollTop = 0;
+
+  const today = getTodayDate();
+  const d = new Date(today + 'T12:00:00');
+  const hour = new Date().getHours();
+
+  // Greeting by time of day
+  let greeting = 'Selamat Malam';
+  if (hour >= 4 && hour < 11) greeting = 'Selamat Pagi';
+  else if (hour >= 11 && hour < 15) greeting = 'Selamat Siang';
+  else if (hour >= 15 && hour < 18) greeting = 'Selamat Sore';
+
+  const dayNames = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
+  const monthNames = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+  const dateLabel = `${dayNames[d.getDay()]}, ${d.getDate()} ${monthNames[d.getMonth()]} ${d.getFullYear()}`;
+
+  const greetEl = document.getElementById('dashboard-greeting');
+  const dateEl = document.getElementById('dashboard-date');
+  const hijriEl = document.getElementById('dashboard-hijri-dash');
+  if (greetEl) greetEl.textContent = greeting;
+  if (dateEl) dateEl.textContent = dateLabel;
+  if (hijriEl) hijriEl.textContent = hijriDate(d);
+
+  // Weather inline
+  const dashWeatherInline = document.getElementById('dash-weather-inline');
+  if (dashWeatherInline) dashWeatherInline.textContent = `📍 ${liveWeatherString}`;
+
+  // Sync Quad Cards
+  renderIbadah();
+  renderDashboardTasksMini();
+  renderDashboardHealthCard();
+  loadPmoTracker();
+
+  // Last journal preview card
+  fetch(`${API_BASE}/api/journals`)
+    .then(r => r.json())
+    .then(entries => {
+      if (!entries || entries.length === 0) {
+        latestJournalDate = null;
+        const ldTitle = document.getElementById('dash-last-title');
+        const ldSnippet = document.getElementById('dash-last-snippet');
+        if (ldTitle) ldTitle.textContent = 'Mulai Menulis Jurnal';
+        if (ldSnippet) ldSnippet.textContent = 'Belum ada catatan jurnal. Klik tombol "Tulis Jurnal Hari Ini" untuk memulai!';
+        return;
+      }
+      const last = entries[0];
+      latestJournalDate = last.date;
+      const ldDate = document.getElementById('dash-last-date-card');
+      const ldTitle = document.getElementById('dash-last-title');
+      const ldSnippet = document.getElementById('dash-last-snippet');
+      const ldTags = document.getElementById('dash-last-tags');
+      const ldMood = document.getElementById('dash-last-mood-badge');
+      if (ldDate) ldDate.textContent = `📅 ${formatFriendlyDate(last.date)}`;
+      if (ldTitle) ldTitle.textContent = last.title || 'Catatan Tanpa Judul';
+      if (ldSnippet) ldSnippet.textContent = last.snippet || '(Klik untuk membuka atau melanjutkan catatan ini)';
+      if (ldMood && last.mood) {
+        ldMood.textContent = '★'.repeat(last.mood) + '☆'.repeat(5 - last.mood);
+      }
+      if (ldTags && Array.isArray(last.tags)) {
+        ldTags.innerHTML = last.tags.map(t => `<span class="badge" style="font-size:0.7rem;padding:2px 7px;background:var(--accent-subtle);color:var(--accent-primary);border-radius:6px;font-family:var(--font-mono);">#${escapeHTML(t)}</span>`).join('');
+      }
+    })
+    .catch(() => {});
+}
+
+// ─── SECTION 3: THEME TOGGLE (DARK / LIGHT) ───────────────────
+
+function initTheme() {
+  const saved = localStorage.getItem('journal_theme') || 'light';
+  document.documentElement.setAttribute('data-theme', saved);
+  updateThemeButton(saved);
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute('data-theme') || 'light';
+  const next = current === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('journal_theme', next);
+  updateThemeButton(next);
+}
+
+function updateThemeButton(theme) {
+  const icon = document.getElementById('theme-icon');
+  const text = document.getElementById('theme-text');
+  if (icon) {
+    icon.innerHTML = theme === 'dark'
+      ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`
+      : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`;
+  }
+  if (text) text.textContent = theme === 'dark' ? 'Light' : 'Dark';
+}
+
+// ─── SECTION 4: MODERN DIGITAL CLOCK ──────────────────────────
+
+let clockFormat = localStorage.getItem('journal_clock_format') || '24h'; // '24h' | '12h'
+
+function initClock() {
+  updateClock();
+}
+
+function updateClock() {
+  const hoursEl = document.getElementById('clock-hours');
+  const minutesEl = document.getElementById('clock-minutes');
+  const secondsEl = document.getElementById('clock-seconds');
+  const badgeEl = document.getElementById('clock-format-badge');
+  if (!hoursEl || !minutesEl || !secondsEl) return;
+
+  const now = new Date();
+  let hours = now.getHours();
+  const minutes = String(now.getMinutes()).padStart(2, '0');
+  const seconds = String(now.getSeconds()).padStart(2, '0');
+
+  let badgeText = 'WIB';
+  if (clockFormat === '12h') {
+    badgeText = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12 || 12;
+  }
+
+  const hoursStr = String(hours).padStart(2, '0');
+
+  hoursEl.textContent = hoursStr;
+  minutesEl.textContent = minutes;
+  secondsEl.textContent = seconds;
+  if (badgeEl) badgeEl.textContent = badgeText;
+}
+
+function toggleClockFormat() {
+  clockFormat = clockFormat === '24h' ? '12h' : '24h';
+  localStorage.setItem('journal_clock_format', clockFormat);
+  updateClock();
+  showToast(clockFormat === '24h' ? 'Format Jam: 24 Jam (WIB)' : 'Format Jam: 12 Jam (AM/PM)');
+}
+
+function copyCurrentTime(e) {
+  if (e) {
+    e.stopPropagation();
+    e.preventDefault();
+  }
+  const now = new Date();
+  const hoursStr = String(now.getHours()).padStart(2, '0');
+  const minStr = String(now.getMinutes()).padStart(2, '0');
+  const secStr = String(now.getSeconds()).padStart(2, '0');
+  const timeStr = `${hoursStr}:${minStr}:${secStr}`;
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(timeStr)
+      .then(() => showToast(`✓ Jam disalin: ${timeStr}`))
+      .catch(() => showToast(`Jam saat ini: ${timeStr}`));
+  } else {
+    showToast(`Jam saat ini: ${timeStr}`);
+  }
+}
+
+// ─── SECTION 5: HEADER & WEATHER ──────────────────────────────
+
+function initHeader() {
+  const dateDisplay = document.getElementById('header-date-display');
+  const dayLabel = document.getElementById('header-day-label');
+  const hijri = document.getElementById('header-hijri');
+  const headerDateInput = document.getElementById('header-date-input');
+
+  if (dateDisplay) dateDisplay.textContent = formatDateDisplay(currentDate);
+  if (dayLabel) dayLabel.textContent = formatDayLabel(currentDate);
+  if (headerDateInput) headerDateInput.value = currentDate;
+  if (hijri) {
+    const d = new Date(currentDate + 'T12:00:00');
+    hijri.textContent = hijriDate(d);
+  }
+}
+
+const INDONESIA_PRESET_CITIES = [
+  // ── DKI Jakarta: 5 Kota Administrasi (Spesifik) ──
+  { name: 'Jakarta Timur', lat: -6.2250, lon: 106.9004, tag: 'Jakarta' },
+  { name: 'Jakarta Selatan', lat: -6.2615, lon: 106.8106, tag: 'Jakarta' },
+  { name: 'Jakarta Pusat', lat: -6.1805, lon: 106.8284, tag: 'Jakarta' },
+  { name: 'Jakarta Barat', lat: -6.1683, lon: 106.7589, tag: 'Jakarta' },
+  { name: 'Jakarta Utara', lat: -6.1384, lon: 106.8640, tag: 'Jakarta' },
+  { name: 'Jakarta', lat: -6.2088, lon: 106.8456, tag: 'Jakarta' },
+
+  // ── Kecamatan & Area Populer Jakarta Timur ──
+  { name: 'Rawamangun', lat: -6.1950, lon: 106.8833, tag: 'Jakarta Timur' },
+  { name: 'Duren Sawit', lat: -6.2333, lon: 106.9167, tag: 'Jakarta Timur' },
+  { name: 'Cakung', lat: -6.1833, lon: 106.9500, tag: 'Jakarta Timur' },
+  { name: 'Jatinegara', lat: -6.2167, lon: 106.8667, tag: 'Jakarta Timur' },
+  { name: 'Pasar Rebo', lat: -6.3167, lon: 106.8667, tag: 'Jakarta Timur' },
+  { name: 'Ciracas', lat: -6.3333, lon: 106.8833, tag: 'Jakarta Timur' },
+  { name: 'Cibubur', lat: -6.3667, lon: 106.9000, tag: 'Jakarta Timur' },
+  { name: 'Matraman', lat: -6.2000, lon: 106.8583, tag: 'Jakarta Timur' },
+  { name: 'Pulo Gadung', lat: -6.1917, lon: 106.9000, tag: 'Jakarta Timur' },
+  { name: 'Kramat Jati', lat: -6.2667, lon: 106.8667, tag: 'Jakarta Timur' },
+  { name: 'Cipayung', lat: -6.3167, lon: 106.9000, tag: 'Jakarta Timur' },
+
+  // ── Area Populer Jakarta Lainnya ──
+  { name: 'Kebayoran Baru', lat: -6.2417, lon: 106.7972, tag: 'Jakarta Selatan' },
+  { name: 'Tebet', lat: -6.2333, lon: 106.8500, tag: 'Jakarta Selatan' },
+  { name: 'Cilandak', lat: -6.2917, lon: 106.8000, tag: 'Jakarta Selatan' },
+  { name: 'Kelapa Gading', lat: -6.1550, lon: 106.9080, tag: 'Jakarta Utara' },
+  { name: 'PIK', lat: -6.1110, lon: 106.7400, tag: 'Jakarta Utara' },
+
+  // ── Bodetabek (Sekitar Jakarta) ──
+  { name: 'Bekasi', lat: -6.2383, lon: 106.9756, tag: 'Bodetabek' },
+  { name: 'Depok', lat: -6.4025, lon: 106.7942, tag: 'Bodetabek' },
+  { name: 'Bogor', lat: -6.5971, lon: 106.8060, tag: 'Bodetabek' },
+  { name: 'Tangerang', lat: -6.1783, lon: 106.6319, tag: 'Bodetabek' },
+  { name: 'Tangerang Selatan', lat: -6.2888, lon: 106.7179, tag: 'Bodetabek' },
+
+  // ── Kota Besar Lainnya ──
+  { name: 'Bandung', lat: -6.9175, lon: 107.6191 },
+  { name: 'Cimahi', lat: -6.8722, lon: 107.5422 },
+  { name: 'Cirebon', lat: -6.7320, lon: 108.5523 },
+  { name: 'Semarang', lat: -6.9667, lon: 110.4167 },
+  { name: 'Yogyakarta', lat: -7.7956, lon: 110.3695 },
+  { name: 'Solo', lat: -7.5755, lon: 110.8243 },
+  { name: 'Surabaya', lat: -7.2575, lon: 112.7521 },
+  { name: 'Malang', lat: -7.9666, lon: 112.6326 },
+  { name: 'Bali', lat: -8.4095, lon: 115.1889 },
+  { name: 'Denpasar', lat: -8.6705, lon: 115.2126 },
+  { name: 'Medan', lat: 3.5952, lon: 98.6722 },
+  { name: 'Palembang', lat: -2.9761, lon: 104.7754 },
+  { name: 'Lampung', lat: -5.4500, lon: 105.2667 },
+  { name: 'Makassar', lat: -5.1477, lon: 119.4327 },
+  { name: 'Balikpapan', lat: -1.2379, lon: 116.8289 },
+  { name: 'Samarinda', lat: -0.5022, lon: 117.1536 },
+  { name: 'Banjarmasin', lat: -3.3194, lon: 114.5908 },
+  { name: 'Pontianak', lat: -0.0263, lon: 109.3425 },
+  { name: 'Manado', lat: 1.4748, lon: 124.8428 }
+];
+
+function formatIndonesianAdminName(raw) {
+  if (!raw) return '';
+  let cleaned = String(raw).trim();
+  cleaned = cleaned
+    .replace(/^Kota Administrasi\s+/i, '')
+    .replace(/^Kota Adm\.\s+/i, '')
+    .replace(/^Daerah Khusus Ibukota\s+/i, '')
+    .replace(/^Provinsi\s+/i, '')
+    .replace(/^(Kota|Kabupaten|Kab\.|Kecamatan|Kec\.|Kelurahan)\s+/i, '')
+    .trim();
+
+  const enMap = {
+    'East Jakarta': 'Jakarta Timur',
+    'South Jakarta': 'Jakarta Selatan',
+    'West Jakarta': 'Jakarta Barat',
+    'North Jakarta': 'Jakarta Utara',
+    'Central Jakarta': 'Jakarta Pusat',
+    'Special Capital Region of Jakarta': 'Jakarta'
+  };
+  if (enMap[cleaned]) cleaned = enMap[cleaned];
+  return cleaned;
+}
+
+function findNearestPresetCity(lat, lon) {
+  let nearest = null;
+  let minDist = Infinity;
+
+  INDONESIA_PRESET_CITIES.forEach(c => {
+    const dLat = c.lat - lat;
+    const dLon = c.lon - lon;
+    const distSq = dLat * dLat + dLon * dLon;
+    if (distSq < minDist) {
+      minDist = distSq;
+      nearest = c;
+    }
+  });
+
+  if (nearest && Math.sqrt(minDist) < 0.6) {
+    return nearest.name;
+  }
+  return nearest ? nearest.name : 'Jakarta Timur';
+}
+
+async function resolveCityName(lat, lon) {
+  try {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 3500);
+    const res = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=id`, {
+      signal: ctrl.signal
+    });
+    clearTimeout(tid);
+    if (res.ok) {
+      const data = await res.json();
+      
+      // Prioritize specific Jakarta administrative city or kecamatan if in DKI Jakarta
+      if (data.localityInfo && Array.isArray(data.localityInfo.administrative)) {
+        const jktPart = data.localityInfo.administrative.find(a => /Jakarta\s*(Timur|Selatan|Barat|Pusat|Utara)/i.test(a.name));
+        if (jktPart) {
+          return formatIndonesianAdminName(jktPart.name);
+        }
+      }
+
+      let city = data.city || data.locality || data.principalSubdivision;
+      if (city) {
+        const cleaned = formatIndonesianAdminName(city);
+        if (cleaned) return cleaned;
+      }
+    }
+  } catch (e) {}
+
+  try {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 3500);
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json`, {
+      headers: { 'Accept-Language': 'id' },
+      signal: ctrl.signal
+    });
+    clearTimeout(tid);
+    if (res.ok) {
+      const data = await res.json();
+      const addr = data.address || {};
+      const district = addr.city_district || addr.suburb || addr.municipality || addr.city || addr.town;
+      if (district) {
+        const cleaned = formatIndonesianAdminName(district);
+        if (cleaned) return cleaned;
+      }
+    }
+  } catch (e) {}
+
+  return findNearestPresetCity(lat, lon);
+}
+
+// ─── INTERACTIVE WEATHER LOCATION MODAL ─────────────────────────
+
+function openWeatherModal() {
+  const modal = document.getElementById('modal-weather-location');
+  const displayEl = document.getElementById('loc-current-display');
+  const statusEl = document.getElementById('gps-detect-status');
+  const inputEl = document.getElementById('loc-search-input');
+
+  if (displayEl) {
+    displayEl.textContent = liveWeatherString || 'Jakarta Timur, ID • Memuat cuaca...';
+  }
+  if (statusEl) {
+    statusEl.textContent = 'Klik tombol di atas untuk deteksi wilayah otomatis via GPS/Jaringan';
+  }
+  if (inputEl) inputEl.value = '';
+
+  // Highlight active preset chip
+  const saved = localStorage.getItem('journal_user_location');
+  let currentCity = 'Jakarta Timur';
+  if (saved) {
+    try { currentCity = JSON.parse(saved).cityName; } catch (e) {}
+  }
+  document.querySelectorAll('.city-preset-chip').forEach(chip => {
+    chip.classList.toggle('active', chip.textContent.toLowerCase().includes(currentCity.toLowerCase()));
+  });
+
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeWeatherModal() {
+  const modal = document.getElementById('modal-weather-location');
+  if (modal) modal.classList.add('hidden');
+}
+
+function selectPresetCity(cityName) {
+  const found = INDONESIA_PRESET_CITIES.find(c => c.name.toLowerCase() === cityName.toLowerCase());
+  if (!found) return;
+
+  localStorage.setItem('journal_user_location', JSON.stringify({
+    lat: found.lat,
+    lon: found.lon,
+    cityName: found.name
+  }));
+
+  fetchWeather(found.lat, found.lon, found.name);
+
+  // Sync to open journal location input if editing today
+  const locInput = document.getElementById('journal-location-input');
+  if (locInput && currentDate === getTodayDate()) {
+    locInput.value = `${found.name}, ID`;
+    saveJournal();
+  }
+
+  playHapticSound('check');
+  showToast(`✓ Lokasi berhasil diatur ke: ${found.name}`);
+  closeWeatherModal();
+}
+
+async function detectLocationAuto() {
+  const statusEl = document.getElementById('gps-detect-status');
+  const btn = document.getElementById('btn-detect-gps-auto');
+
+  if (statusEl) statusEl.textContent = '🛰️ Menghubungkan ke sensor GPS & jaringan...';
+  if (btn) btn.style.opacity = '0.7';
+
+  // Step 1: Try GPS first (if browser supports and user allows)
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        if (statusEl) statusEl.textContent = '🔍 Mencari nama wilayah dari koordinat GPS...';
+
+        let cityName = await resolveCityName(lat, lon);
+        if (!cityName) cityName = findNearestPresetCity(lat, lon);
+
+        localStorage.setItem('journal_user_location', JSON.stringify({ lat, lon, cityName }));
+        fetchWeather(lat, lon, cityName);
+
+        // Sync to open journal location input if editing today
+        const locInput = document.getElementById('journal-location-input');
+        if (locInput && currentDate === getTodayDate()) {
+          locInput.value = `${cityName}, ID`;
+          saveJournal();
+        }
+
+        if (statusEl) statusEl.textContent = `✓ Lokasi GPS terdeteksi: ${cityName}`;
+        if (btn) btn.style.opacity = '1';
+        playHapticSound('check');
+        showToast(`✓ Lokasi GPS terdeteksi: ${cityName}`);
+        setTimeout(closeWeatherModal, 450);
+      },
+      async (err) => {
+        // Step 2: GPS failed/denied, fallback automatically to IP Geolocation!
+        if (statusEl) statusEl.textContent = '🌐 Menggunakan deteksi jaringan IP publik...';
+        await fallbackIpDetection(statusEl, btn);
+      },
+      { enableHighAccuracy: true, timeout: 7000, maximumAge: 120000 }
+    );
+  } else {
+    // No GPS support, use IP detection directly
+    await fallbackIpDetection(statusEl, btn);
+  }
+}
+
+async function fallbackIpDetection(statusEl, btn) {
+  try {
+    const res = await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client');
+    if (res.ok) {
+      const data = await res.json();
+      const lat = data.latitude || -6.2250;
+      const lon = data.longitude || 106.9004;
+
+      let cityName = '';
+      if (data.localityInfo && Array.isArray(data.localityInfo.administrative)) {
+        const jktPart = data.localityInfo.administrative.find(a => /Jakarta\s*(Timur|Selatan|Barat|Pusat|Utara)/i.test(a.name));
+        if (jktPart) {
+          cityName = formatIndonesianAdminName(jktPart.name);
+        }
+      }
+
+      if (!cityName) {
+        cityName = formatIndonesianAdminName(data.city || data.locality || data.principalSubdivision);
+      }
+      cityName = cityName || findNearestPresetCity(lat, lon) || 'Jakarta Timur';
+
+      localStorage.setItem('journal_user_location', JSON.stringify({ lat, lon, cityName }));
+      fetchWeather(lat, lon, cityName);
+
+      // Sync to open journal location input if editing today
+      const locInput = document.getElementById('journal-location-input');
+      if (locInput && currentDate === getTodayDate()) {
+        locInput.value = `${cityName}, ID`;
+        saveJournal();
+      }
+
+      if (statusEl) statusEl.textContent = `✓ Wilayah terdeteksi: ${cityName}`;
+      if (btn) btn.style.opacity = '1';
+      playHapticSound('check');
+      showToast(`✓ Wilayah terdeteksi (Jaringan): ${cityName}`);
+      setTimeout(closeWeatherModal, 450);
+      return;
+    }
+  } catch (e) {}
+
+  if (statusEl) statusEl.textContent = '⚠️ Deteksi otomatis gagal. Silakan pilih wilayah di bawah.';
+  if (btn) btn.style.opacity = '1';
+}
+
+async function searchCustomCity() {
+  const inputEl = document.getElementById('loc-search-input');
+  if (!inputEl || !inputEl.value.trim()) return;
+
+  const query = inputEl.value.trim();
+  const statusEl = document.getElementById('gps-detect-status');
+  if (statusEl) statusEl.textContent = `🔍 Mencari "${query}"...`;
+
+  // 1. Check presets first
+  const found = INDONESIA_PRESET_CITIES.find(c => 
+    c.name.toLowerCase() === query.toLowerCase() ||
+    c.name.toLowerCase().startsWith(query.toLowerCase()) ||
+    query.toLowerCase().startsWith(c.name.toLowerCase())
+  );
+  if (found) {
+    selectPresetCity(found.name);
+    return;
+  }
+
+  // 2. Open-Meteo Global Geocoding Search
+  try {
+    const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=5&language=id&format=json`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.results && data.results.length > 0) {
+        // Prioritize Indonesia result if available
+        const item = data.results.find(r => r.country_code === 'ID') || data.results[0];
+        const lat = item.latitude;
+        const lon = item.longitude;
+        let name = formatIndonesianAdminName(item.name);
+
+        if (item.admin2 && /Jakarta\s*(Timur|Selatan|Barat|Pusat|Utara)/i.test(item.admin2)) {
+          const match = item.admin2.match(/Jakarta\s*(Timur|Selatan|Barat|Pusat|Utara)/i);
+          name = match[0];
+        }
+
+        localStorage.setItem('journal_user_location', JSON.stringify({ lat, lon, cityName: name }));
+        fetchWeather(lat, lon, name);
+
+        // Sync to open journal location input if editing today
+        const locInput = document.getElementById('journal-location-input');
+        if (locInput && currentDate === getTodayDate()) {
+          locInput.value = `${name}, ID`;
+          saveJournal();
+        }
+
+        playHapticSound('check');
+        showToast(`✓ Lokasi diatur ke: ${name}`);
+        closeWeatherModal();
+        return;
+      }
+    }
+  } catch (e) {}
+
+  // 3. Fallback
+  liveWeatherString = `${query}, ID • 29°C — Sebagian Berawan`;
+  const weatherEl = document.getElementById('weather-display');
+  if (weatherEl) weatherEl.textContent = liveWeatherString;
+  const dashWeather = document.getElementById('dash-weather-inline');
+  if (dashWeather) dashWeather.textContent = `📍 ${liveWeatherString}`;
+  localStorage.setItem('journal_user_location', JSON.stringify({ lat: -6.2250, lon: 106.9004, cityName: query }));
+  showToast(`✓ Lokasi diatur ke: ${query}`);
+  closeWeatherModal();
+}
+
+function handleWeatherPillClick(e) {
+  openWeatherModal();
+}
+
+function fetchWeather(lat, lon, cityName) {
+  const weatherEl = document.getElementById('weather-display');
+  const dashWeather = document.getElementById('dash-weather-inline');
+
+  // 1. Load from localStorage if not provided
+  if (lat === undefined || lon === undefined) {
+    const saved = localStorage.getItem('journal_user_location');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        lat = parsed.lat;
+        lon = parsed.lon;
+        cityName = parsed.cityName;
+      } catch (e) {}
+    }
+  }
+
+  // 2. Default to Jakarta Timur if none saved
+  lat = lat !== undefined ? lat : -6.2250;
+  lon = lon !== undefined ? lon : 106.9004;
+  cityName = cityName || 'Jakarta Timur';
+
+  fetch(`${API_BASE}/api/weather?lat=${lat}&lon=${lon}`)
+    .then(r => r.json())
+    .then(data => {
+      const temp = data.temp_c !== undefined ? `${data.temp_c}°C` : '29°C';
+      const desc = data.weather_description || 'Cerah Berawan';
+      liveWeatherString = `${cityName}, ID • ${temp} — ${desc}`;
+      if (weatherEl) weatherEl.textContent = liveWeatherString;
+      if (dashWeather) dashWeather.textContent = `📍 ${liveWeatherString}`;
+
+      // Update current banner in modal if open
+      const curDisp = document.getElementById('loc-current-display');
+      if (curDisp) curDisp.textContent = liveWeatherString;
+
+      // Sync to editor inputs if open today
+      const locInput = document.getElementById('journal-location-input');
+      const wxInput = document.getElementById('journal-weather-input');
+      if (locInput && currentDate === getTodayDate() && (!locInput.value || locInput.value === 'Jakarta, ID' || locInput.value === 'Depok, ID')) {
+        locInput.value = `${cityName}, ID`;
+      }
+      if (wxInput && currentDate === getTodayDate() && (!wxInput.value || wxInput.value.includes('Berawan'))) {
+        wxInput.value = `${temp} — ${desc}`;
+      }
+    })
+    .catch(err => {
+      console.warn('Weather fetch error:', err);
+      liveWeatherString = `${cityName}, ID • 29°C — Cerah Berawan`;
+      if (weatherEl) weatherEl.textContent = liveWeatherString;
+      if (dashWeather) dashWeather.textContent = `📍 ${liveWeatherString}`;
+    });
+}
+
+function promptManualLocation() {
+  openWeatherModal();
+}
+
+function applyLiveWeatherToEntry() {
+  const locInput = document.getElementById('journal-location-input');
+  const wxInput = document.getElementById('journal-weather-input');
+  if (liveWeatherString.includes('•')) {
+    const parts = liveWeatherString.split('•');
+    if (locInput) locInput.value = parts[0].trim();
+    if (wxInput) wxInput.value = parts[1].trim();
+  } else {
+    if (locInput) locInput.value = 'Jakarta, ID';
+    if (wxInput) wxInput.value = '28°C Berawan';
+  }
+  saveJournal();
+}
+
+// ─── SECTION 6: GUIDED PROMPT JOURNAL LOAD / SAVE ─────────────
+
+function loadJournal(date) {
+  fetch(`${API_BASE}/api/journal/${date}`)
+    .then(r => {
+      if (r.status === 404) {
+        populateJournalForm({
+          title: '',
+          location: '',
+          weather: '',
+          mood: 0,
+          focus: '',
+          gratitude: ['', '', ''],
+          body: '',
+          reflection_good: '',
+          reflection_better: '',
+          tags: [],
+          images: []
+        });
+        return null;
+      }
+      return r.json();
+    })
+    .then(data => {
+      if (!data) return;
+      populateJournalForm(data);
+    })
+    .catch(err => console.error('loadJournal error:', err));
+}
+
+function populateJournalForm(data) {
+  const titleEl = document.getElementById('journal-title-input');
+  const locEl = document.getElementById('journal-location-input');
+  const wxEl = document.getElementById('journal-weather-input');
+  const focusEl = document.getElementById('journal-focus-input');
+  const g1El = document.getElementById('gratitude-1');
+  const g2El = document.getElementById('gratitude-2');
+  const g3El = document.getElementById('gratitude-3');
+  const bodyEl = document.getElementById('journal-body');
+  const rgEl = document.getElementById('reflection-good');
+  const rbEl = document.getElementById('reflection-better');
+
+  currentMood = data.mood || 0;
+  currentFocus = data.focus || '';
+  currentGratitude = Array.isArray(data.gratitude) ? [data.gratitude[0] || '', data.gratitude[1] || '', data.gratitude[2] || ''] : ['', '', ''];
+  currentReflGood = data.reflection_good || '';
+  currentReflBetter = data.reflection_better || '';
+  currentTags = Array.isArray(data.tags) ? data.tags : [];
+  currentImages = Array.isArray(data.images) ? data.images : [];
+
+  if (titleEl) titleEl.value = data.title || '';
+  if (locEl) locEl.value = data.location || '';
+  if (wxEl) wxEl.value = data.weather || '';
+  if (focusEl) focusEl.value = currentFocus;
+  if (g1El) g1El.value = currentGratitude[0];
+  if (g2El) g2El.value = currentGratitude[1];
+  if (g3El) g3El.value = currentGratitude[2];
+  if (bodyEl) bodyEl.innerHTML = data.body || '';
+  if (rgEl) rgEl.value = currentReflGood;
+  if (rbEl) rbEl.value = currentReflBetter;
+
+  renderMoodUI(currentMood);
+  renderTags();
+  renderAttachments();
+  checkEditorPlaceholder();
+  updateWordCount();
+}
+
+function saveJournal() {
+  if (currentView !== 'editor') return; // Don't save if not in editor
+
+  if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
+  const syncText = document.querySelector('#sync-status .sync-text');
+  if (syncText) syncText.textContent = 'Menyimpan...';
+
+  saveDebounceTimer = setTimeout(() => {
+    const { isBlank, payload } = collectJournalPayload();
+
+    // If completely empty, do not save empty file
+    if (isBlank) {
+      if (syncText) syncText.textContent = 'Belum ada isi';
+      return;
+    }
+
+    try {
+      localStorage.setItem('journal_draft_' + currentDate, JSON.stringify(payload));
+    } catch (e) {}
+
+    fetch(`${API_BASE}/api/journal/${currentDate}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+      .then(r => r.json())
+      .then(() => {
+        try {
+          localStorage.removeItem('journal_draft_' + currentDate);
+        } catch (e) {}
+        if (syncText) syncText.textContent = `Tersimpan ${formatTimestamp()}`;
+        loadJournalArchive();
+      })
+      .catch(err => {
+        console.error('saveJournal error:', err);
+        if (syncText) syncText.textContent = 'Gagal sync (tersimpan di lokal)';
+      });
+  }, 800);
+}
+
+function setupEditorListeners() {
+  const titleEl = document.getElementById('journal-title-input');
+  const locEl = document.getElementById('journal-location-input');
+  const wxEl = document.getElementById('journal-weather-input');
+  const focusEl = document.getElementById('journal-focus-input');
+  const g1El = document.getElementById('gratitude-1');
+  const g2El = document.getElementById('gratitude-2');
+  const g3El = document.getElementById('gratitude-3');
+  const bodyEl = document.getElementById('journal-body');
+  const rgEl = document.getElementById('reflection-good');
+  const rbEl = document.getElementById('reflection-better');
+  const editorArea = document.getElementById('editor-area');
+
+  if (titleEl) {
+    titleEl.addEventListener('input', () => {
+      updateWordCount();
+      saveJournal();
+    });
+  }
+
+  if (locEl) locEl.addEventListener('input', saveJournal);
+  if (wxEl) wxEl.addEventListener('input', saveJournal);
+  if (focusEl) focusEl.addEventListener('input', onFocusInput);
+
+  if (g1El) g1El.addEventListener('input', onGratitudeInput);
+  if (g2El) g2El.addEventListener('input', onGratitudeInput);
+  if (g3El) g3El.addEventListener('input', onGratitudeInput);
+
+  if (rgEl) rgEl.addEventListener('input', onReflectionInput);
+  if (rbEl) rbEl.addEventListener('input', onReflectionInput);
+
+  if (bodyEl) {
+    bodyEl.addEventListener('input', () => {
+      updateWordCount();
+      saveJournal();
+      checkEditorPlaceholder();
+    });
+    bodyEl.addEventListener('focusin', checkEditorPlaceholder);
+    bodyEl.addEventListener('focusout', checkEditorPlaceholder);
+  }
+
+  // Drag and drop photo upload directly into writing canvas
+  if (editorArea) {
+    editorArea.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    });
+    editorArea.addEventListener('drop', (e) => {
+      e.preventDefault();
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        uploadAndInsertPhoto(e.dataTransfer.files[0]);
+      }
+    });
+  }
+}
+
+function checkEditorPlaceholder() {
+  const bodyEl = document.getElementById('journal-body');
+  if (!bodyEl) return;
+  const isBlank = bodyEl.innerHTML.trim() === '' || bodyEl.innerText.trim() === '';
+  bodyEl.classList.toggle('empty', isBlank);
+}
+
+function updateWordCount() {
+  const bodyEl = document.getElementById('journal-body');
+  const wordEl = document.getElementById('word-count');
+  const charEl = document.getElementById('char-count');
+
+  if (!bodyEl) return;
+  const text = bodyEl.innerText || '';
+  const words = text.trim() === '' ? 0 : text.trim().split(/\s+/).length;
+  const chars = text.length;
+
+  if (wordEl) wordEl.textContent = String(words);
+  if (charEl) charEl.textContent = String(chars);
+}
+
+function loadJournalArchive() {
+  fetch(`${API_BASE}/api/journals`)
+    .then(r => r.json())
+    .then(entries => {
+      allJournalEntries = Array.isArray(entries) ? entries : [];
+      if (currentSearchQuery) {
+        handleSidebarSearch(currentSearchQuery);
+      } else {
+        renderArchiveList(allJournalEntries);
+      }
+    })
+    .catch(err => console.error('loadJournalArchive error:', err));
+}
+
+// ─── SECTION 6.5: SIDEBAR SEARCH ─────────────────────────────
+
+function handleSidebarSearch(query) {
+  currentSearchQuery = (query || '').trim();
+  const clearBtn = document.getElementById('search-clear-btn');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !currentSearchQuery);
+
+  if (!currentSearchQuery) {
+    renderArchiveList(allJournalEntries);
+    return;
+  }
+
+  // Switch to archive tab automatically to see search results
+  switchLeftTab('archive');
+
+  // Perform full-text search across backend
+  fetch(`${API_BASE}/api/search?q=${encodeURIComponent(currentSearchQuery)}`)
+    .then(r => r.json())
+    .then(results => {
+      renderArchiveList(results, currentSearchQuery);
+    })
+    .catch(err => {
+      console.error('search error:', err);
+      const q = currentSearchQuery.toLowerCase();
+      const filtered = allJournalEntries.filter(entry => {
+        const titleMatch = (entry.title || '').toLowerCase().includes(q);
+        const snippetMatch = (entry.snippet || '').toLowerCase().includes(q);
+        const focusMatch = (entry.focus || '').toLowerCase().includes(q);
+        const dateMatch = (entry.date || '').toLowerCase().includes(q);
+        const tagsMatch = Array.isArray(entry.tags) && entry.tags.some(t => t.toLowerCase().includes(q));
+        return titleMatch || snippetMatch || focusMatch || dateMatch || tagsMatch;
+      });
+      renderArchiveList(filtered, currentSearchQuery);
+    });
+}
+
+function clearSidebarSearch() {
+  const input = document.getElementById('sidebar-search-input');
+  const clearBtn = document.getElementById('search-clear-btn');
+  if (input) input.value = '';
+  if (clearBtn) clearBtn.classList.add('hidden');
+  currentSearchQuery = '';
+  renderArchiveList(allJournalEntries);
+}
+
+function highlightMatch(text, query) {
+  if (!query || !text) return text || '';
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`(${escaped})`, 'gi');
+  return text.replace(regex, '<span class="search-match">$1</span>');
+}
+
+function renderArchiveList(entries, query = '') {
+  const listEl = document.getElementById('journal-archive-list');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+
+  const editorArchiveCount = document.getElementById('editor-archive-count');
+  if (editorArchiveCount && allJournalEntries) editorArchiveCount.textContent = allJournalEntries.length;
+
+  if (!entries || entries.length === 0) {
+    if (query) {
+      listEl.innerHTML = `<div class="search-no-results">Tidak ada catatan yang cocok dengan "<b>${query}</b>"</div>`;
+    } else {
+      listEl.innerHTML = '<div class="onthisday-empty">Belum ada catatan lain</div>';
+    }
+    return;
+  }
+
+  entries.forEach(entry => {
+    const item = document.createElement('div');
+    item.className = 'journal-entry-item';
+    if (entry.date === currentDate && currentView === 'editor') item.classList.add('active');
+    item.dataset.date = entry.date;
+
+    const headerRow = document.createElement('div');
+    headerRow.className = 'entry-header-row';
+
+    const dateSpan = document.createElement('span');
+    dateSpan.className = 'entry-date';
+    dateSpan.textContent = formatFriendlyDate(entry.date);
+    headerRow.appendChild(dateSpan);
+
+    if (entry.mood && entry.mood > 0) {
+      const moodSpan = document.createElement('span');
+      moodSpan.style.cssText = 'font-size:0.75rem;color:#F59E0B;letter-spacing:1px;font-weight:600;';
+      moodSpan.textContent = '★'.repeat(entry.mood) + '☆'.repeat(5 - entry.mood);
+      headerRow.appendChild(moodSpan);
+    }
+
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'entry-title';
+    const displayTitle = entry.title || entry.focus || 'Catatan Tanpa Judul';
+    titleSpan.innerHTML = query ? highlightMatch(displayTitle, query) : displayTitle;
+
+    item.appendChild(headerRow);
+    item.appendChild(titleSpan);
+
+    if (entry.focus && entry.title && entry.focus !== entry.title) {
+      const focusSpan = document.createElement('span');
+      focusSpan.style.cssText = 'font-size:0.72rem;color:var(--text-secondary);margin-top:2px;display:block;';
+      const focusText = `🎯 ${entry.focus}`;
+      focusSpan.innerHTML = query ? highlightMatch(focusText, query) : focusText;
+      item.appendChild(focusSpan);
+    }
+
+    if (entry.snippet) {
+      const snippetSpan = document.createElement('span');
+      snippetSpan.className = 'entry-snippet';
+      snippetSpan.innerHTML = query ? highlightMatch(entry.snippet, query) : entry.snippet;
+      item.appendChild(snippetSpan);
+    }
+
+    // Mini tags preview in list item
+    if (entry.tags && entry.tags.length > 0) {
+      const tagsRow = document.createElement('div');
+      tagsRow.className = 'entry-mini-tags';
+      tagsRow.style.cssText = 'display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;';
+      entry.tags.forEach(t => {
+        const miniTag = document.createElement('span');
+        miniTag.style.cssText = 'font-size:0.68rem;color:var(--accent-primary);background:var(--accent-subtle);padding:2px 7px;border-radius:10px;font-family:var(--font-mono);font-weight:500;';
+        miniTag.textContent = `#${t}`;
+        tagsRow.appendChild(miniTag);
+      });
+      item.appendChild(tagsRow);
+    }
+
+    item.addEventListener('click', () => {
+      showEditor(entry.date);
+      toggleJournalArchiveDrawer(false);
+      const allItems = document.querySelectorAll('.journal-entry-item');
+      allItems.forEach(el => el.classList.toggle('active', el.dataset.date === entry.date));
+    });
+    listEl.appendChild(item);
+  });
+}
+
+// ─── SECTION 6.6: TAGGING SYSTEM ──────────────────────────────
+
+function renderTags() {
+  const listEl = document.getElementById('journal-tags-list');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+  currentTags.forEach(tag => {
+    const pill = document.createElement('span');
+    pill.className = 'tag-pill';
+    pill.textContent = tag.startsWith('#') ? tag : `#${tag}`;
+
+    const delBtn = document.createElement('span');
+    delBtn.className = 'tag-del';
+    delBtn.innerHTML = '✕';
+    delBtn.title = `Hapus tag ${tag}`;
+    delBtn.onclick = (e) => {
+      e.stopPropagation();
+      removeTag(tag);
+    };
+    pill.appendChild(delBtn);
+    listEl.appendChild(pill);
+  });
+}
+
+function handleTagKeyDown(e) {
+  if (e.key === 'Enter' || e.key === ',') {
+    e.preventDefault();
+    const input = document.getElementById('tag-input');
+    if (!input) return;
+    const val = input.value.trim().replace(/^#+/, '').replace(/,/g, '');
+    if (val && !currentTags.includes(val)) {
+      currentTags.push(val);
+      renderTags();
+      input.value = '';
+      saveJournal();
+    }
+  }
+}
+
+function removeTag(tagToRemove) {
+  currentTags = currentTags.filter(t => t !== tagToRemove);
+  renderTags();
+  saveJournal();
+}
+
+// ─── SECTION 6.7: BLOCK-BASED IMAGE ATTACHMENTS ───────────────
+
+function triggerBlockPhotoUpload() {
+  const input = document.getElementById('block-photo-file-input');
+  if (input) input.click();
+}
+
+function handleBlockPhotoUpload(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  uploadAttachment(file);
+  e.target.value = ''; // reset so same file can be picked again
+}
+
+function uploadAttachment(file) {
+  const syncText = document.querySelector('#sync-status .sync-text');
+  if (syncText) syncText.textContent = 'Mengunggah gambar...';
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  fetch(`${API_BASE}/api/upload`, {
+    method: 'POST',
+    body: formData
+  })
+    .then(r => {
+      if (!r.ok) throw new Error('Upload failed');
+      return r.json();
+    })
+    .then(data => {
+      if (data.url) {
+        currentImages.push(data.url);
+        renderAttachments();
+        saveJournal();
+        if (syncText) syncText.textContent = `Tersimpan ${formatTimestamp()}`;
+      }
+    })
+    .catch(err => {
+      console.error('Upload error:', err);
+      if (syncText) syncText.textContent = 'Gagal upload';
+    });
+}
+
+function removeAttachment(index) {
+  currentImages.splice(index, 1);
+  renderAttachments();
+  saveJournal();
+}
+
+function renderAttachments() {
+  const section = document.getElementById('journal-attachments-section');
+  const grid = document.getElementById('attachments-grid');
+  const countEl = document.getElementById('attachments-count');
+  if (!section || !grid) return;
+
+  if (currentImages.length === 0) {
+    section.classList.add('hidden');
+    grid.innerHTML = '';
+    return;
+  }
+
+  section.classList.remove('hidden');
+  if (countEl) countEl.textContent = String(currentImages.length);
+  grid.innerHTML = '';
+
+  currentImages.forEach((url, idx) => {
+    const card = document.createElement('div');
+    card.className = 'attachment-card';
+
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = 'Lampiran Foto';
+    img.className = 'attachment-img';
+    img.title = 'Klik untuk buka ukuran penuh';
+    img.onclick = () => window.open(url, '_blank');
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn-remove-attachment';
+    delBtn.innerHTML = '✕';
+    delBtn.title = 'Hapus foto ini';
+    delBtn.onclick = (e) => {
+      e.stopPropagation();
+      removeAttachment(idx);
+    };
+
+    card.appendChild(img);
+    card.appendChild(delBtn);
+    grid.appendChild(card);
+  });
+}
+
+// ─── SECTION 6.8: GUIDED PROMPTS & SUASANA HATI (MOOD) ────────
+
+const MOOD_MAP = {
+  0: { label: 'Pilih suasana hati', color: 'var(--text-muted)' },
+  1: { label: '1/5 — Sangat Buruk 😔', color: '#EF4444' },
+  2: { label: '2/5 — Kurang Baik 🙁', color: '#F97316' },
+  3: { label: '3/5 — Biasa Saja 😐', color: '#D97706' },
+  4: { label: '4/5 — Baik 🙂', color: '#10B981' },
+  5: { label: '5/5 — Luar Biasa 🤩', color: '#6366F1' },
+};
+
+function setMood(val) {
+  // Toggle off if already selected
+  currentMood = (currentMood === val) ? 0 : val;
+  renderMoodUI(currentMood);
+  saveJournal();
+}
+
+function previewMood(val) {
+  renderMoodUI(val);
+}
+
+function resetMoodPreview() {
+  renderMoodUI(currentMood);
+}
+
+function renderMoodUI(val) {
+  const statusEl = document.getElementById('mood-status-text');
+  const starBtns = document.querySelectorAll('#star-rating .star-btn');
+  const info = MOOD_MAP[val] || MOOD_MAP[0];
+
+  if (statusEl) {
+    statusEl.textContent = info.label;
+    statusEl.style.color = val > 0 ? info.color : 'var(--text-muted)';
+  }
+
+  starBtns.forEach(btn => {
+    const starNum = parseInt(btn.dataset.star, 10);
+    const isActive = starNum <= val;
+    btn.classList.toggle('active', isActive);
+  });
+}
+
+function onFocusInput() {
+  const el = document.getElementById('journal-focus-input');
+  currentFocus = el ? el.value.trim() : '';
+  saveJournal();
+}
+
+function onGratitudeInput() {
+  const g1 = document.getElementById('gratitude-1')?.value || '';
+  const g2 = document.getElementById('gratitude-2')?.value || '';
+  const g3 = document.getElementById('gratitude-3')?.value || '';
+  currentGratitude = [g1.trim(), g2.trim(), g3.trim()];
+  saveJournal();
+}
+
+function onReflectionInput() {
+  const rg = document.getElementById('reflection-good')?.value || '';
+  const rb = document.getElementById('reflection-better')?.value || '';
+  currentReflGood = rg.trim();
+  currentReflBetter = rb.trim();
+  saveJournal();
+}
+
+// ─── SECTION 7: FORMATTING & EMBEDS ───────────────────────────
+
+function formatDoc(command, value = null) {
+  const bodyEl = document.getElementById('journal-body');
+  if (bodyEl) bodyEl.focus();
+  document.execCommand(command, false, value);
+}
+
+function formatHeading(level) {
+  const bodyEl = document.getElementById('journal-body');
+  if (bodyEl) bodyEl.focus();
+  document.execCommand('formatBlock', false, `h${level}`);
+}
+
+function triggerPhotoUpload() {
+  const input = document.getElementById('photo-file-input');
+  if (input) input.click();
+}
+
+function handlePhotoUpload(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  uploadAndInsertPhoto(file);
+}
+
+function uploadAndInsertPhoto(file) {
+  const syncText = document.querySelector('#sync-status .sync-text');
+  if (syncText) syncText.textContent = 'Mengunggah foto...';
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  fetch(`${API_BASE}/api/upload`, {
+    method: 'POST',
+    body: formData
+  })
+    .then(r => r.json())
+    .then(data => {
+      if (data.url) {
+        const html = `<figure class="journal-figure"><img src="${data.url}" class="journal-photo" alt="Photo" /><figcaption class="photo-caption" contenteditable="true">${file.name}</figcaption></figure><p><br></p>`;
+        const bodyEl = document.getElementById('journal-body');
+        if (bodyEl) {
+          bodyEl.focus();
+          document.execCommand('insertHTML', false, html);
+          checkEditorPlaceholder();
+          updateWordCount();
+          saveJournal();
+        }
+      }
+    })
+    .catch(err => {
+      console.error('Photo upload failed:', err);
+      if (syncText) syncText.textContent = 'Gagal upload';
+    });
+}
+
+function triggerEmbedUrl() {
+  const url = window.prompt('Masukkan tautan URL (cth: https://example.com):');
+  if (url && url.trim()) {
+    embedUrl(url.trim());
+  }
+}
+
+function embedUrl(url) {
+  const syncText = document.querySelector('#sync-status .sync-text');
+  if (syncText) syncText.textContent = 'Memuat pratinjau link...';
+
+  fetch(`${API_BASE}/api/embed`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url })
+  })
+    .then(r => r.json())
+    .then(data => {
+      const domain = data.domain || new URL(url).hostname;
+      const title = data.title || url;
+      const description = data.description || '';
+      const html = `
+        <div class="embed-card" contenteditable="false">
+          <div class="embed-domain"><span>🔗</span> <span>${domain}</span> <span>↗</span></div>
+          <div class="embed-title">${title}</div>
+          ${description ? `<div class="embed-desc">${description}</div>` : ''}
+          <a href="${url}" target="_blank" rel="noopener noreferrer" class="embed-link">${url}</a>
+        </div><p><br></p>`;
+      const bodyEl = document.getElementById('journal-body');
+      if (bodyEl) {
+        bodyEl.focus();
+        document.execCommand('insertHTML', false, html);
+        saveJournal();
+      }
+    })
+    .catch(err => {
+      console.error('embedUrl error:', err);
+      if (syncText) syncText.textContent = 'Gagal link';
+    });
+}
+
+// ─── SECTION 8: IBADAH TRACKER (WITH FRIDAY TOGGLE) ───────────
+
+function loadIbadah(date) {
+  fetch(`${API_BASE}/api/ibadah/${date}`)
+    .then(r => r.json())
+    .then(data => {
+      if (data && data.sholat_wajib) {
+        ibadahState = data;
+      } else {
+        ibadahState = {
+          sholat_wajib: { subuh: false, dzuhur: false, ashar: false, maghrib: false, isya: false },
+          sholat_sunnah: { tahajud: false, taubat: false, hajat: false, dhuha: false, jumat: false }
+        };
+      }
+      // Safety check: jika sholat Jumat selesai, otomatis dzuhur terpenuhi
+      if (ibadahState.sholat_sunnah && ibadahState.sholat_sunnah.jumat) {
+        ibadahState.sholat_wajib.dzuhur = true;
+      }
+      renderIbadah();
+    })
+    .catch(err => {
+      console.error('loadIbadah error:', err);
+      renderIbadah();
+    });
+}
+
+function renderIbadah() {
+  const wajibPrayers = ['subuh', 'dzuhur', 'ashar', 'maghrib', 'isya'];
+  const sunnahPrayers = ['tahajud', 'dhuha', 'taubat', 'hajat', 'jumat'];
+
+  // Safety invariant: jika sholat Jumat selesai, otomatis dzuhur terpenuhi
+  if (ibadahState.sholat_sunnah && ibadahState.sholat_sunnah.jumat) {
+    if (!ibadahState.sholat_wajib) ibadahState.sholat_wajib = {};
+    ibadahState.sholat_wajib.dzuhur = true;
+  }
+
+  wajibPrayers.forEach(name => {
+    const isChecked = !!ibadahState.sholat_wajib[name];
+    const cb = document.getElementById(`cb-wajib-${name}`);
+    const chip = document.getElementById(`ibadah-wajib-${name}`);
+    if (cb) cb.classList.toggle('checked', isChecked);
+    if (chip) chip.classList.toggle('checked', isChecked);
+
+    // Sync Dashboard Card
+    const cbDash = document.getElementById(`dash-cb-${name}`);
+    const chipDash = document.getElementById(`dash-chip-${name}`);
+    if (cbDash) cbDash.classList.toggle('checked', isChecked);
+    if (chipDash) chipDash.classList.toggle('checked', isChecked);
+  });
+
+  sunnahPrayers.forEach(name => {
+    const isChecked = !!(ibadahState.sholat_sunnah && ibadahState.sholat_sunnah[name]);
+    const cb = document.getElementById(`cb-sunnah-${name}`);
+    const chip = document.getElementById(`ibadah-sunnah-${name}`);
+    if (cb) cb.classList.toggle('checked', isChecked);
+    if (chip) chip.classList.toggle('checked', isChecked);
+  });
+
+  // Sync Dashboard Card (Sunnah & Jumat)
+  ['tahajud', 'dhuha', 'taubat', 'hajat', 'jumat'].forEach(name => {
+    const isChecked = !!(ibadahState.sholat_sunnah && ibadahState.sholat_sunnah[name]);
+    const cbDash = document.getElementById(`dash-cb-${name}`);
+    const chipDash = document.getElementById(`dash-chip-${name}`);
+    if (cbDash) cbDash.classList.toggle('checked', isChecked);
+    if (chipDash) chipDash.classList.toggle('checked', isChecked);
+  });
+
+  // Progress Bar for Sholat Wajib (Dzuhur otomatis terhitung jika Jumat tercentang)
+  const completedWajib = wajibPrayers.filter(n => ibadahState.sholat_wajib[n]).length;
+  const totalWajib = wajibPrayers.length;
+  const pct = Math.round((completedWajib / totalWajib) * 100);
+
+  const progressLabel = document.getElementById('ibadah-wajib-progress');
+  if (progressLabel) progressLabel.textContent = `${completedWajib}/${totalWajib} Selesai`;
+
+  const progressBar = document.getElementById('ibadah-wajib-bar');
+  if (progressBar) progressBar.style.width = `${pct}%`;
+
+  const counterEl = document.getElementById('ibadah-counter');
+  if (counterEl) counterEl.textContent = `${completedWajib}/5`;
+
+  // Dashboard card header progress & counter
+  const dashIbadahVal = document.getElementById('dash-ibadah-val');
+  if (dashIbadahVal) dashIbadahVal.textContent = `${completedWajib}/5`;
+  const dashIbadahBar = document.getElementById('dash-ibadah-bar');
+  if (dashIbadahBar) dashIbadahBar.style.width = `${pct}%`;
+
+  // ─── SHOLAT JUMAT CONDITIONAL VISIBILITY ───
+  // HANYA MUNCUL DI HARI JUMAT!
+  const jumatChip = document.getElementById('ibadah-sunnah-jumat');
+  const dashJumatChip = document.getElementById('dash-chip-jumat');
+  const d = new Date(currentDate + 'T12:00:00');
+  const isFriday = d.getDay() === 5; // 5 = Friday
+
+  if (jumatChip) {
+    jumatChip.style.display = isFriday ? 'flex' : 'none';
+  }
+  if (dashJumatChip) {
+    dashJumatChip.style.display = isFriday ? 'flex' : 'none';
+  }
+
+  // Tooltip & visual hint if Dzuhur is fulfilled by Sholat Jumat
+  const isDzuhurFulfilledByJumat = isFriday && !!(ibadahState.sholat_sunnah && ibadahState.sholat_sunnah.jumat);
+  const dzuhurChip = document.getElementById('ibadah-wajib-dzuhur');
+  const dashDzuhurChip = document.getElementById('dash-chip-dzuhur');
+  if (dzuhurChip) {
+    dzuhurChip.title = isDzuhurFulfilledByJumat
+      ? 'Dzuhur otomatis selesai (terpenuhi oleh Sholat Jumat)'
+      : 'Sholat Dzuhur';
+  }
+  if (dashDzuhurChip) {
+    dashDzuhurChip.title = isDzuhurFulfilledByJumat
+      ? 'Dzuhur otomatis selesai (terpenuhi oleh Sholat Jumat)'
+      : 'Sholat Dzuhur';
+  }
+}
+
+function toggleIbadah(type, name) {
+  if (type === 'wajib') {
+    if (name === 'dzuhur') {
+      const nextState = !ibadahState.sholat_wajib.dzuhur;
+      ibadahState.sholat_wajib.dzuhur = nextState;
+      // Jika Dzuhur di-uncheck saat Sholat Jumat aktif, batalkan juga Sholat Jumat-nya
+      if (!nextState && ibadahState.sholat_sunnah && ibadahState.sholat_sunnah.jumat) {
+        ibadahState.sholat_sunnah.jumat = false;
+      }
+    } else {
+      ibadahState.sholat_wajib[name] = !ibadahState.sholat_wajib[name];
+    }
+  } else if (type === 'sunnah') {
+    if (!ibadahState.sholat_sunnah) ibadahState.sholat_sunnah = {};
+    if (name === 'jumat') {
+      const nextState = !ibadahState.sholat_sunnah.jumat;
+      ibadahState.sholat_sunnah.jumat = nextState;
+      if (nextState) {
+        // Logika Sholat Jumat: Otomatis sholat dzuhur selesai tanpa dicentang manual!
+        ibadahState.sholat_wajib.dzuhur = true;
+        showToast('✓ Sholat Jumat selesai — Sholat Dzuhur otomatis terpenuhi!');
+      } else {
+        // Jika Sholat Jumat dibatalkan, otomatis Dzuhur juga dibatalkan
+        ibadahState.sholat_wajib.dzuhur = false;
+        showToast('Sholat Jumat dibatalkan');
+      }
+    } else {
+      ibadahState.sholat_sunnah[name] = !ibadahState.sholat_sunnah[name];
+    }
+  }
+
+  // Safety invariant: jika Sholat Jumat aktif, pastikan Dzuhur selalu terhitung
+  if (ibadahState.sholat_sunnah && ibadahState.sholat_sunnah.jumat) {
+    ibadahState.sholat_wajib.dzuhur = true;
+  }
+
+  const isNowChecked = type === 'wajib' ? !!ibadahState.sholat_wajib[name] : !!ibadahState.sholat_sunnah[name];
+  playHapticSound(isNowChecked ? 'check' : 'uncheck');
+
+  renderIbadah();
+  saveIbadah();
+}
+
+function saveIbadah() {
+  fetch(`${API_BASE}/api/ibadah/${currentDate}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(ibadahState)
+  }).catch(err => console.error('saveIbadah error:', err));
+}
+
+// ─── SECTION 8.5: PRAYER & DZIKIR GUIDE (BACAAN & DOA SHOLAT) ──
+
+let prayersData = {};
+let activePrayerKey = 'subuh';
+let isPrayerModalOpen = false;
+let isEditingCustomPrayer = false;
+
+const SHOLAT_ORDER = [
+  'subuh', 'dzuhur', 'ashar', 'maghrib', 'isya',
+  'dhuha', 'tahajud', 'taubat', 'hajat', 'jumat'
+];
+
+function loadPrayers() {
+  fetch(`${API_BASE}/api/prayers`)
+    .then(r => r.json())
+    .then(data => {
+      prayersData = data || {};
+      if (isPrayerModalOpen) renderPrayerModal();
+    })
+    .catch(err => console.error('loadPrayers error:', err));
+}
+
+function openPrayerGuideModal(sholatKey) {
+  switchView('prayers', { sholatKey });
+}
+
+function closePrayerGuideModal() {
+  switchView('dashboard');
+}
+
+function handlePrayerModalBackdropClick(e) {
+  // Backwards-compatible no-op
+}
+
+function switchPrayerTab(sholatKey) {
+  activePrayerKey = sholatKey;
+  isEditingCustomPrayer = false;
+  toggleEditDoaKhusus(false);
+  renderPrayerModal();
+}
+
+function toggleEditDoaKhusus(forcedState) {
+  if (typeof forcedState === 'boolean') {
+    isEditingCustomPrayer = forcedState;
+  } else {
+    isEditingCustomPrayer = !isEditingCustomPrayer;
+  }
+
+  const viewEl = document.getElementById('personal-prayer-view');
+  const editBox = document.getElementById('personal-prayer-edit-box');
+  const editBtnLabel = document.getElementById('edit-btn-label');
+  const textarea = document.getElementById('personal-prayer-textarea');
+
+  if (viewEl) viewEl.classList.toggle('hidden', isEditingCustomPrayer);
+  if (editBox) editBox.classList.toggle('hidden', !isEditingCustomPrayer);
+
+  if (editBtnLabel) {
+    editBtnLabel.textContent = isEditingCustomPrayer ? 'Batal Edit' : 'Edit Doa Khusus';
+  }
+
+  if (isEditingCustomPrayer && textarea) {
+    const cur = prayersData[activePrayerKey];
+    textarea.value = (cur && cur.doa_khusus) || '';
+    textarea.focus();
+  }
+}
+
+function saveCustomPrayer() {
+  const textarea = document.getElementById('personal-prayer-textarea');
+  if (!textarea) return;
+  const newText = textarea.value.trim();
+
+  if (!prayersData[activePrayerKey]) {
+    prayersData[activePrayerKey] = {};
+  }
+  prayersData[activePrayerKey].doa_khusus = newText;
+
+  fetch(`${API_BASE}/api/prayers/${activePrayerKey}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ doa_khusus: newText })
+  })
+    .then(r => r.json())
+    .then(() => {
+      toggleEditDoaKhusus(false);
+      renderPrayerModal();
+      showToast('✓ Doa khusus berhasil disimpan!');
+    })
+    .catch(err => {
+      console.error('saveCustomPrayer error:', err);
+      showToast('Gagal menyimpan doa khusus');
+    });
+}
+
+function copyCurrentPrayerText() {
+  const cur = prayersData[activePrayerKey];
+  if (!cur) return;
+
+  let textToCopy = `=== PANDUAN BACAAN & DOA: ${cur.name.toUpperCase()} ===\n`;
+  if (cur.theme) textToCopy += `Tema: ${cur.theme}\n\n`;
+
+  if (Array.isArray(cur.bacaan_sunnah) && cur.bacaan_sunnah.length > 0) {
+    let lastSection = null;
+    const hasExplicitSections = cur.bacaan_sunnah.some(it => it.section);
+
+    if (!hasExplicitSections) {
+      textToCopy += `[ DZIKIR & DOA SUNNAH (LATIN) ]\n`;
+    }
+
+    cur.bacaan_sunnah.forEach((item, idx) => {
+      if (item.section && item.section !== lastSection) {
+        lastSection = item.section;
+        textToCopy += `[ ${item.section} ]\n`;
+      }
+      const titleLine = /^\d+\.\s/.test(item.title) ? item.title : `${idx + 1}. ${item.title}`;
+      textToCopy += `${titleLine}\n`;
+      const latinLine = (item.latin.startsWith('"') || item.latin.startsWith('(') || item.latin.startsWith('-')) ? item.latin : `"${item.latin}"`;
+      textToCopy += `${latinLine}\n`;
+      if (item.arti && !item.latin.includes(item.arti)) textToCopy += `Artinya: ${item.arti}\n`;
+      textToCopy += `\n`;
+    });
+  }
+
+  if (cur.pembuka_doa && activePrayerKey === 'ashar') {
+    textToCopy += `[ DOA KHUSUS PRIBADI ]\n(Pembuka: "${cur.pembuka_doa}")\n\n`;
+    if (cur.doa_khusus) {
+      textToCopy += `${cur.doa_khusus}\n\n`;
+    }
+  } else {
+    if (cur.pembuka_doa) {
+      textToCopy += `[ PEMBUKA DOA ]\n`;
+      textToCopy += `"${cur.pembuka_doa}"\n\n`;
+    }
+
+    if (cur.doa_khusus) {
+      textToCopy += `[ DOA KHUSUS PRIBADI ]\n`;
+      textToCopy += `${cur.doa_khusus}\n\n`;
+    }
+  }
+
+  // Doa Penutup
+  const penutup = cur.doa_penutup || {
+    title: 'Doa Sapu Jagat (QS. Al-Baqarah: 201)',
+    latin: "Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar.",
+    arti: "Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka."
+  };
+  const isDzuhur = cur.theme && cur.theme.includes('CPNS, Kepasrahan');
+  const penutupSectionTitle = isDzuhur
+    ? '[ DOA PENUTUP (DOA SAPU JAGAT — QS. AL-BAQARAH: 201) ]'
+    : '[ DOA PENUTUP ]';
+  textToCopy += `${penutupSectionTitle}\n`;
+  const penutupLatin = (penutup.latin.startsWith('"') || penutup.latin.startsWith('-')) ? penutup.latin : `"${penutup.latin}"`;
+  textToCopy += `${penutupLatin}\n`;
+  if (penutup.arti) {
+    const penutupArti = penutup.arti.startsWith('"') ? penutup.arti : `"${penutup.arti}"`;
+    textToCopy += `Artinya: ${penutupArti}\n\n`;
+  } else {
+    textToCopy += `\n`;
+  }
+
+  textToCopy += `— Journal OS Prayer Guide —`;
+
+  navigator.clipboard.writeText(textToCopy)
+    .then(() => {
+      const copyBtn = document.getElementById('btn-copy-prayer');
+      const copyLabel = document.getElementById('copy-btn-label');
+      if (copyBtn) copyBtn.classList.add('copied');
+      if (copyLabel) copyLabel.textContent = '✓ Tersalin ke Clipboard!';
+
+      showToast(`✓ Bacaan & Doa ${cur.name} berhasil disalin!`);
+
+      setTimeout(() => {
+        if (copyBtn) copyBtn.classList.remove('copied');
+        if (copyLabel) copyLabel.textContent = 'Salin Semua Doa (Copas)';
+      }, 2500);
+    })
+    .catch(err => {
+      console.error('Copy failed:', err);
+      showToast('Gagal menyalin doa ke clipboard');
+    });
+}
+
+function renderPrayerModal() {
+  const cur = prayersData[activePrayerKey];
+  if (!cur) return;
+
+  // Header update
+  const iconEl = document.getElementById('prayer-modal-icon');
+  const titleEl = document.getElementById('prayer-modal-title');
+  const themeEl = document.getElementById('prayer-theme-badge');
+  const subtitleEl = document.getElementById('prayer-modal-subtitle');
+
+  if (iconEl) iconEl.textContent = cur.icon || '🕌';
+  if (titleEl) titleEl.textContent = cur.name || 'Panduan Doa Sholat';
+  if (themeEl) themeEl.textContent = cur.theme || 'Doa Lengkap';
+  if (subtitleEl) subtitleEl.textContent = `Dzikir sunnah & doa pribadi pasca ${cur.name.toLowerCase()}`;
+
+  // Render Tabs Bar
+  const tabsBar = document.getElementById('prayer-tabs-bar');
+  if (tabsBar) {
+    tabsBar.innerHTML = '';
+    SHOLAT_ORDER.forEach(key => {
+      const p = prayersData[key];
+      if (!p) return;
+      const tabBtn = document.createElement('button');
+      tabBtn.type = 'button';
+      tabBtn.className = `prayer-tab-btn ${key === activePrayerKey ? 'active' : ''}`;
+      tabBtn.innerHTML = `<span>${p.icon || '🕌'}</span><span>${p.name.replace('Sholat ', '')}</span>`;
+      tabBtn.onclick = () => switchPrayerTab(key);
+      tabsBar.appendChild(tabBtn);
+    });
+  }
+
+  // Render Section 1: Dzikir Sunnah (Latin)
+  const sunnahList = document.getElementById('prayer-sunnah-list');
+  if (sunnahList) {
+    sunnahList.innerHTML = '';
+    if (Array.isArray(cur.bacaan_sunnah) && cur.bacaan_sunnah.length > 0) {
+      let lastSection = null;
+      cur.bacaan_sunnah.forEach(item => {
+        if (item.section && item.section !== lastSection) {
+          lastSection = item.section;
+          const secHeader = document.createElement('div');
+          secHeader.className = 'sunnah-section-header';
+          secHeader.textContent = item.section;
+          sunnahList.appendChild(secHeader);
+        }
+
+        const card = document.createElement('div');
+        card.className = 'sunnah-prayer-card';
+
+        const titleDiv = document.createElement('div');
+        titleDiv.className = 'sunnah-card-title';
+        titleDiv.textContent = item.title;
+
+        const latinDiv = document.createElement('div');
+        latinDiv.className = 'sunnah-card-latin';
+        latinDiv.innerHTML = escapeHTML(item.latin).replace(/\n/g, '<br>');
+
+        const artiDiv = document.createElement('div');
+        artiDiv.className = 'sunnah-card-arti';
+        artiDiv.textContent = item.arti && !item.latin.includes(item.arti) ? `Artinya: ${item.arti}` : '';
+
+        card.appendChild(titleDiv);
+        card.appendChild(latinDiv);
+        if (item.arti && !item.latin.includes(item.arti)) card.appendChild(artiDiv);
+        sunnahList.appendChild(card);
+      });
+    } else {
+      sunnahList.innerHTML = '<div class="onthisday-empty">Belum ada catatan dzikir sunnah untuk sholat ini</div>';
+    }
+  }
+
+  // Pembuka Doa (Optional)
+  const pembukaBox = document.getElementById('pembuka-doa-box');
+  const pembukaText = document.getElementById('pembuka-doa-text');
+  if (pembukaBox && pembukaText) {
+    if (cur.pembuka_doa) {
+      pembukaBox.style.display = 'block';
+      pembukaText.textContent = `"${cur.pembuka_doa}"`;
+    } else {
+      pembukaBox.style.display = 'none';
+    }
+  }
+
+  // Render Section 2: Personal Prayer
+  const viewEl = document.getElementById('personal-prayer-view');
+  const textarea = document.getElementById('personal-prayer-textarea');
+  if (viewEl) {
+    if (cur.doa_khusus) {
+      const tempDiv = document.createElement('div');
+      tempDiv.textContent = cur.doa_khusus;
+      const formattedHtml = tempDiv.innerHTML
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*(.*?)\*/g, '<em>$1</em>');
+      viewEl.innerHTML = formattedHtml;
+    } else {
+      viewEl.textContent = '(Belum ada doa khusus. Klik "Edit Doa Khusus" untuk menambahkan doa pribadimu.)';
+    }
+  }
+  if (textarea) {
+    textarea.value = cur.doa_khusus || '';
+  }
+
+  // Render Section 3: Doa Penutup
+  const closingCard = document.getElementById('closing-prayer-card');
+  if (closingCard) {
+    const penutup = cur.doa_penutup || {
+      title: 'Doa Sapu Jagat (QS. Al-Baqarah: 201)',
+      latin: "Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar.",
+      arti: "Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka."
+    };
+    const penutupLatinDisplay = penutup.latin.startsWith('"') ? penutup.latin : `"${penutup.latin}"`;
+    const penutupArtiDisplay = penutup.arti ? (penutup.arti.startsWith('"') ? penutup.arti : `"${penutup.arti}"`) : '';
+    closingCard.innerHTML = `
+      <div class="closing-card-latin">${escapeHTML(penutupLatinDisplay).replace(/\n/g, '<br>')}</div>
+      <div class="closing-card-arti">Artinya: ${escapeHTML(penutupArtiDisplay)}</div>
+    `;
+  }
+}
+
+// ─── SECTION 9: TASK MANAGER & BANK TASK ──────────────────────
+
+let isBankModalOpen = false;
+let bankFilter = 'all'; // 'all' | 'today' | 'P0' | 'P1' | 'P2'
+let bankSearchQuery = '';
+let toastTimer = null;
+
+function getActiveTasks() {
+  return tasks.filter(t => !t.completed);
+}
+
+function getBankTasks() {
+  return tasks.filter(t => t.completed);
+}
+
+function updateBankTaskBadge() {
+  const bankCount = getBankTasks().length;
+  const badge = document.getElementById('bank-task-badge');
+  if (badge) {
+    badge.textContent = String(bankCount);
+  }
+}
+
+function loadTasks() {
+  fetch(`${API_BASE}/api/tasks`)
+    .then(r => r.json())
+    .then(data => {
+      tasks = Array.isArray(data) ? data : [];
+      renderTasks();
+      updateBankTaskBadge();
+      if (currentView === 'dashboard') loadDashboard();
+      if (isBankModalOpen) renderBankTasks();
+    })
+    .catch(err => {
+      console.error('loadTasks error:', err);
+      tasks = [];
+      renderTasks();
+      updateBankTaskBadge();
+    });
+}
+
+function renderTasks() {
+  const listEl = document.getElementById('task-list');
+  const counterEl = document.getElementById('task-counter');
+  if (!listEl) return;
+
+  listEl.innerHTML = '';
+  const active = getActiveTasks();
+  const sorted = getSortedTasks(active);
+
+  updateBankTaskBadge();
+
+  if (sorted.length === 0) {
+    const bankCount = getBankTasks().length;
+    listEl.innerHTML = bankCount > 0
+      ? `<div class="onthisday-empty">Semua tugas beres! 🎉<br><span style="font-size:0.75rem;color:var(--accent-primary);cursor:pointer;font-weight:600;" onclick="openBankTaskModal()">Lihat ${bankCount} tugas di Bank Task →</span></div>`
+      : '<div class="onthisday-empty">Belum ada tugas</div>';
+    if (counterEl) counterEl.textContent = '0';
+    return;
+  }
+
+  sorted.forEach(task => {
+    const item = document.createElement('div');
+    item.className = 'task-item';
+    item.dataset.id = task.id;
+
+    // Checkbox
+    const cbWrapper = document.createElement('div');
+    cbWrapper.className = 'task-checkbox-wrapper';
+    const cb = document.createElement('div');
+    cb.className = 'modern-checkbox';
+    cbWrapper.appendChild(cb);
+    cbWrapper.addEventListener('click', () => toggleTask(task.id));
+
+    // Priority badge
+    let badgeText = 'P2 Normal';
+    if (task.priority === 'P0') badgeText = 'P0 Urgent';
+    else if (task.priority === 'P1') badgeText = 'P1 Penting';
+
+    const badge = document.createElement('span');
+    badge.className = `task-badge-pill ${task.priority}`;
+    badge.textContent = badgeText;
+
+    // Text
+    const textEl = document.createElement('span');
+    textEl.className = 'task-text';
+    textEl.textContent = task.text;
+
+    // Delete button
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn-delete';
+    delBtn.innerHTML = '✕';
+    delBtn.title = 'Hapus tugas';
+    delBtn.addEventListener('click', () => deleteTask(task.id));
+
+    item.appendChild(cbWrapper);
+    item.appendChild(badge);
+    item.appendChild(textEl);
+    item.appendChild(delBtn);
+    listEl.appendChild(item);
+  });
+
+  if (counterEl) {
+    counterEl.textContent = String(active.length);
+  }
+
+  // Also sync Dashboard Mini Tasks list
+  renderDashboardTasksMini();
+}
+
+function renderDashboardTasksMini() {
+  const miniList = document.getElementById('dash-tasks-mini-list');
+  const counterVal = document.getElementById('dash-tasks-val');
+  if (!miniList) return;
+  const active = getActiveTasks();
+  const sorted = getSortedTasks(active);
+  if (counterVal) counterVal.textContent = `${active.length} tugas`;
+
+  if (sorted.length === 0) {
+    miniList.innerHTML = '<div style="padding:14px;text-align:center;color:var(--text-muted);font-size:0.82rem;">Semua tugas beres! 🎉</div>';
+    return;
+  }
+
+  miniList.innerHTML = sorted.slice(0, 5).map(t => `
+    <div class="dash-mini-task-item">
+      <div class="dash-mini-task-checkbox ${t.completed ? 'checked' : ''}" onclick="toggleTask('${t.id}')">
+        ${t.completed ? '✓' : ''}
+      </div>
+      <span class="task-badge-pill ${t.priority}" style="padding:1px 6px;font-size:0.68rem;">${t.priority}</span>
+      <span class="dash-mini-task-title" title="${escapeHTML(t.text)}">${escapeHTML(t.text)}</span>
+    </div>
+  `).join('');
+}
+
+function addDashboardTask() {
+  const inputEl = document.getElementById('dash-task-input');
+  const prioEl = document.getElementById('dash-task-prio');
+  if (!inputEl) return;
+
+  const text = inputEl.value.trim();
+  if (!text) return;
+
+  const priority = prioEl ? prioEl.value : 'P1';
+  const task = {
+    id: generateId(),
+    text,
+    priority,
+    completed: false,
+    completed_at: null,
+    created_at: new Date().toISOString()
+  };
+
+  tasks.push(task);
+  inputEl.value = '';
+  renderTasks();
+  saveTasks();
+  showToast('Tugas baru berhasil ditambahkan');
+}
+
+function addTask() {
+  const inputEl = document.getElementById('task-input');
+  const priorityEl = document.getElementById('task-priority-select');
+  if (!inputEl) return;
+
+  const text = inputEl.value.trim();
+  if (!text) return;
+
+  const priority = priorityEl ? priorityEl.value : 'P1';
+  const task = {
+    id: generateId(),
+    text,
+    priority,
+    completed: false,
+    completed_at: null,
+    created_at: new Date().toISOString()
+  };
+
+  tasks.push(task);
+  inputEl.value = '';
+  renderTasks();
+  saveTasks();
+  if (currentView === 'dashboard') loadDashboard();
+}
+
+function saveTasks() {
+  fetch(`${API_BASE}/api/tasks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(tasks)
+  }).catch(err => console.error('saveTasks error:', err));
+}
+
+function deleteTask(id) {
+  tasks = tasks.filter(t => t.id !== id);
+  renderTasks();
+  saveTasks();
+  if (currentView === 'dashboard') loadDashboard();
+}
+
+function toggleTask(id) {
+  const task = tasks.find(t => t.id === id);
+  if (!task) return;
+
+  if (!task.completed) {
+    playHapticSound('check');
+    // Animate completion in active list
+    const el = document.querySelector(`.task-item[data-id="${id}"]`);
+    if (el) {
+      el.classList.add('completing');
+      const cb = el.querySelector('.modern-checkbox');
+      if (cb) cb.classList.add('checked');
+    }
+
+    task.completed = true;
+    task.completed_at = new Date().toISOString();
+
+    showToast(`✓ Tugas masuk ke Bank Task`, true);
+
+    setTimeout(() => {
+      renderTasks();
+      updateBankTaskBadge();
+      saveTasks();
+      if (currentView === 'dashboard') loadDashboard();
+      if (isBankModalOpen) renderBankTasks();
+    }, 380);
+  } else {
+    playHapticSound('uncheck');
+    // If toggled while completed
+    task.completed = false;
+    task.completed_at = null;
+    renderTasks();
+    updateBankTaskBadge();
+    saveTasks();
+    if (currentView === 'dashboard') loadDashboard();
+    if (isBankModalOpen) renderBankTasks();
+  }
+}
+
+// ─── BANK TASK MODAL CONTROLLER ───────────────────────────────
+
+function openBankTaskModal() {
+  switchView('bank');
+}
+
+function closeBankTaskModal() {
+  switchView('dashboard');
+}
+
+function handleBankModalBackdropClick(e) {
+  // Backwards-compatible no-op
+}
+
+function filterBankTasks(filterKey) {
+  bankFilter = filterKey;
+  updateFilterButtonUI();
+  renderBankTasks();
+}
+
+function updateFilterButtonUI() {
+  const filterBtns = document.querySelectorAll('.bank-filter-btn');
+  filterBtns.forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.filter === bankFilter);
+  });
+}
+
+function handleBankSearch(query) {
+  bankSearchQuery = (query || '').trim().toLowerCase();
+  const searchClear = document.getElementById('bank-search-clear');
+  if (searchClear) searchClear.classList.toggle('hidden', !bankSearchQuery);
+  renderBankTasks();
+}
+
+function clearBankSearch() {
+  const searchInput = document.getElementById('bank-search-input');
+  const searchClear = document.getElementById('bank-search-clear');
+  if (searchInput) searchInput.value = '';
+  if (searchClear) searchClear.classList.add('hidden');
+  bankSearchQuery = '';
+  renderBankTasks();
+}
+
+function restoreBankTask(id) {
+  const task = tasks.find(t => t.id === id);
+  if (task) {
+    task.completed = false;
+    task.completed_at = null;
+    renderBankTasks();
+    renderTasks();
+    saveTasks();
+    showToast(`↩️ Tugas dikembalikan ke daftar aktif`);
+    if (currentView === 'dashboard') loadDashboard();
+  }
+}
+
+function deleteBankTaskPermanent(id) {
+  tasks = tasks.filter(t => t.id !== id);
+  renderBankTasks();
+  renderTasks();
+  saveTasks();
+  showToast('Tugas dihapus permanen');
+  if (currentView === 'dashboard') loadDashboard();
+}
+
+function confirmClearBankTasks() {
+  const bankTasks = getBankTasks();
+  if (bankTasks.length === 0) return;
+
+  if (window.confirm(`Hapus semua ${bankTasks.length} tugas di Bank Task secara permanen?`)) {
+    tasks = tasks.filter(t => !t.completed);
+    renderBankTasks();
+    renderTasks();
+    saveTasks();
+    showToast('Semua riwayat Bank Task dibersihkan');
+    if (currentView === 'dashboard') loadDashboard();
+  }
+}
+
+function isCompletedToday(completed_at) {
+  if (!completed_at) return false;
+  const today = getTodayDate();
+  return completed_at.startsWith(today);
+}
+
+function formatCompletionMeta(completed_at) {
+  if (!completed_at) return 'Selesai';
+  try {
+    const today = getTodayDate();
+    const yesterday = getYesterdayDate();
+
+    // If ISO date string with time
+    if (completed_at.includes('T')) {
+      const d = new Date(completed_at);
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const dateStr = `${yyyy}-${mm}-${dd}`;
+      const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+      if (dateStr === today) return `Selesai: Hari ini, ${timeStr}`;
+      if (dateStr === yesterday) return `Selesai: Kemarin, ${timeStr}`;
+      return `Selesai: ${formatFriendlyDate(dateStr)}, ${timeStr}`;
+    }
+
+    // Just YYYY-MM-DD
+    if (completed_at === today) return 'Selesai: Hari ini';
+    if (completed_at === yesterday) return 'Selesai: Kemarin';
+    return `Selesai: ${formatFriendlyDate(completed_at)}`;
+  } catch (e) {
+    return 'Selesai';
+  }
+}
+
+function renderBankTasks() {
+  const listEl = document.getElementById('bank-task-list');
+  const countBadge = document.getElementById('bank-modal-count-badge');
+  if (!listEl) return;
+
+  const allCompleted = getBankTasks();
+  if (countBadge) {
+    countBadge.textContent = `${allCompleted.length} Selesai`;
+  }
+
+  // Sort completed tasks descending by completed_at or created_at
+  let filtered = [...allCompleted].sort((a, b) => {
+    const ta = a.completed_at || a.created_at || '';
+    const tb = b.completed_at || b.created_at || '';
+    return tb.localeCompare(ta);
+  });
+
+  // Apply category filter
+  if (bankFilter === 'today') {
+    filtered = filtered.filter(t => isCompletedToday(t.completed_at));
+  } else if (bankFilter === 'P0' || bankFilter === 'P1' || bankFilter === 'P2') {
+    filtered = filtered.filter(t => t.priority === bankFilter);
+  }
+
+  // Apply search query
+  if (bankSearchQuery) {
+    filtered = filtered.filter(t => (t.text || '').toLowerCase().includes(bankSearchQuery));
+  }
+
+  listEl.innerHTML = '';
+
+  if (filtered.length === 0) {
+    const isSearchingOrFiltering = bankSearchQuery || bankFilter !== 'all';
+    const emptySvg = isSearchingOrFiltering
+      ? `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.6;margin-bottom:8px;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`
+      : `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.6;margin-bottom:8px;"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>`;
+    listEl.innerHTML = `
+      <div class="bank-empty-state">
+        <span class="bank-empty-icon" style="display:inline-flex;align-items:center;justify-content:center;">${emptySvg}</span>
+        <div class="bank-empty-title">${isSearchingOrFiltering ? 'Tidak ada hasil yang cocok' : 'Bank Task Masih Kosong'}</div>
+        <div class="bank-empty-desc">${isSearchingOrFiltering ? 'Coba ubah kata kunci pencarian atau filter prioritas.' : 'Tugas yang kamu selesaikan di daftar prioritas akan otomatis masuk dan tersimpan rapi di sini.'}</div>
+      </div>
+    `;
+    return;
+  }
+
+  filtered.forEach(task => {
+    const item = document.createElement('div');
+    item.className = 'bank-task-item';
+
+    // Check Icon
+    const checkIcon = document.createElement('div');
+    checkIcon.className = 'bank-check-icon';
+    checkIcon.textContent = '✓';
+
+    // Content wrap
+    const content = document.createElement('div');
+    content.className = 'bank-task-content';
+
+    const titleRow = document.createElement('div');
+    titleRow.className = 'bank-task-title-row';
+
+    let badgeText = 'P2 Normal';
+    if (task.priority === 'P0') badgeText = 'P0 Urgent';
+    else if (task.priority === 'P1') badgeText = 'P1 Penting';
+
+    const badge = document.createElement('span');
+    badge.className = `task-badge-pill ${task.priority}`;
+    badge.textContent = badgeText;
+
+    const textSpan = document.createElement('span');
+    textSpan.className = 'bank-task-text';
+    textSpan.innerHTML = bankSearchQuery ? highlightMatch(task.text, bankSearchQuery) : task.text;
+
+    titleRow.appendChild(badge);
+    titleRow.appendChild(textSpan);
+
+    const metaSpan = document.createElement('span');
+    metaSpan.className = 'bank-task-meta';
+    metaSpan.textContent = formatCompletionMeta(task.completed_at);
+
+    content.appendChild(titleRow);
+    content.appendChild(metaSpan);
+
+    // Actions
+    const actions = document.createElement('div');
+    actions.className = 'bank-task-actions';
+
+    const restoreBtn = document.createElement('button');
+    restoreBtn.className = 'btn-bank-restore';
+    restoreBtn.innerHTML = '<span>↩️</span><span>Pulihkan</span>';
+    restoreBtn.title = 'Kembalikan ke daftar tugas aktif';
+    restoreBtn.onclick = () => restoreBankTask(task.id);
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn-bank-del';
+    delBtn.innerHTML = '✕';
+    delBtn.title = 'Hapus permanen dari riwayat';
+    delBtn.onclick = () => deleteBankTaskPermanent(task.id);
+
+    actions.appendChild(restoreBtn);
+    actions.appendChild(delBtn);
+
+    item.appendChild(checkIcon);
+    item.appendChild(content);
+    item.appendChild(actions);
+
+    listEl.appendChild(item);
+  });
+}
+
+// ─── TOAST NOTIFICATION CONTROLLER ────────────────────────────
+
+function showToast(message, showAction = false) {
+  const toast = document.getElementById('app-toast');
+  const msgEl = document.getElementById('toast-msg');
+  const actBtn = document.getElementById('toast-action-btn');
+  if (!toast || !msgEl) return;
+
+  msgEl.textContent = message;
+  if (actBtn) actBtn.style.display = showAction ? 'inline-block' : 'none';
+
+  toast.classList.remove('hidden');
+
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.classList.add('hidden');
+  }, 3500);
+}
+
+// ─── SECTION 10: WISHLIST LEDGER ──────────────────────────────
+
+function loadWishlist() {
+  fetch(`${API_BASE}/api/wishlist`)
+    .then(r => r.json())
+    .then(data => {
+      wishlist = Array.isArray(data) ? data : [];
+      renderWishlist();
+    })
+    .catch(err => {
+      console.error('loadWishlist error:', err);
+      wishlist = [];
+      renderWishlist();
+    });
+}
+
+function renderWishlist() {
+  const tbody = document.getElementById('wishlist-tbody');
+  if (!tbody) return;
+
+  const totalEl = document.getElementById('wishlist-total-count');
+  const acqEl = document.getElementById('wishlist-acquired-count');
+  if (totalEl) totalEl.textContent = wishlist.length;
+  if (acqEl) acqEl.textContent = wishlist.filter(w => w.acquired).length;
+
+  tbody.innerHTML = '';
+  if (wishlist.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">Belum ada wishlist</td></tr>';
+    return;
+  }
+
+  wishlist.forEach((item) => {
+    const row = document.createElement('tr');
+    if (item.acquired) row.classList.add('wishlist-acquired');
+    row.dataset.id = item.id;
+
+    // Status checkbox
+    const acqCell = document.createElement('td');
+    const cb = document.createElement('div');
+    cb.className = `modern-checkbox ${item.acquired ? 'checked' : ''}`;
+    cb.style.cursor = 'pointer';
+    cb.addEventListener('click', () => toggleWishlistAcquired(item.id));
+    acqCell.appendChild(cb);
+
+    // Name
+    const nameCell = document.createElement('td');
+    nameCell.textContent = item.name || '';
+    nameCell.style.fontWeight = '500';
+
+    // Category
+    const catCell = document.createElement('td');
+    catCell.textContent = item.category || '—';
+
+    // Link
+    const targetCell = document.createElement('td');
+    const link = item.target_link || '';
+    if (link.startsWith('http')) {
+      const a = document.createElement('a');
+      a.href = link;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = 'Buka ↗';
+      a.className = 'wishlist-link';
+      targetCell.appendChild(a);
+    } else {
+      targetCell.textContent = link || '—';
+    }
+
+    // Delete
+    const delCell = document.createElement('td');
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn-delete';
+    delBtn.textContent = '✕';
+    delBtn.title = 'Hapus item';
+    delBtn.addEventListener('click', () => deleteWishlistItem(item.id));
+    delCell.appendChild(delBtn);
+
+    row.appendChild(acqCell);
+    row.appendChild(nameCell);
+    row.appendChild(catCell);
+    row.appendChild(targetCell);
+    row.appendChild(delCell);
+    tbody.appendChild(row);
+  });
+}
+
+function addWishlistItem() {
+  const nameEl = document.getElementById('wishlist-name-input');
+  const catEl = document.getElementById('wishlist-cat-input');
+  const linkEl = document.getElementById('wishlist-link-input');
+
+  if (!nameEl) return;
+  const name = nameEl.value.trim();
+  if (!name) return;
+
+  const item = {
+    id: generateId(),
+    name,
+    category: catEl ? catEl.value.trim() : '',
+    target_link: linkEl ? linkEl.value.trim() : '',
+    acquired: false,
+    created_at: new Date().toISOString()
+  };
+
+  wishlist.push(item);
+  nameEl.value = '';
+  if (catEl) catEl.value = '';
+  if (linkEl) linkEl.value = '';
+
+  renderWishlist();
+  saveWishlist();
+}
+
+function toggleWishlistAcquired(id) {
+  const item = wishlist.find(w => w.id === id);
+  if (item) item.acquired = !item.acquired;
+  renderWishlist();
+  saveWishlist();
+}
+
+function deleteWishlistItem(id) {
+  wishlist = wishlist.filter(w => w.id !== id);
+  renderWishlist();
+  saveWishlist();
+}
+
+function saveWishlist() {
+  fetch(`${API_BASE}/api/wishlist`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(wishlist)
+  }).catch(err => console.error('saveWishlist error:', err));
+}
+
+// ─── SECTION 11: ON THIS DAY (MEMORI HARI INI) ────────────────
+
+function loadOnThisDay() {
+  const parts = currentDate.split('-');
+  const year = parts[0];
+  const month = parts[1];
+  const day = parts[2];
+
+  fetch(`${API_BASE}/api/onthisday?month=${month}&day=${day}&current_year=${year}`)
+    .then(r => r.json())
+    .then(entries => {
+      const listEl = document.getElementById('onthisday-list');
+      if (!listEl) return;
+      listEl.innerHTML = '';
+
+      if (!entries || entries.length === 0) {
+        listEl.innerHTML = '<div class="onthisday-empty">Belum ada memori di tanggal ini dari tahun-tahun sebelumnya</div>';
+        return;
+      }
+
+      entries.forEach(entry => {
+        const item = document.createElement('div');
+        item.className = 'onthisday-item';
+
+        const yearStr = entry.date ? entry.date.split('-')[0] : '';
+        const currentYear = new Date(currentDate).getFullYear();
+        const diff = currentYear - parseInt(yearStr, 10);
+        const diffText = diff > 0 ? `${diff} Tahun Lalu` : yearStr;
+
+        const badge = document.createElement('span');
+        badge.className = 'onthisday-year-badge';
+        badge.textContent = `📅 ${yearStr} (${diffText})`;
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'onthisday-title';
+        titleEl.textContent = entry.title || 'Tanpa Judul';
+
+        const snippetEl = document.createElement('div');
+        snippetEl.className = 'onthisday-snippet';
+        snippetEl.textContent = entry.snippet || '';
+
+        item.appendChild(badge);
+        item.appendChild(titleEl);
+        if (entry.snippet) item.appendChild(snippetEl);
+
+        item.addEventListener('click', () => navigateToDate(entry.date));
+        listEl.appendChild(item);
+      });
+    })
+    .catch(err => console.error('loadOnThisDay error:', err));
+}
+
+// ─── SECTION 12: NAVIGATION & TABS ────────────────────────────
+
+function switchLeftTab(tab) {
+  if (tab === 'archive' || tab === 'onthisday') {
+    switchView('journal');
+    switchSidebarSubTab(tab === 'archive' ? 'archive' : 'memori');
+  } else if (tab === 'wishlist') {
+    switchView('wishlist');
+  } else if (tab === 'health') {
+    switchView('health');
+  }
+}
+
+function navigateToDate(date) {
+  currentDate = date;
+  loadOnThisDay();
+  // Update active state in archive list
+  const allItems = document.querySelectorAll('.journal-entry-item');
+  allItems.forEach(item => {
+    item.classList.toggle('active', item.dataset.date === date);
+  });
+  // Switch to editor and load journal + ibadah for that date
+  showEditor(date);
+}
+
+// ─── SECTION 12.5: HEALTH ROADMAP ─────────────────────────────
+
+function escapeHTML(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+let healthRoadmapData = null;
+let activeHealthPhaseIndex = 0;
+let isHealthModalOpen = false;
+let currentHealthTab = 'roadmap';
+
+function switchHealthTab(tabName) {
+  currentHealthTab = tabName;
+  const btnRoadmap = document.getElementById('tab-btn-roadmap');
+  const btnImmunity = document.getElementById('tab-btn-immunity');
+  const btnCircadian = document.getElementById('tab-btn-circadian');
+  const btnPmo = document.getElementById('tab-btn-pmo');
+  const paneRoadmap = document.getElementById('health-tab-roadmap');
+  const paneImmunity = document.getElementById('health-tab-immunity');
+  const paneCircadian = document.getElementById('health-tab-circadian');
+  const panePmo = document.getElementById('health-tab-pmo');
+
+  if (btnRoadmap) btnRoadmap.classList.toggle('active', tabName === 'roadmap');
+  if (btnImmunity) btnImmunity.classList.toggle('active', tabName === 'immunity');
+  if (btnCircadian) btnCircadian.classList.toggle('active', tabName === 'circadian');
+  if (btnPmo) btnPmo.classList.toggle('active', tabName === 'pmo');
+
+  if (paneRoadmap) paneRoadmap.classList.toggle('hidden', tabName !== 'roadmap');
+  if (paneImmunity) paneImmunity.classList.toggle('hidden', tabName !== 'immunity');
+  if (paneCircadian) paneCircadian.classList.toggle('hidden', tabName !== 'circadian');
+  if (panePmo) panePmo.classList.toggle('hidden', tabName !== 'pmo');
+
+  if (tabName === 'immunity') {
+    renderImmunityPillars();
+  } else if (tabName === 'circadian') {
+    renderCircadianProtocol();
+  } else if (tabName === 'pmo') {
+    loadPmoTracker();
+  }
+}
+
+function renderImmunityPillars() {
+  const grid = document.getElementById('immunity-pillars-grid');
+  const introEl = document.getElementById('immunity-intro-text');
+  if (!grid) return;
+
+  if (healthRoadmapData && healthRoadmapData.immunity_intro && introEl) {
+    introEl.textContent = healthRoadmapData.immunity_intro;
+  }
+
+  const pillars = (healthRoadmapData && Array.isArray(healthRoadmapData.immunity_pillars))
+    ? healthRoadmapData.immunity_pillars
+    : [];
+
+  if (pillars.length === 0) {
+    grid.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);">Memuat tips imunitas...</div>';
+    return;
+  }
+
+  grid.innerHTML = pillars.map(p => `
+    <div class="immunity-pillar-card">
+      <div class="pillar-header">
+        <div class="pillar-icon">${p.icon}</div>
+        <div class="pillar-title-wrap">
+          <h3 class="pillar-title">${escapeHTML(p.title)}</h3>
+          <span class="pillar-subtitle">${escapeHTML(p.subtitle || '')}</span>
+        </div>
+      </div>
+      <div class="pillar-points-list">
+        ${(p.points || []).map(pt => `
+          <div class="pillar-point-item">
+            <span class="point-dot">•</span>
+            <div class="point-content">
+              <strong>${escapeHTML(pt.heading)}:</strong> ${escapeHTML(pt.desc)}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+      ${p.id === 'pillar-1' ? `
+        <div class="pillar-quick-link" onclick="switchHealthTab('circadian')" title="Buka detail jam biologis dari pagi hingga kasur">
+          <span>⏰ Buka Panduan Jam Biologis Lengkap →</span>
+        </div>
+      ` : ''}
+    </div>
+  `).join('');
+}
+
+function renderCircadianProtocol() {
+  const container = document.getElementById('circadian-stages-container');
+  const introEl = document.getElementById('circadian-intro-text');
+  const goldenEl = document.getElementById('circadian-golden-rule-text');
+  if (!container) return;
+
+  const circ = healthRoadmapData && healthRoadmapData.circadian_protocol;
+  if (!circ) {
+    container.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);">Memuat panduan ritme sirkadian...</div>';
+    return;
+  }
+
+  if (introEl && circ.intro) {
+    introEl.textContent = circ.intro;
+  }
+  if (goldenEl && circ.golden_rule) {
+    goldenEl.innerHTML = escapeHTML(circ.golden_rule).replace(
+      'Majukan jam tidurmu bertahap 20–30 menit lebih awal setiap 3 hari sekali',
+      '<strong>Majukan jam tidurmu bertahap 20–30 menit lebih awal setiap 3 hari sekali</strong>'
+    );
+  }
+
+  const stages = circ.stages || [];
+  if (stages.length === 0) {
+    container.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);">Tidak ada tahapan sirkadian.</div>';
+    return;
+  }
+
+  container.innerHTML = stages.map(st => `
+    <div class="circadian-stage-card">
+      <div class="circadian-stage-header">
+        <div class="stage-title-wrap">
+          <div class="stage-icon">${st.icon || '⏰'}</div>
+          <div>
+            <div class="stage-title">${escapeHTML(st.title)}</div>
+          </div>
+        </div>
+        <span class="stage-badge">${escapeHTML(st.time || st.badge || '')}</span>
+      </div>
+      <div class="stage-items-list">
+        ${(st.items || []).map(it => `
+          <div class="stage-item">
+            <span class="stage-item-dot">•</span>
+            <div class="stage-item-content">
+              <strong>${escapeHTML(it.heading)}:</strong> ${escapeHTML(it.desc)}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+function loadHealthRoadmap() {
+  fetch(`${API_BASE}/api/health-roadmap`)
+    .then(r => r.json())
+    .then(data => {
+      healthRoadmapData = data;
+      renderHealthDashboardWidget();
+      renderDashboardHealthCard();
+      renderHealthSidebar();
+      if (currentHealthTab === 'immunity') {
+        renderImmunityPillars();
+      } else if (currentHealthTab === 'circadian') {
+        renderCircadianProtocol();
+      }
+      if (isHealthModalOpen) {
+        renderHealthModal(activeHealthPhaseIndex);
+      }
+    })
+    .catch(err => console.error('loadHealthRoadmap error:', err));
+}
+
+function renderDashboardHealthCard() {
+  const container = document.getElementById('dash-health-items-list');
+  const phaseLabel = document.getElementById('dash-health-phase-label');
+  const badgeCard = document.getElementById('dash-health-badge-card');
+  if (!container || !healthRoadmapData || !healthRoadmapData.phases) return;
+
+  const currentPhase = healthRoadmapData.phases.find(p => p.status === 'in_progress') || healthRoadmapData.phases[0];
+  if (!currentPhase) return;
+
+  if (phaseLabel) phaseLabel.textContent = currentPhase.name;
+  const items = currentPhase.action_items || [];
+  const doneCount = items.filter(it => it.done).length;
+  if (badgeCard) badgeCard.textContent = `${doneCount}/${items.length} Target Tercapai`;
+
+  container.innerHTML = items.map(item => `
+    <div class="dash-health-item ${item.done ? 'completed' : ''}" onclick="toggleHealthActionItem('${item.id}', event)">
+      <div class="dash-health-checkbox ${item.done ? 'checked' : ''}">
+        ${item.done ? '✓' : ''}
+      </div>
+      <div>
+        <strong>${escapeHTML(item.category)}:</strong> ${escapeHTML(item.text)}
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderHealthDashboardWidget() {
+  const dashVal = document.getElementById('dash-health-val');
+  if (!dashVal || !healthRoadmapData || !healthRoadmapData.phases) return;
+
+  const currentPhase = healthRoadmapData.phases.find(p => p.status === 'in_progress') || healthRoadmapData.phases[0];
+  if (currentPhase) {
+    const doneCount = (currentPhase.action_items || []).filter(item => item.done).length;
+    const totalCount = (currentPhase.action_items || []).length;
+    dashVal.textContent = `${currentPhase.name.split(':')[0]} (${doneCount}/${totalCount} target)`;
+  }
+}
+
+function renderHealthSidebar() {
+  const container = document.getElementById('health-sidebar-phases');
+  if (!container || !healthRoadmapData || !healthRoadmapData.phases) return;
+
+  const phases = healthRoadmapData.phases;
+  let html = '';
+
+  phases.forEach((phase, idx) => {
+    const statusClass = phase.status === 'in_progress' ? 'in_progress' : 'upcoming';
+    const statusLabel = phase.status === 'in_progress' ? 'Sedang Berjalan' : (phase.status_label || 'Mendatang');
+    const items = phase.action_items || [];
+
+    html += `
+      <div class="health-side-card ${phase.status === 'in_progress' ? 'active' : ''}">
+        <div class="health-side-header" style="cursor: pointer;" onclick="openHealthRoadmapModal(${idx})">
+          <span class="health-side-title">${escapeHTML(phase.name)}</span>
+          <span class="health-phase-status ${statusClass}">${escapeHTML(statusLabel)}</span>
+        </div>
+        <div class="health-side-focus" style="cursor: pointer;" onclick="openHealthRoadmapModal(${idx})">
+          <strong>Fokus:</strong> ${escapeHTML(phase.focus)}
+        </div>
+        <div class="health-side-items">
+          ${items.map(item => `
+            <label class="health-side-item ${item.done ? 'done' : ''}">
+              <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleHealthActionItem('${item.id}', event)">
+              <span><strong>${escapeHTML(item.category)}:</strong> ${escapeHTML(item.text)}</span>
+            </label>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  });
+
+  container.innerHTML = html;
+}
+
+function openHealthRoadmapModal(phaseIdx = 0) {
+  switchView('health', { phaseIdx });
+}
+
+function closeHealthRoadmapModal() {
+  switchView('dashboard');
+}
+
+function handleHealthModalBackdropClick(e) {
+  // Backwards-compatible no-op
+}
+
+function setActiveHealthPhase(idx) {
+  activeHealthPhaseIndex = idx;
+  renderHealthModal(idx);
+}
+
+function renderHealthModal(phaseIdx = 0) {
+  if (!healthRoadmapData || !healthRoadmapData.phases) return;
+
+  const stepper = document.getElementById('health-phase-stepper');
+  const body = document.getElementById('health-modal-body');
+  if (!stepper || !body) return;
+
+  const phases = healthRoadmapData.phases;
+  const currentPhase = phases[phaseIdx] || phases[0];
+
+  // Render Stepper Buttons
+  stepper.innerHTML = phases.map((phase, i) => {
+    const isActive = i === phaseIdx;
+    const items = phase.action_items || [];
+    const doneCount = items.filter(it => it.done).length;
+    return `
+      <button type="button" class="health-step-btn ${isActive ? 'active' : ''}" onclick="setActiveHealthPhase(${i})">
+        <span>${escapeHTML(phase.name.split(':')[0])}</span>
+        <span class="health-step-pill-badge">${doneCount}/${items.length}</span>
+      </button>
+    `;
+  }).join('');
+
+  // Render Phase Detail in Body
+  const items = currentPhase.action_items || [];
+  const statusLabel = currentPhase.status === 'in_progress' ? 'Sedang Berjalan' : (currentPhase.status_label || 'Mendatang');
+
+  body.innerHTML = `
+    <div class="health-phase-card-detail">
+      <div class="phase-detail-top">
+        <div class="phase-title-group">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span class="phase-detail-name">${escapeHTML(currentPhase.name)}</span>
+            <span class="health-phase-status ${currentPhase.status === 'in_progress' ? 'in_progress' : 'upcoming'}">${escapeHTML(statusLabel)}</span>
+          </div>
+          <span class="phase-detail-period">🗓️ ${escapeHTML(currentPhase.period)}</span>
+        </div>
+        <div class="phase-cost-pill">
+          💰 Estimasi: ${escapeHTML(currentPhase.cost_estimate)}
+        </div>
+      </div>
+
+      <div class="phase-focus-highlight">
+        🎯 <strong>Fokus Utama:</strong> ${escapeHTML(currentPhase.focus)}
+      </div>
+
+      <table class="health-action-table">
+        <thead>
+          <tr>
+            <th class="health-check-cell" style="text-align: center;">Status</th>
+            <th style="width: 22%;">Kategori Target</th>
+            <th>Langkah &amp; Rincian Konkret</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${items.map(item => `
+            <tr>
+              <td class="health-check-cell" style="text-align: center;">
+                <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleHealthActionItem('${item.id}', event)">
+              </td>
+              <td>
+                <span class="health-category-pill">${escapeHTML(item.category)}</span>
+              </td>
+              <td>
+                <span class="health-item-text ${item.done ? 'done' : ''}">${escapeHTML(item.text)}</span>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+
+      ${currentPhase.notes ? `
+        <div class="phase-detail-notes">
+          💡 <strong>Catatan Strategis:</strong> ${escapeHTML(currentPhase.notes)}
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function toggleHealthActionItem(itemId, event) {
+  if (event && event.stopPropagation) {
+    event.stopPropagation();
+  }
+
+  // Optimistic local update
+  if (healthRoadmapData && healthRoadmapData.phases) {
+    for (const phase of healthRoadmapData.phases) {
+      const item = (phase.action_items || []).find(it => it.id === itemId);
+      if (item) {
+        item.done = !item.done;
+        break;
+      }
+    }
+    renderHealthSidebar();
+    renderHealthDashboardWidget();
+    renderDashboardHealthCard();
+    if (isHealthModalOpen) {
+      renderHealthModal(activeHealthPhaseIndex);
+    }
+  }
+
+  fetch(`${API_BASE}/api/health-roadmap/toggle`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ item_id: itemId })
+  })
+    .then(r => r.json())
+    .then(res => {
+      showToast('✓ Progres roadmap kesehatan diperbarui!');
+    })
+    .catch(err => {
+      console.error('toggleHealthActionItem error:', err);
+      loadHealthRoadmap();
+    });
+}
+
+function copyHealthRoadmapText() {
+  if (!healthRoadmapData) {
+    showToast('Data kesehatan belum siap.');
+    return;
+  }
+
+  if (currentHealthTab === 'immunity') {
+    let immText = `=== 4 PILAR PENINGKAT IMUNITAS TUBUH ===\n`;
+    if (healthRoadmapData.immunity_intro) {
+      immText += `${healthRoadmapData.immunity_intro}\n\n`;
+    }
+    (healthRoadmapData.immunity_pillars || []).forEach(p => {
+      immText += `[ ${p.title} ]\n`;
+      (p.points || []).forEach(pt => {
+        immText += `• ${pt.heading}: ${pt.desc}\n`;
+      });
+      immText += `\n`;
+    });
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(immText).then(() => {
+        showToast('✓ 4 Pilar Imunitas disalin ke clipboard!');
+      }).catch(() => {
+        fallbackCopyText(immText);
+      });
+    } else {
+      fallbackCopyText(immText);
+    }
+    return;
+  }
+
+  if (currentHealthTab === 'circadian') {
+    const circ = healthRoadmapData.circadian_protocol;
+    if (!circ) {
+      showToast('Data sirkadian belum siap.');
+      return;
+    }
+    let circText = `=== ${circ.title ? circ.title.toUpperCase() : 'RITME SIRKADIAN & JAM BIOLOGIS'} ===\n`;
+    if (circ.intro) {
+      circText += `${circ.intro}\n\n`;
+    }
+    (circ.stages || []).forEach(st => {
+      circText += `[ ${st.title} ] (${st.time || ''})\n`;
+      (st.items || []).forEach(it => {
+        circText += `• ${it.heading}: ${it.desc}\n`;
+      });
+      circText += `\n`;
+    });
+    if (circ.golden_rule) {
+      circText += `[ PRINSIP PENYESUAIAN BERTAHAP ]\n${circ.golden_rule}\n`;
+    }
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(circText).then(() => {
+        showToast('✓ Protokol Ritme Sirkadian disalin ke clipboard!');
+      }).catch(() => {
+        fallbackCopyText(circText);
+      });
+    } else {
+      fallbackCopyText(circText);
+    }
+    return;
+  }
+
+  if (!healthRoadmapData.phases) {
+    showToast('Data roadmap belum siap.');
+    return;
+  }
+
+  let text = `=== ROADMAP KESEHATAN & PEMULIHAN FISIK ===\nTarget BB: ${healthRoadmapData.starting_weight || 104} kg ➔ ${healthRoadmapData.target_weight || 70} kg\n\n`;
+
+  healthRoadmapData.phases.forEach((p, idx) => {
+    text += `[ ${p.name.toUpperCase()} ]\n`;
+    text += `Waktu: ${p.period}\n`;
+    text += `Fokus: ${p.focus}\n`;
+    text += `Estimasi Biaya: ${p.cost_estimate}\n`;
+    text += `Langkah Konkret:\n`;
+    (p.action_items || []).forEach(item => {
+      const mark = item.done ? '[x]' : '[ ]';
+      text += `  ${mark} ${item.category}: ${item.text}\n`;
+    });
+    if (p.notes) {
+      text += `Catatan: ${p.notes}\n`;
+    }
+    text += `\n`;
+  });
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => {
+      showToast('✓ Ringkasan roadmap kesehatan disalin ke clipboard!');
+    }).catch(() => {
+      fallbackCopyText(text);
+    });
+  } else {
+    fallbackCopyText(text);
+  }
+}
+
+function fallbackCopyText(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+    showToast('✓ Ringkasan roadmap kesehatan disalin ke clipboard!');
+  } catch (e) {
+    showToast('Gagal menyalin teks.');
+  }
+  document.body.removeChild(ta);
+}
+
+// ─── SECTION 12.5: PMO RELAPSE & RECOVERY TRACKER ─────────────
+
+const PMO_DEFAULT_CLEAN_SINCE = '2026-11-21T09:30:00+07:00';
+
+let pmoData = {
+  clean_since: localStorage.getItem('pmo_clean_since') || PMO_DEFAULT_CLEAN_SINCE,
+  current_streak_hours: 0,
+  longest_streak_hours: 0,
+  total_relapses: 1,
+  relapses: [{
+    id: 'pmo_init_20261121',
+    relapse_at: localStorage.getItem('pmo_clean_since') || PMO_DEFAULT_CLEAN_SINCE,
+    trigger: 'Dorongan pagi / rutinitas rentan',
+    mood_before: 'Gelisah / Kelelahan',
+    notes: 'Relapse awal pencatatan sistem Journal OS No-PMO Tracker. Titik balik untuk bangkit, evaluasi pemicu, dan pulih total secara permanen.',
+    streak_before_hours: 0
+  }]
+};
+
+let pmoTimerInterval = null;
+let pmoBreathingInterval = null;
+
+const PMO_MILESTONES = [
+  { hours: 24, name: '24 Jam (Reset Dopamin Awal)', desc: 'Reseptor dopamin mulai beristirahat dari stimulasi supranormal. Detoks awal dimulai.', badge: 'Hari ke-1' },
+  { hours: 72, name: '3 Hari (Lewati Chaser Effect)', desc: 'Puncak sakau dan dorongan kompulsif terberat terlewati. Kemenangan pertama yang sangat krusial.', badge: 'Hari ke-3' },
+  { hours: 168, name: '7 Hari (Lonjakan Testosteron & Energi)', desc: 'Kadar testosteron alami tubuh memuncak. Energi fisik dan motivasi bangkit signifikan.', badge: 'Hari ke-7' },
+  { hours: 336, name: '14 Hari (Fokus & Bebas Brain Fog)', desc: 'Prefrontal cortex kembali mengendalikan impuls. Daya tangkap belajar CPNS jauh lebih tajam.', badge: 'Minggu ke-2' },
+  { hours: 720, name: '30 Hari (Re-wiring Sirkuit Reward)', desc: 'Jalur neural baru terbentuk. Kesenangan alami hidup (makanan, sholat, interaksi) kembali peka.', badge: 'Bulan ke-1' },
+  { hours: 1440, name: '60 Hari (Stabilitas Emosi & Ketenangan)', desc: 'Kecemasan sosial mereda, rasa bersalah hilang, pandangan terhadap wanita menjadi mulia & sehat.', badge: 'Bulan ke-2' },
+  { hours: 2160, name: '90 Hari (Full Brain Reboot)', desc: 'Pemulihan plastisitas otak tuntas. Selamat, kamu telah merestart sirkuit hidupmu secara utuh!', badge: 'Bulan ke-3' }
+];
+
+function loadPmoTracker() {
+  fetch(`${API_BASE}/api/pmo`)
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(data => {
+      if (data && data.clean_since) {
+        pmoData = data;
+        localStorage.setItem('pmo_clean_since', data.clean_since);
+        renderPmoStats();
+        renderPmoHistory();
+        updatePmoTimerTick();
+      }
+    })
+    .catch(err => {
+      console.warn('loadPmoTracker: using local fallback state', err);
+      renderPmoStats();
+      renderPmoHistory();
+      updatePmoTimerTick();
+    });
+}
+
+function startPmoTimer() {
+  if (pmoTimerInterval) clearInterval(pmoTimerInterval);
+  updatePmoTimerTick();
+  pmoTimerInterval = setInterval(updatePmoTimerTick, 1000);
+}
+
+function updatePmoTimerTick() {
+  if (!pmoData || !pmoData.clean_since) return;
+
+  const cleanDate = new Date(pmoData.clean_since);
+  const now = new Date();
+  const diffMs = Math.max(0, now.getTime() - cleanDate.getTime());
+
+  const totalSec = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+  const currentTotalHours = diffMs / (1000 * 3600);
+
+  const padHours = String(hours).padStart(2, '0');
+  const padMins = String(minutes).padStart(2, '0');
+  const padSecs = String(seconds).padStart(2, '0');
+
+  // 1. Update big Hero timer in Health Hub PMO tab
+  const elDays = document.getElementById('pmo-timer-days');
+  const elHours = document.getElementById('pmo-timer-hours');
+  const elMins = document.getElementById('pmo-timer-minutes');
+  const elSecs = document.getElementById('pmo-timer-seconds');
+
+  if (elDays) elDays.textContent = days;
+  if (elHours) elHours.textContent = padHours;
+  if (elMins) elMins.textContent = padMins;
+  if (elSecs) elSecs.textContent = padSecs;
+
+  // 2. Update Header Pill live timer (visible on all pages!)
+  const headerPmoTimer = document.getElementById('header-pmo-timer');
+  if (headerPmoTimer) {
+    if (days > 0) {
+      headerPmoTimer.textContent = `${days}h ${padHours}j ${padMins}m ${padSecs}d`;
+    } else {
+      headerPmoTimer.textContent = `${padHours}j ${padMins}m ${padSecs}d`;
+    }
+  }
+
+  // 3. Update Dashboard Card live timer (visible on Beranda!)
+  const dashText = document.getElementById('dash-pmo-streak-text');
+  const dashSubtag = document.getElementById('dash-pmo-stage-subtag');
+  if (dashText) {
+    if (days > 0) {
+      dashText.innerHTML = `${days} Hari ${padHours} Jam <span style="color:#f59e0b;font-family:var(--font-mono);">${padMins}m ${padSecs}s</span>`;
+    } else {
+      dashText.innerHTML = `${padHours} Jam ${padMins} Menit <span style="color:#f59e0b;font-family:var(--font-mono);font-weight:800;">${padSecs}s</span>`;
+    }
+  }
+  if (dashSubtag) {
+    dashSubtag.textContent = days < 3 ? 'Chaser Effect' : (days < 7 ? 'Detoks Awal' : (days < 14 ? 'Peak Testo' : (days < 30 ? 'Fokus Tajam' : 'Rewiring')));
+  }
+
+  // 4. Update Subnav tag in Health Hub
+  const subnavTag = document.getElementById('subnav-pmo-streak-tag');
+  if (subnavTag) {
+    subnavTag.textContent = days > 0 ? `${days} Hari` : `${padHours}j ${padMins}m ${padSecs}d`;
+  }
+
+  // 5. Milestone Progress Bar & Target Text
+  let nextMilestone = PMO_MILESTONES.find(m => currentTotalHours < m.hours) || PMO_MILESTONES[PMO_MILESTONES.length - 1];
+  let prevHours = 0;
+  const milestoneIndex = PMO_MILESTONES.indexOf(nextMilestone);
+  if (milestoneIndex > 0) {
+    prevHours = PMO_MILESTONES[milestoneIndex - 1].hours;
+  }
+
+  const milestoneRange = Math.max(1, nextMilestone.hours - prevHours);
+  const progressInMilestone = Math.max(0, Math.min(milestoneRange, currentTotalHours - prevHours));
+  const percent = Math.min(100, Math.round((progressInMilestone / milestoneRange) * 100));
+
+  const bar = document.getElementById('pmo-milestone-bar');
+  const targetText = document.getElementById('pmo-milestone-target-text');
+  const percentText = document.getElementById('pmo-milestone-percent-text');
+
+  if (bar) bar.style.width = `${percent}%`;
+  if (percentText) percentText.textContent = `${percent}%`;
+  if (targetText) {
+    if (currentTotalHours >= 2160) {
+      targetText.innerHTML = `🏆 <strong>Full Reboot 90 Hari Tercapai! Terus Istiqomah!</strong>`;
+    } else {
+      targetText.innerHTML = `🎯 Target Terdekat: <strong>${escapeHTML(nextMilestone.name)}</strong>`;
+    }
+  }
+
+  // Update milestone cards
+  renderPmoMilestones(currentTotalHours);
+}
+
+// Start timer immediately upon script evaluation
+startPmoTimer();
+
+function renderPmoStats() {
+  if (!pmoData) return;
+
+  const currentHours = pmoData.current_streak_hours || 0;
+  const longestHours = Math.max(currentHours, pmoData.longest_streak_hours || 0);
+
+  const elCurrent = document.getElementById('pmo-stat-current');
+  const elLongest = document.getElementById('pmo-stat-longest');
+  const elTotal = document.getElementById('pmo-stat-total');
+  const elSince = document.getElementById('pmo-stat-clean-since');
+  const elHeroSince = document.getElementById('pmo-hero-since-label');
+
+  if (elCurrent) {
+    const curDays = Math.floor(currentHours / 24);
+    const curRemHours = Math.floor(currentHours % 24);
+    elCurrent.textContent = curDays > 0 ? `${curDays}h ${curRemHours}j` : `${Math.floor(currentHours)} Jam`;
+  }
+
+  if (elLongest) {
+    const lonDays = Math.floor(longestHours / 24);
+    const lonRemHours = Math.floor(longestHours % 24);
+    elLongest.textContent = lonDays > 0 ? `${lonDays}h ${lonRemHours}j` : `${Math.floor(longestHours)} Jam`;
+  }
+
+  if (elTotal) {
+    elTotal.textContent = `${pmoData.total_relapses || 0} Kali`;
+  }
+
+  if (pmoData.clean_since) {
+    const cd = new Date(pmoData.clean_since);
+    const monthNames = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+    const formatted = `${cd.getDate()} ${monthNames[cd.getMonth()]}, ${String(cd.getHours()).padStart(2,'0')}:${String(cd.getMinutes()).padStart(2,'0')} WIB`;
+    if (elSince) elSince.textContent = formatted;
+    if (elHeroSince) elHeroSince.textContent = `Bersih Sejak: ${formatted}`;
+  }
+}
+
+function renderPmoMilestones(currentTotalHours) {
+  const container = document.getElementById('pmo-milestones-grid');
+  if (!container) return;
+
+  let firstUnachievedFound = false;
+
+  container.innerHTML = PMO_MILESTONES.map(m => {
+    const isAchieved = currentTotalHours >= m.hours;
+    let isActiveTarget = false;
+    if (!isAchieved && !firstUnachievedFound) {
+      isActiveTarget = true;
+      firstUnachievedFound = true;
+    }
+
+    const cardClass = isAchieved ? 'achieved' : (isActiveTarget ? 'active-target' : 'locked');
+    const badgeText = isAchieved ? '✓ Tercapai' : (isActiveTarget ? '🔥 Target Saat Ini' : `🔒 ${m.badge}`);
+
+    return `
+      <div class="pmo-milestone-card ${cardClass}">
+        <div class="pmo-milestone-card-top">
+          <span class="pmo-milestone-badge">${badgeText}</span>
+          <span style="font-size:0.75rem;font-family:var(--font-mono);font-weight:700;color:var(--text-muted);">${m.hours} Jam</span>
+        </div>
+        <div class="pmo-milestone-title">${escapeHTML(m.name)}</div>
+        <p class="pmo-milestone-desc">${escapeHTML(m.desc)}</p>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderPmoHistory() {
+  const container = document.getElementById('pmo-relapse-history-list');
+  if (!container || !pmoData) return;
+
+  const list = pmoData.relapses || [];
+  if (list.length === 0) {
+    container.innerHTML = `
+      <div style="padding: 24px; text-align: center; color: var(--text-muted); font-size: 0.85rem;">
+        Belum ada riwayat relapse yang tercatat. Tetap kuat dan istiqomah!
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = list.map(item => {
+    const d = new Date(item.relapse_at);
+    const dayNames = ['Min','Sen','Sel','Rab','Kam','Jum','Sab'];
+    const monthNames = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+    const timeStr = `${dayNames[d.getDay()]}, ${d.getDate()} ${monthNames[d.getMonth()]} ${d.getFullYear()} — ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} WIB`;
+
+    const streakHours = floatOrZero(item.streak_before_hours);
+    const streakDays = Math.floor(streakHours / 24);
+    const streakRemHours = Math.floor(streakHours % 24);
+    const streakText = streakHours > 0
+      ? (streakDays > 0 ? `Bertahan: ${streakDays} hari ${streakRemHours} jam` : `Bertahan: ${streakHours} jam`)
+      : 'Titik Awal Catatan';
+
+    return `
+      <div class="pmo-relapse-item" id="pmo-item-${item.id}">
+        <div class="pmo-relapse-left">
+          <div class="pmo-relapse-header-line">
+            <span class="pmo-relapse-date">📅 ${timeStr}</span>
+            <span class="pmo-relapse-trigger-pill">${escapeHTML(item.trigger || 'Tidak disebutkan')}</span>
+            <span class="pmo-relapse-streak-badge">⏱️ ${streakText}</span>
+          </div>
+          ${item.notes ? `<div class="pmo-relapse-notes">💡 ${escapeHTML(item.notes)}</div>` : ''}
+          ${item.mood_before ? `<div style="font-size:0.73rem;color:var(--text-muted);margin-top:2px;">Suasana hati: ${escapeHTML(item.mood_before)}</div>` : ''}
+        </div>
+        <button type="button" class="pmo-relapse-delete-btn" onclick="deletePmoRelapse('${item.id}')" title="Hapus catatan ini">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        </button>
+      </div>
+    `;
+  }).join('');
+}
+
+function floatOrZero(val) {
+  const n = parseFloat(val);
+  return isNaN(n) ? 0 : n;
+}
+
+function updatePmoDashboardWidget() {
+  updatePmoTimerTick();
+}
+
+// PMO Modals logic
+function openPmoRelapseModal() {
+  const modal = document.getElementById('modal-pmo-relapse');
+  const inputDt = document.getElementById('pmo-form-datetime');
+  const inputMood = document.getElementById('pmo-form-mood');
+  const inputNotes = document.getElementById('pmo-form-notes');
+
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  const hours = String(now.getHours()).padStart(2, '0');
+  const minutes = String(now.getMinutes()).padStart(2, '0');
+  const localIso = `${year}-${month}-${day}T${hours}:${minutes}`;
+
+  if (inputDt) inputDt.value = localIso;
+  if (inputMood) inputMood.value = '';
+  if (inputNotes) inputNotes.value = '';
+
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closePmoRelapseModal() {
+  const modal = document.getElementById('modal-pmo-relapse');
+  if (modal) modal.classList.add('hidden');
+}
+
+function submitPmoRelapseForm() {
+  const dtInput = document.getElementById('pmo-form-datetime');
+  const trInput = document.getElementById('pmo-form-trigger');
+  const moodInput = document.getElementById('pmo-form-mood');
+  const notesInput = document.getElementById('pmo-form-notes');
+
+  if (!dtInput || !dtInput.value) {
+    showToast('Pilih waktu kejadian!');
+    return;
+  }
+
+  const payload = {
+    relapse_at: dtInput.value + ':00+07:00',
+    trigger: trInput ? trInput.value : '',
+    mood_before: moodInput ? moodInput.value.trim() : '',
+    notes: notesInput ? notesInput.value.trim() : ''
+  };
+
+  fetch(`${API_BASE}/api/pmo/relapse`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+    .then(r => r.json())
+    .then(res => {
+      closePmoRelapseModal();
+      playHapticSound('lock');
+      showToast('Relapse dicatat. Tarik napas dalam-dalam, segera bangkit & pulihkan fokus!');
+      loadPmoTracker();
+    })
+    .catch(err => {
+      console.error('submitPmoRelapseForm error:', err);
+      showToast('Gagal mencatat relapse.');
+    });
+}
+
+function deletePmoRelapse(id) {
+  if (!confirm('Hapus catatan relapse ini dari riwayat?')) return;
+
+  fetch(`${API_BASE}/api/pmo/relapse/${id}`, {
+    method: 'DELETE'
+  })
+    .then(r => r.json())
+    .then(() => {
+      showToast('✓ Catatan relapse dihapus.');
+      loadPmoTracker();
+    })
+    .catch(err => {
+      console.error('deletePmoRelapse error:', err);
+      showToast('Gagal menghapus catatan.');
+    });
+}
+
+function openPmoResetModal() {
+  const modal = document.getElementById('modal-pmo-reset');
+  const inputDt = document.getElementById('pmo-reset-input-datetime');
+
+  if (pmoData && pmoData.clean_since && inputDt) {
+    const cd = new Date(pmoData.clean_since);
+    const year = cd.getFullYear();
+    const month = String(cd.getMonth() + 1).padStart(2, '0');
+    const day = String(cd.getDate()).padStart(2, '0');
+    const hours = String(cd.getHours()).padStart(2, '0');
+    const minutes = String(cd.getMinutes()).padStart(2, '0');
+    inputDt.value = `${year}-${month}-${day}T${hours}:${minutes}`;
+  }
+
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closePmoResetModal() {
+  const modal = document.getElementById('modal-pmo-reset');
+  if (modal) modal.classList.add('hidden');
+}
+
+function submitPmoResetForm() {
+  const inputDt = document.getElementById('pmo-reset-input-datetime');
+  if (!inputDt || !inputDt.value) return;
+
+  const payload = {
+    clean_since: inputDt.value + ':00+07:00'
+  };
+
+  fetch(`${API_BASE}/api/pmo/reset`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+    .then(r => r.json())
+    .then(() => {
+      closePmoResetModal();
+      showToast('✓ Waktu awal bersih berhasil diperbarui!');
+      loadPmoTracker();
+    })
+    .catch(err => {
+      console.error('submitPmoResetForm error:', err);
+      showToast('Gagal memperbarui waktu.');
+    });
+}
+
+// SOS Urge Protocol logic (4-7-8 Breathing Loop)
+function openPmoSosModal() {
+  const modal = document.getElementById('modal-pmo-sos');
+  if (modal) modal.classList.remove('hidden');
+  playHapticSound('check');
+
+  startBreathingLoop();
+}
+
+function closePmoSosModal(isCalmed = false) {
+  const modal = document.getElementById('modal-pmo-sos');
+  if (modal) modal.classList.add('hidden');
+
+  if (pmoBreathingInterval) {
+    clearTimeout(pmoBreathingInterval);
+    pmoBreathingInterval = null;
+  }
+
+  if (isCalmed) {
+    playHapticSound('unlock');
+    showToast('🏆 Luar biasa! Kamu berhasil menaklukkan dorongan nafsu dan tetap istiqomah!');
+  }
+}
+
+function startBreathingLoop() {
+  const circle = document.getElementById('pmo-breathing-circle');
+  const text = document.getElementById('pmo-breathing-text');
+  if (!circle || !text) return;
+
+  if (pmoBreathingInterval) clearTimeout(pmoBreathingInterval);
+
+  let state = 0; // 0: inhale (4s), 1: hold (7s), 2: exhale (8s)
+
+  function runCycle() {
+    if (state === 0) {
+      circle.className = 'pmo-breathing-circle inhale';
+      text.textContent = 'Tarik Napas... (4s)';
+      state = 1;
+      pmoBreathingInterval = setTimeout(runCycle, 4000);
+    } else if (state === 1) {
+      circle.className = 'pmo-breathing-circle hold';
+      text.textContent = 'Tahan Napas... (7s)';
+      state = 2;
+      pmoBreathingInterval = setTimeout(runCycle, 7000);
+    } else {
+      circle.className = 'pmo-breathing-circle exhale';
+      text.textContent = 'Hembuskan Perlahan... (8s)';
+      state = 0;
+      pmoBreathingInterval = setTimeout(runCycle, 8000);
+    }
+  }
+
+  runCycle();
+}
+
+// ─── SECTION 13: APP LOCK SCREEN (PASSWORD PROTECTION) ────────
+
+const APP_LOCK_PASS = '24062002';
+let isAppLocked = sessionStorage.getItem('journal_os_locked') === 'true';
+
+function initAppLock() {
+  if (isAppLocked) {
+    showLockOverlay(false);
+  }
+}
+
+function lockApp() {
+  playHapticSound('lock');
+  isAppLocked = true;
+  sessionStorage.setItem('journal_os_locked', 'true');
+  showLockOverlay(true);
+}
+
+function showLockOverlay(focusInput = true) {
+  const overlay = document.getElementById('lock-overlay');
+  const input = document.getElementById('lock-password-input');
+  const err = document.getElementById('lock-error-msg');
+  if (err) err.classList.add('hidden');
+  if (input) input.value = '';
+
+  if (overlay) {
+    overlay.classList.remove('hidden');
+    overlay.classList.add('active');
+  }
+  const workspace = document.getElementById('workspace-blur');
+  if (workspace) workspace.classList.add('blurred');
+
+  if (focusInput && input) {
+    setTimeout(() => input.focus(), 60);
+  }
+}
+
+function handleUnlockSubmit(e) {
+  if (e) e.preventDefault();
+  const input = document.getElementById('lock-password-input');
+  const err = document.getElementById('lock-error-msg');
+  const card = document.querySelector('.lock-card');
+  if (!input) return;
+
+  const entered = input.value.trim();
+  if (entered === APP_LOCK_PASS) {
+    // Correct password!
+    playHapticSound('unlock');
+    isAppLocked = false;
+    sessionStorage.removeItem('journal_os_locked');
+
+    const overlay = document.getElementById('lock-overlay');
+    if (overlay) {
+      overlay.classList.remove('active');
+      overlay.classList.add('hidden');
+    }
+    const workspace = document.getElementById('workspace-blur');
+    if (workspace) workspace.classList.remove('blurred');
+
+    input.value = '';
+    if (err) err.classList.add('hidden');
+    showToast('✓ Kunci dibuka. Selamat datang kembali!');
+  } else {
+    // Incorrect password
+    playHapticSound('error');
+    if (err) err.classList.remove('hidden');
+    if (card) {
+      card.classList.remove('shake');
+      void card.offsetWidth; // trigger reflow
+      card.classList.add('shake');
+    }
+    input.value = '';
+    input.focus();
+  }
+}
+
+function toggleLockPasswordVisibility() {
+  const input = document.getElementById('lock-password-input');
+  const icon = document.getElementById('lock-eye-icon');
+  if (!input) return;
+  if (input.type === 'password') {
+    input.type = 'text';
+    if (icon) icon.textContent = '🙈';
+  } else {
+    input.type = 'password';
+    if (icon) icon.textContent = '👁️';
+  }
+}
+
+function exportDataBackup() {
+  showToast('Sedang menyiapkan unduhan backup .ZIP...');
+  const link = document.createElement('a');
+  link.href = `${API_BASE}/api/backup/export`;
+  link.setAttribute('download', '');
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+document.addEventListener('keydown', (e) => {
+  // Shortcut Cmd+S / Ctrl+S: Manual Instant Save
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    if (currentView === 'editor' || currentView === 'journal') {
+      saveJournalImmediately();
+      showToast('✓ Catatan berhasil disimpan!');
+    }
+    return;
+  }
+
+  // Shortcut Cmd+K / Ctrl+K: Focus Search Bar
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    const searchInput = document.getElementById('sidebar-search-input');
+    if (searchInput) {
+      searchInput.focus();
+      searchInput.select();
+    }
+    return;
+  }
+
+  // ESC key handler: returns to dashboard if on subpage (health, prayers, wishlist, bank, comics)
+  if (e.key === 'Escape') {
+    if (['health', 'prayers', 'wishlist', 'bank', 'comics'].includes(currentView)) {
+      switchView('dashboard');
+      return;
+    }
+  }
+});
+
+// ─── SECTION 13.5: COMICS & READING TRACKER ─────────────────────
+
+let comicsList = [];
+let currentComicTypeFilter = 'all';
+let comicSearchQuery = '';
+
+function loadComics() {
+  fetch(`${API_BASE}/api/comics`)
+    .then(r => r.json())
+    .then(data => {
+      comicsList = Array.isArray(data) ? data : [];
+      updateComicStats();
+      renderComics();
+    })
+    .catch(err => console.error('loadComics error:', err));
+}
+
+function updateComicStats() {
+  const total = comicsList.length;
+  const manhwaCount = comicsList.filter(c => (c.type || '').toLowerCase() === 'manhwa').length;
+  const manhuaCount = comicsList.filter(c => (c.type || '').toLowerCase() === 'manhua').length;
+  const mangaCount = comicsList.filter(c => (c.type || '').toLowerCase() === 'manga').length;
+
+  const headerBadge = document.getElementById('comics-header-badge');
+  if (headerBadge) headerBadge.textContent = `${total} Judul`;
+
+  const statAll = document.getElementById('stat-comic-all');
+  if (statAll) statAll.textContent = total;
+
+  const statManhwa = document.getElementById('stat-comic-manhwa');
+  if (statManhwa) statManhwa.textContent = manhwaCount;
+
+  const statManhua = document.getElementById('stat-comic-manhua');
+  if (statManhua) statManhua.textContent = manhuaCount;
+
+  const statManga = document.getElementById('stat-comic-manga');
+  if (statManga) statManga.textContent = mangaCount;
+}
+
+function setComicTypeFilter(type) {
+  currentComicTypeFilter = type;
+
+  // Update pills
+  document.querySelectorAll('.comic-type-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.type === type);
+  });
+
+  // Update stat cards
+  const cards = {
+    'all': 'stat-card-all',
+    'Manhwa': 'stat-card-manhwa',
+    'Manhua': 'stat-card-manhua',
+    'Manga': 'stat-card-manga'
+  };
+  Object.keys(cards).forEach(k => {
+    const el = document.getElementById(cards[k]);
+    if (el) el.classList.toggle('active', k === type);
+  });
+
+  renderComics();
+}
+
+function handleComicSearch(val) {
+  comicSearchQuery = (val || '').trim().toLowerCase();
+  const clearBtn = document.getElementById('comics-search-clear');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !comicSearchQuery);
+  renderComics();
+}
+
+function clearComicSearch() {
+  const input = document.getElementById('comics-search-input');
+  if (input) input.value = '';
+  comicSearchQuery = '';
+  const clearBtn = document.getElementById('comics-search-clear');
+  if (clearBtn) clearBtn.classList.add('hidden');
+  renderComics();
+}
+
+function renderComicCardHtml(c) {
+  const typeLower = (c.type || 'manhwa').toLowerCase();
+  const badgeClass = `comic-badge-${typeLower}`;
+  const flagIcon = typeLower === 'manhwa' ? '🇰🇷' : (typeLower === 'manhua' ? '🇨🇳' : (typeLower === 'manga' ? '🇯🇵' : '📚'));
+
+  return `
+    <div class="comic-card" id="comic-card-${c.id}">
+      <div class="comic-card-header">
+        <span class="comic-badge ${badgeClass}">${flagIcon} ${escapeHTML(c.type || 'Manhwa')}</span>
+        <div class="comic-card-actions">
+          <button type="button" class="btn-comic-action" onclick="openComicModal('${c.id}')" title="Edit Komik">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          </button>
+          <button type="button" class="btn-comic-action delete" onclick="deleteComic('${c.id}', '${escapeHTML(c.title.replace(/'/g, "\\'"))}')" title="Hapus Komik">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="comic-title" title="${escapeHTML(c.title)}">
+        ${escapeHTML(c.title)}
+      </div>
+
+      <div class="comic-chapter-row">
+        <div class="comic-stepper">
+          <button type="button" class="btn-stepper" onclick="changeComicChapter('${c.id}', -1)" title="Kurang 1 Chapter">-</button>
+          <div class="comic-chapter-display" id="comic-ch-num-${c.id}" onclick="promptSetComicChapter('${c.id}', ${c.last_chapter || 1})" title="Klik untuk ubah chapter langsung">
+            Ch. ${c.last_chapter || 1}
+          </div>
+          <button type="button" class="btn-stepper plus" onclick="changeComicChapter('${c.id}', 1)" title="Tambah 1 Chapter">+1 Ch</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderComics() {
+  const container = document.getElementById('comics-grid-container');
+  if (!container) return;
+
+  let filtered = [...comicsList];
+
+  if (currentComicTypeFilter !== 'all') {
+    filtered = filtered.filter(c => (c.type || '').toLowerCase() === currentComicTypeFilter.toLowerCase());
+  }
+
+  if (comicSearchQuery) {
+    filtered = filtered.filter(c =>
+      (c.title || '').toLowerCase().includes(comicSearchQuery)
+    );
+  }
+
+  if (filtered.length === 0) {
+    container.innerHTML = `
+      <div style="padding: 48px 20px; text-align: center; color: var(--text-muted); background: var(--bg-surface); border: 1px dashed var(--border-light); border-radius: var(--radius-lg); width: 100%;">
+        <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.5; margin-bottom: 10px;"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
+        <div style="font-size: 0.95rem; font-weight: 700; color: var(--text-main);">Tidak ada komik yang sesuai</div>
+        <p style="font-size: 0.82rem; margin-top: 4px; color: var(--text-muted);">Coba ubah kata kunci pencarian atau ganti filter kategori.</p>
+      </div>
+    `;
+    return;
+  }
+
+  // Sort: Type priority (Manhwa -> Manhua -> Manga) then Title A-Z
+  const typePriority = { manhwa: 1, manhua: 2, manga: 3 };
+  filtered.sort((a, b) => {
+    const tA = (a.type || '').toLowerCase();
+    const tB = (b.type || '').toLowerCase();
+    const pA = typePriority[tA] || 99;
+    const pB = typePriority[tB] || 99;
+    if (pA !== pB) return pA - pB;
+    return (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base' });
+  });
+
+  // Group by type for visual section headers (Option 2)
+  const groups = {};
+  filtered.forEach(c => {
+    const rawType = (c.type || 'Manhwa').trim();
+    const normType = rawType.charAt(0).toUpperCase() + rawType.slice(1).toLowerCase();
+    if (!groups[normType]) groups[normType] = [];
+    groups[normType].push(c);
+  });
+
+  const orderedTypeKeys = ['Manhwa', 'Manhua', 'Manga', ...Object.keys(groups).filter(k => !['Manhwa', 'Manhua', 'Manga'].includes(k))];
+
+  let sectionsHtml = '';
+  orderedTypeKeys.forEach(typeKey => {
+    const list = groups[typeKey];
+    if (!list || list.length === 0) return;
+
+    const flag = typeKey.toLowerCase() === 'manhwa' ? '🇰🇷' : (typeKey.toLowerCase() === 'manhua' ? '🇨🇳' : (typeKey.toLowerCase() === 'manga' ? '🇯🇵' : '📚'));
+    const displayName = typeKey.toLowerCase() === 'manhwa' ? 'Manhwa (Korea)' : (typeKey.toLowerCase() === 'manhua' ? 'Manhua (China)' : (typeKey.toLowerCase() === 'manga' ? 'Manga (Jepang)' : typeKey));
+
+    sectionsHtml += `
+      <section class="comic-type-section" id="section-comic-${typeKey.toLowerCase()}">
+        <div class="comic-section-header">
+          <div class="comic-section-title-wrap">
+            <span class="comic-section-flag">${flag}</span>
+            <h3 class="comic-section-title">${displayName}</h3>
+            <span class="comic-section-count">${list.length} Judul</span>
+          </div>
+        </div>
+        <div class="comics-grid-container">
+          ${list.map(renderComicCardHtml).join('')}
+        </div>
+      </section>
+    `;
+  });
+
+  container.innerHTML = sectionsHtml;
+}
+
+function changeComicChapter(comicId, delta) {
+  const comic = comicsList.find(c => c.id === comicId);
+  if (!comic) return;
+
+  const prev = comic.last_chapter || 1;
+  const next = Math.max(1, prev + delta);
+  comic.last_chapter = next;
+
+  // Optimistic UI update
+  const el = document.getElementById(`comic-ch-num-${comicId}`);
+  if (el) el.textContent = `Ch. ${next}`;
+
+  fetch(`${API_BASE}/api/comics/${comicId}/chapter`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ delta })
+  })
+    .then(r => r.json())
+    .then(res => {
+      showToast(`✓ ${comic.title} ➔ Ch. ${next}`);
+    })
+    .catch(err => {
+      console.error('changeComicChapter error:', err);
+      comic.last_chapter = prev;
+      if (el) el.textContent = `Ch. ${prev}`;
+      showToast('Gagal memperbarui chapter.');
+    });
+}
+
+function promptSetComicChapter(comicId, currCh) {
+  const comic = comicsList.find(c => c.id === comicId);
+  const input = prompt(`Masukkan nomor chapter untuk "${comic ? comic.title : 'Komik'}":`, currCh);
+  if (input === null) return;
+  const num = parseInt(input, 10);
+  if (isNaN(num) || num < 1) {
+    showToast('Nomor chapter harus berupa angka positif.');
+    return;
+  }
+
+  if (comic) comic.last_chapter = num;
+  const el = document.getElementById(`comic-ch-num-${comicId}`);
+  if (el) el.textContent = `Ch. ${num}`;
+
+  fetch(`${API_BASE}/api/comics/${comicId}/chapter`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ new_chapter: num })
+  })
+    .then(r => r.json())
+    .then(res => {
+      showToast(`✓ Chapter disetel ke Ch. ${num}`);
+    })
+    .catch(err => {
+      console.error('promptSetComicChapter error:', err);
+      loadComics();
+    });
+}
+
+function openComicModal(comicId = null) {
+  const modal = document.getElementById('modal-comic');
+  const titleEl = document.getElementById('comic-modal-title');
+  const idInput = document.getElementById('comic-form-id');
+  const titleInput = document.getElementById('comic-form-title');
+  const typeSelect = document.getElementById('comic-form-type');
+  const chInput = document.getElementById('comic-form-chapter');
+
+  if (!modal) return;
+
+  if (comicId) {
+    const c = comicsList.find(item => item.id === comicId);
+    if (!c) return;
+    if (titleEl) titleEl.textContent = '✏️ Edit Data Komik';
+    if (idInput) idInput.value = c.id;
+    if (titleInput) titleInput.value = c.title || '';
+    if (typeSelect) typeSelect.value = c.type || 'Manhwa';
+    if (chInput) chInput.value = c.last_chapter || 1;
+  } else {
+    if (titleEl) titleEl.textContent = '➕ Tambah Komik Baru';
+    if (idInput) idInput.value = '';
+    if (titleInput) titleInput.value = '';
+    if (typeSelect) typeSelect.value = 'Manhwa';
+    if (chInput) chInput.value = '1';
+  }
+
+  modal.classList.remove('hidden');
+  if (titleInput) setTimeout(() => titleInput.focus(), 50);
+}
+
+function closeComicModal() {
+  const modal = document.getElementById('modal-comic');
+  if (modal) modal.classList.add('hidden');
+}
+
+function submitComicForm() {
+  const id = document.getElementById('comic-form-id').value.trim();
+  const title = document.getElementById('comic-form-title').value.trim();
+  const type = document.getElementById('comic-form-type').value;
+  const chapter = parseInt(document.getElementById('comic-form-chapter').value, 10) || 1;
+
+  if (!title) {
+    showToast('Judul komik tidak boleh kosong.');
+    return;
+  }
+
+  const payload = {
+    title,
+    type,
+    last_chapter: chapter
+  };
+  if (id) payload.id = id;
+
+  fetch(`${API_BASE}/api/comics`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+    .then(r => r.json())
+    .then(res => {
+      closeComicModal();
+      showToast(id ? '✓ Data komik diperbarui!' : '✓ Komik baru ditambahkan!');
+      loadComics();
+    })
+    .catch(err => {
+      console.error('submitComicForm error:', err);
+      showToast('Gagal menyimpan komik.');
+    });
+}
+
+function deleteComic(comicId, title) {
+  if (!confirm(`Hapus "${title}" dari daftar komik?`)) return;
+
+  fetch(`${API_BASE}/api/comics/${comicId}`, {
+    method: 'DELETE'
+  })
+    .then(r => r.json())
+    .then(res => {
+      showToast('✓ Komik berhasil dihapus');
+      loadComics();
+    })
+    .catch(err => {
+      console.error('deleteComic error:', err);
+      showToast('Gagal menghapus komik.');
+    });
+}
+
+// ─── SECTION 14: INITIALIZATION ───────────────────────────────
+
+document.addEventListener('DOMContentLoaded', () => {
+  initTheme();
+  initAppLock();
+  initClock();
+  setInterval(updateClock, 1000);
+  initHeader();
+  fetchWeather();
+  loadJournalArchive();
+  loadIbadah(getTodayDate()); // load today's ibadah for dashboard widget
+  loadPrayers();
+  loadTasks();
+  loadWishlist();
+  loadComics(); // load comics & update sidebar badge
+  loadHealthRoadmap();
+  loadPmoTracker();
+  loadOnThisDay();
+  setupEditorListeners();
+  switchView('dashboard'); // Start on dashboard
+});

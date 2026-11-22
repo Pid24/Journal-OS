@@ -1,0 +1,55 @@
+# ============================================================
+# JOURNAL OS — GITIGNORE
+# Protect personal journals, database, and system files
+# ============================================================
+
+# SQLite Database & Cache (Contains personal entries, PIN, tasks)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+
+# Private Personal Journals & Media Attachments
+data/journals/*
+!data/journals/.gitkeep
+data/media/*
+!data/media/.gitkeep
+data/trash/
+data/backup_*
+
+# Python bytecode & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv/
+
+# macOS System Files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# IDE & Editor Configs
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+.zed/
+
+# Environment Variables & Secrets
+.env
+.env.*
+*.local
+*.pem
+*.key

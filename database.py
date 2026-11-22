@@ -1,0 +1,1299 @@
+"""
+database.py - SQLite Database Engine for Journaling OS
+Embedded, zero-daemon, zero-configuration database with WAL mode and FTS5.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import re
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+BASE_DIR = Path(__file__).parent
+DATA_DIR = BASE_DIR / "data"
+DB_PATH = DATA_DIR / "journal_os.db"
+
+def strip_html(html_str: str) -> str:
+    """Strip HTML tags and collapse whitespace to return clean plain text."""
+    if not html_str:
+        return ""
+    clean = re.sub(r"<[^>]+>", " ", html_str)
+    clean = re.sub(r"&nbsp;", " ", clean)
+    clean = re.sub(r"\s+", " ", clean).strip()
+    return clean
+
+@contextlib.contextmanager
+def get_db():
+    """Context manager for SQLite connection with WAL mode and row factory."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(str(DB_PATH), timeout=20.0)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA journal_mode = WAL;")
+    con.execute("PRAGMA synchronous = NORMAL;")
+    con.execute("PRAGMA foreign_keys = ON;")
+    try:
+        yield con
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+def init_db():
+    """Initialize database tables, indexes, and full-text search triggers."""
+    with get_db() as con:
+        # 1. Journals Table
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS journals (
+                date TEXT PRIMARY KEY,
+                title TEXT DEFAULT '',
+                location TEXT DEFAULT '',
+                weather TEXT DEFAULT '',
+                mood INTEGER DEFAULT 0,
+                focus TEXT DEFAULT '',
+                gratitude TEXT DEFAULT '[]',
+                body TEXT DEFAULT '',
+                reflection_good TEXT DEFAULT '',
+                reflection_better TEXT DEFAULT '',
+                tags TEXT DEFAULT '[]',
+                images TEXT DEFAULT '[]',
+                word_count INTEGER DEFAULT 0,
+                updated_at TEXT,
+                created_at TEXT
+            );
+        """)
+
+        # 2. Journals FTS5 (Full-Text Search)
+        con.execute("""
+            CREATE VIRTUAL TABLE IF NOT EXISTS journals_fts USING fts5(
+                date UNINDEXED,
+                title,
+                focus,
+                gratitude,
+                plain_body,
+                tags,
+                reflection_good,
+                reflection_better,
+                tokenize = 'unicode61'
+            );
+        """)
+
+        # Triggers to keep journals_fts synchronized automatically
+        con.execute("DROP TRIGGER IF EXISTS journals_ai;")
+        con.execute("""
+            CREATE TRIGGER journals_ai AFTER INSERT ON journals BEGIN
+                INSERT INTO journals_fts(
+                    date, title, focus, gratitude, plain_body, tags, reflection_good, reflection_better
+                ) VALUES (
+                    new.date,
+                    new.title,
+                    new.focus,
+                    new.gratitude,
+                    new.body,
+                    new.tags,
+                    new.reflection_good,
+                    new.reflection_better
+                );
+            END;
+        """)
+
+        con.execute("DROP TRIGGER IF EXISTS journals_ad;")
+        con.execute("""
+            CREATE TRIGGER journals_ad AFTER DELETE ON journals BEGIN
+                DELETE FROM journals_fts WHERE date = old.date;
+            END;
+        """)
+
+        con.execute("DROP TRIGGER IF EXISTS journals_au;")
+        con.execute("""
+            CREATE TRIGGER journals_au AFTER UPDATE ON journals BEGIN
+                DELETE FROM journals_fts WHERE date = old.date;
+                INSERT INTO journals_fts(
+                    date, title, focus, gratitude, plain_body, tags, reflection_good, reflection_better
+                ) VALUES (
+                    new.date,
+                    new.title,
+                    new.focus,
+                    new.gratitude,
+                    new.body,
+                    new.tags,
+                    new.reflection_good,
+                    new.reflection_better
+                );
+            END;
+        """)
+
+        # 3. Ibadah Table
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS ibadah (
+                date TEXT PRIMARY KEY,
+                sholat_wajib TEXT DEFAULT '{}',
+                sholat_sunnah TEXT DEFAULT '{}',
+                updated_at TEXT
+            );
+        """)
+
+        # 4. Tasks Table
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS tasks (
+                id TEXT PRIMARY KEY,
+                text TEXT NOT NULL,
+                priority TEXT DEFAULT 'P1',
+                completed INTEGER DEFAULT 0,
+                completed_at TEXT,
+                created_at TEXT,
+                sort_order INTEGER DEFAULT 0
+            );
+        """)
+
+        # 5. Wishlist Table
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS wishlist (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                category TEXT DEFAULT '',
+                target_link TEXT DEFAULT '',
+                cost TEXT DEFAULT '',
+                acquired INTEGER DEFAULT 0,
+                notes TEXT DEFAULT '',
+                created_at TEXT,
+                sort_order INTEGER DEFAULT 0
+            );
+        """)
+
+        # 6. Prayers Table
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS prayers (
+                sholat_key TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                icon TEXT DEFAULT '',
+                theme TEXT DEFAULT '',
+                bacaan_sunnah TEXT DEFAULT '[]',
+                pembuka_doa TEXT DEFAULT '',
+                doa_khusus TEXT DEFAULT '',
+                doa_penutup TEXT DEFAULT '',
+                updated_at TEXT
+            );
+        """)
+
+        # 7. Health Roadmap Document Table
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS health_roadmap (
+                key TEXT PRIMARY KEY,
+                data TEXT NOT NULL,
+                updated_at TEXT
+            );
+        """)
+
+        # 8. Generic App Settings Table
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TEXT
+            );
+        """)
+
+        # 9. Comics Tracker Table
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS comics (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                type TEXT DEFAULT 'Manhwa',
+                last_chapter INTEGER DEFAULT 1,
+                status TEXT DEFAULT 'reading',
+                url TEXT DEFAULT '',
+                notes TEXT DEFAULT '',
+                sort_order INTEGER DEFAULT 0,
+                updated_at TEXT,
+                created_at TEXT
+            );
+        """)
+        con.execute("CREATE INDEX IF NOT EXISTS idx_comics_type ON comics(type);")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_comics_status ON comics(status);")
+
+        # 10. PMO Relapse & Recovery Tracker Table
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS pmo_relapses (
+                id TEXT PRIMARY KEY,
+                relapse_at TEXT NOT NULL,
+                trigger TEXT DEFAULT '',
+                mood_before TEXT DEFAULT '',
+                notes TEXT DEFAULT '',
+                streak_before_hours REAL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+        """)
+        con.execute("CREATE INDEX IF NOT EXISTS idx_pmo_relapse_at ON pmo_relapses(relapse_at);")
+
+    # Seed default comics on init if table is empty
+    seed_default_comics_if_empty()
+    seed_default_pmo_if_empty()
+
+
+# ===========================================================================
+# JOURNALS REPOSITORY
+# ===========================================================================
+
+def list_journals_db() -> List[Dict[str, Any]]:
+    """Return all non-empty journal entries sorted by date descending."""
+    results = []
+    with get_db() as con:
+        rows = con.execute("""
+            SELECT date, title, focus, mood, tags, images, body
+            FROM journals
+            ORDER BY date DESC
+        """).fetchall()
+
+        for r in rows:
+            raw_body = r["body"] or ""
+            plain_body = strip_html(raw_body)
+            title = (r["title"] or "").strip()
+            focus = (r["focus"] or "").strip()
+            mood = r["mood"] or 0
+            try:
+                tags = json.loads(r["tags"] or "[]")
+            except Exception:
+                tags = []
+            try:
+                images = json.loads(r["images"] or "[]")
+            except Exception:
+                images = []
+
+            # Skip entries completely empty across all dimensions
+            if not title and not focus and not plain_body and not tags and not images and not mood:
+                continue
+
+            snippet = plain_body[:100] or focus
+            results.append({
+                "date": r["date"],
+                "title": title or focus or r["date"],
+                "snippet": snippet,
+                "mood": mood,
+                "focus": focus,
+                "tags": tags,
+                "images": images,
+            })
+    return results
+
+
+def get_journal_db(date: str) -> Optional[Dict[str, Any]]:
+    """Retrieve a single journal entry by date."""
+    with get_db() as con:
+        row = con.execute("SELECT * FROM journals WHERE date = ?", (date,)).fetchone()
+        if not row:
+            return None
+
+        body = row["body"] or ""
+        plain = strip_html(body)
+        word_count = len(plain.split()) if plain else 0
+
+        try:
+            gratitude = json.loads(row["gratitude"] or '["", "", ""]')
+        except Exception:
+            gratitude = ["", "", ""]
+
+        try:
+            tags = json.loads(row["tags"] or "[]")
+        except Exception:
+            tags = []
+
+        try:
+            images = json.loads(row["images"] or "[]")
+        except Exception:
+            images = []
+
+        return {
+            "date": row["date"],
+            "title": row["title"] or "",
+            "location": row["location"] or "",
+            "weather": row["weather"] or "",
+            "word_count": word_count,
+            "updated_at": row["updated_at"] or "",
+            "mood": row["mood"] or 0,
+            "focus": row["focus"] or "",
+            "gratitude": gratitude,
+            "reflection_good": row["reflection_good"] or "",
+            "reflection_better": row["reflection_better"] or "",
+            "tags": tags,
+            "images": images,
+            "body": body,
+        }
+
+
+def save_journal_db(date: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Insert or update a journal entry. If completely blank, delete it."""
+    title = (payload.get("title") or "").strip()
+    focus = (payload.get("focus") or "").strip()
+    location = (payload.get("location") or "").strip()
+    weather = (payload.get("weather") or "").strip()
+    mood = int(payload.get("mood") or 0)
+    body = payload.get("body") or ""
+    plain = strip_html(body)
+    refl_good = (payload.get("reflection_good") or "").strip()
+    refl_better = (payload.get("reflection_better") or "").strip()
+    gratitude = [str(g).strip() for g in (payload.get("gratitude") or []) if str(g).strip()]
+    tags = payload.get("tags") or []
+    images = payload.get("images") or []
+
+    # If completely blank, delete record if exists
+    if not title and not focus and not plain and not gratitude and not refl_good and not refl_better and not tags and not images and not mood:
+        delete_journal_db(date)
+        return {"saved": False, "message": "Ignored empty journal"}
+
+    now_time = datetime.now().strftime("%H:%M:%S")
+    now_iso = datetime.now().isoformat()
+    word_count = len(plain.split()) if plain else 0
+
+    with get_db() as con:
+        con.execute("""
+            INSERT INTO journals (
+                date, title, location, weather, mood, focus,
+                gratitude, body, reflection_good, reflection_better,
+                tags, images, word_count, updated_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(date) DO UPDATE SET
+                title = excluded.title,
+                location = excluded.location,
+                weather = excluded.weather,
+                mood = excluded.mood,
+                focus = excluded.focus,
+                gratitude = excluded.gratitude,
+                body = excluded.body,
+                reflection_good = excluded.reflection_good,
+                reflection_better = excluded.reflection_better,
+                tags = excluded.tags,
+                images = excluded.images,
+                word_count = excluded.word_count,
+                updated_at = excluded.updated_at;
+        """, (
+            date,
+            title,
+            location,
+            weather,
+            mood,
+            focus,
+            json.dumps(gratitude, ensure_ascii=False),
+            body,
+            refl_good,
+            refl_better,
+            json.dumps(tags, ensure_ascii=False),
+            json.dumps(images, ensure_ascii=False),
+            word_count,
+            now_time,
+            now_iso
+        ))
+
+    return {"saved": True, "updated_at": now_time}
+
+
+def delete_journal_db(date: str) -> bool:
+    """Delete journal entry from SQLite."""
+    with get_db() as con:
+        cur = con.execute("DELETE FROM journals WHERE date = ?", (date,))
+        return cur.rowcount > 0
+
+
+def search_journals_db(query_str: str) -> List[Dict[str, Any]]:
+    """Full-text search using FTS5 with LIKE fallback."""
+    q = query_str.strip()
+    if not q:
+        return []
+
+    results = []
+    seen_dates = set()
+
+    with get_db() as con:
+        # Try FTS5 search first
+        clean_q = re.sub(r'[^\w\s]', ' ', q).strip()
+        tokens = [f'"{tok}"*' for tok in clean_q.split() if tok]
+        if tokens:
+            match_expression = " AND ".join(tokens)
+            try:
+                rows = con.execute("""
+                    SELECT j.date, j.title, j.focus, j.mood, j.tags, j.images, j.body
+                    FROM journals j
+                    JOIN journals_fts fts ON fts.date = j.date
+                    WHERE journals_fts MATCH ?
+                    ORDER BY rank, j.date DESC
+                """, (match_expression,)).fetchall()
+
+                for r in rows:
+                    seen_dates.add(r["date"])
+                    raw_body = r["body"] or ""
+                    plain_body = strip_html(raw_body)
+                    try:
+                        tags = json.loads(r["tags"] or "[]")
+                    except Exception:
+                        tags = []
+                    try:
+                        images = json.loads(r["images"] or "[]")
+                    except Exception:
+                        images = []
+
+                    results.append({
+                        "date": r["date"],
+                        "title": r["title"] or r["focus"] or r["date"],
+                        "snippet": plain_body[:120] or r["focus"] or "",
+                        "mood": r["mood"] or 0,
+                        "focus": r["focus"] or "",
+                        "tags": tags,
+                        "images": images,
+                    })
+            except Exception:
+                # FTS syntax error, fall back to LIKE
+                pass
+
+        # Fallback / augment with LIKE search if needed
+        like_pattern = f"%{q.lower()}%"
+        like_rows = con.execute("""
+            SELECT date, title, focus, mood, tags, images, body
+            FROM journals
+            WHERE (
+                lower(date) LIKE ? OR
+                lower(title) LIKE ? OR
+                lower(focus) LIKE ? OR
+                lower(body) LIKE ? OR
+                lower(tags) LIKE ? OR
+                lower(gratitude) LIKE ? OR
+                lower(reflection_good) LIKE ? OR
+                lower(reflection_better) LIKE ?
+            )
+            ORDER BY date DESC
+        """, (like_pattern,) * 8).fetchall()
+
+        for r in like_rows:
+            if r["date"] in seen_dates:
+                continue
+            seen_dates.add(r["date"])
+            raw_body = r["body"] or ""
+            plain_body = strip_html(raw_body)
+            try:
+                tags = json.loads(r["tags"] or "[]")
+            except Exception:
+                tags = []
+            try:
+                images = json.loads(r["images"] or "[]")
+            except Exception:
+                images = []
+
+            results.append({
+                "date": r["date"],
+                "title": r["title"] or r["focus"] or r["date"],
+                "snippet": plain_body[:120] or r["focus"] or "",
+                "mood": r["mood"] or 0,
+                "focus": r["focus"] or "",
+                "tags": tags,
+                "images": images,
+            })
+
+    return results
+
+
+def get_on_this_day_db(month: str, day: str, current_year: int) -> List[Dict[str, Any]]:
+    """Fetch journal entries on month/day strictly from prior years."""
+    m_str = month.zfill(2)
+    d_str = day.zfill(2)
+    results = []
+
+    with get_db() as con:
+        rows = con.execute("""
+            SELECT date, title, focus, body
+            FROM journals
+            WHERE strftime('%m', date) = ?
+              AND strftime('%d', date) = ?
+              AND cast(strftime('%Y', date) as integer) < ?
+            ORDER BY date DESC
+        """, (m_str, d_str, current_year)).fetchall()
+
+        for r in rows:
+            raw_body = r["body"] or ""
+            plain_body = strip_html(raw_body)
+            title = (r["title"] or "").strip()
+            focus = (r["focus"] or "").strip()
+            if not title and not plain_body and not focus:
+                continue
+
+            results.append({
+                "date": r["date"],
+                "title": title or focus or r["date"],
+                "snippet": plain_body[:100] or focus,
+            })
+
+    return results
+
+
+# ===========================================================================
+# IBADAH REPOSITORY
+# ===========================================================================
+
+DEFAULT_IBADAH = {
+    "sholat_wajib": {
+        "subuh": False,
+        "dzuhur": False,
+        "ashar": False,
+        "maghrib": False,
+        "isya": False,
+    },
+    "sholat_sunnah": {
+        "tahajud": False,
+        "taubat": False,
+        "hajat": False,
+        "dhuha": False,
+        "jumat": False,
+    },
+}
+
+def get_ibadah_db(date: str) -> Dict[str, Any]:
+    """Retrieve ibadah record for a date."""
+    with get_db() as con:
+        row = con.execute("SELECT sholat_wajib, sholat_sunnah FROM ibadah WHERE date = ?", (date,)).fetchone()
+        if not row:
+            rec = {
+                "sholat_wajib": dict(DEFAULT_IBADAH["sholat_wajib"]),
+                "sholat_sunnah": dict(DEFAULT_IBADAH["sholat_sunnah"]),
+            }
+        else:
+            try:
+                wajib = json.loads(row["sholat_wajib"] or "{}")
+            except Exception:
+                wajib = dict(DEFAULT_IBADAH["sholat_wajib"])
+            try:
+                sunnah = json.loads(row["sholat_sunnah"] or "{}")
+            except Exception:
+                sunnah = dict(DEFAULT_IBADAH["sholat_sunnah"])
+
+            rec = {
+                "sholat_wajib": wajib,
+                "sholat_sunnah": sunnah,
+            }
+
+        # Logika Sholat Jumat: Otomatis memenuhi Sholat Dzuhur
+        if rec.get("sholat_sunnah", {}).get("jumat"):
+            if "sholat_wajib" not in rec or not isinstance(rec["sholat_wajib"], dict):
+                rec["sholat_wajib"] = dict(DEFAULT_IBADAH["sholat_wajib"])
+            rec["sholat_wajib"]["dzuhur"] = True
+
+        return rec
+
+
+def save_ibadah_db(date: str, payload: Dict[str, Any]) -> None:
+    """Save ibadah record for a date."""
+    wajib = payload.get("sholat_wajib") or {}
+    sunnah = payload.get("sholat_sunnah") or {}
+
+    # Logika Sholat Jumat: Jika Jumat selesai, Dzuhur otomatis selesai
+    if sunnah.get("jumat"):
+        wajib["dzuhur"] = True
+
+    now_iso = datetime.now().isoformat()
+    with get_db() as con:
+        con.execute("""
+            INSERT INTO ibadah (date, sholat_wajib, sholat_sunnah, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(date) DO UPDATE SET
+                sholat_wajib = excluded.sholat_wajib,
+                sholat_sunnah = excluded.sholat_sunnah,
+                updated_at = excluded.updated_at;
+        """, (
+            date,
+            json.dumps(wajib, ensure_ascii=False),
+            json.dumps(sunnah, ensure_ascii=False),
+            now_iso
+        ))
+
+
+def get_all_ibadah_db() -> Dict[str, Any]:
+    """Get all ibadah records as a dictionary keyed by date."""
+    result = {}
+    with get_db() as con:
+        rows = con.execute("SELECT date, sholat_wajib, sholat_sunnah FROM ibadah ORDER BY date ASC").fetchall()
+        for r in rows:
+            try:
+                wajib = json.loads(r["sholat_wajib"] or "{}")
+            except Exception:
+                wajib = {}
+            try:
+                sunnah = json.loads(r["sholat_sunnah"] or "{}")
+            except Exception:
+                sunnah = {}
+            result[r["date"]] = {
+                "sholat_wajib": wajib,
+                "sholat_sunnah": sunnah,
+            }
+    return result
+
+
+# ===========================================================================
+# TASKS REPOSITORY
+# ===========================================================================
+
+def get_tasks_db() -> List[Dict[str, Any]]:
+    """Retrieve all tasks sorted by priority and sort_order."""
+    with get_db() as con:
+        rows = con.execute("""
+            SELECT id, text, priority, completed, completed_at, created_at, sort_order
+            FROM tasks
+            ORDER BY sort_order ASC, created_at ASC
+        """).fetchall()
+
+        return [
+            {
+                "id": r["id"],
+                "text": r["text"],
+                "priority": r["priority"] or "P1",
+                "completed": bool(r["completed"]),
+                "completed_at": r["completed_at"],
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+
+
+def save_tasks_db(tasks_list: List[Dict[str, Any]]) -> None:
+    """Replace all tasks atomically with the updated list."""
+    now_iso = datetime.now().isoformat()
+    with get_db() as con:
+        con.execute("DELETE FROM tasks;")
+        for idx, t in enumerate(tasks_list):
+            con.execute("""
+                INSERT INTO tasks (id, text, priority, completed, completed_at, created_at, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (
+                t.get("id") or f"task_{idx}_{datetime.now().timestamp()}",
+                t.get("text", ""),
+                t.get("priority", "P1"),
+                1 if t.get("completed") else 0,
+                t.get("completed_at"),
+                t.get("created_at") or now_iso,
+                idx
+            ))
+
+
+# ===========================================================================
+# WISHLIST REPOSITORY
+# ===========================================================================
+
+def get_wishlist_db() -> List[Dict[str, Any]]:
+    """Retrieve all wishlist items."""
+    with get_db() as con:
+        rows = con.execute("""
+            SELECT id, name, category, target_link, cost, acquired, notes, created_at, sort_order
+            FROM wishlist
+            ORDER BY sort_order ASC, created_at ASC
+        """).fetchall()
+
+        return [
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "category": r["category"] or "",
+                "target_link": r["target_link"] or "",
+                "cost": r["cost"] or "",
+                "acquired": bool(r["acquired"]),
+                "notes": r["notes"] or "",
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+
+
+def save_wishlist_db(wishlist_list: List[Dict[str, Any]]) -> None:
+    """Replace all wishlist items atomically."""
+    now_iso = datetime.now().isoformat()
+    with get_db() as con:
+        con.execute("DELETE FROM wishlist;")
+        for idx, w in enumerate(wishlist_list):
+            con.execute("""
+                INSERT INTO wishlist (id, name, category, target_link, cost, acquired, notes, created_at, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                w.get("id") or f"wish_{idx}_{datetime.now().timestamp()}",
+                w.get("name", ""),
+                w.get("category", ""),
+                w.get("target_link", ""),
+                w.get("cost", ""),
+                1 if w.get("acquired") else 0,
+                w.get("notes", ""),
+                w.get("created_at") or now_iso,
+                idx
+            ))
+
+
+# ===========================================================================
+# PRAYERS REPOSITORY
+# ===========================================================================
+
+def _dump_val(val: Any) -> str:
+    """Serialize dict or list to JSON string, or return string."""
+    if val is None:
+        return ""
+    if isinstance(val, (dict, list)):
+        return json.dumps(val, ensure_ascii=False)
+    return str(val)
+
+
+def _load_val(val: Any) -> Any:
+    """Deserialize JSON string if applicable, or return string."""
+    if not val:
+        return ""
+    if isinstance(val, (dict, list)):
+        return val
+    s = str(val).strip()
+    if (s.startswith("{") and s.endswith("}")) or (s.startswith("[") and s.endswith("]")):
+        try:
+            return json.loads(s)
+        except Exception:
+            return s
+    return s
+
+
+def get_prayers_db() -> Dict[str, Any]:
+    """Retrieve all prayer guides as a dictionary keyed by sholat_key."""
+    with get_db() as con:
+        rows = con.execute("""
+            SELECT sholat_key, name, icon, theme, bacaan_sunnah, pembuka_doa, doa_khusus, doa_penutup
+            FROM prayers
+        """).fetchall()
+
+        result = {}
+        for r in rows:
+            try:
+                bacaan = json.loads(r["bacaan_sunnah"] or "[]")
+            except Exception:
+                bacaan = []
+
+            result[r["sholat_key"]] = {
+                "name": r["name"],
+                "icon": r["icon"] or "",
+                "theme": r["theme"] or "",
+                "bacaan_sunnah": bacaan,
+                "pembuka_doa": _load_val(r["pembuka_doa"]),
+                "doa_khusus": _load_val(r["doa_khusus"]),
+                "doa_penutup": _load_val(r["doa_penutup"]),
+            }
+        return result
+
+
+def save_prayers_db(prayers_dict: Dict[str, Any]) -> None:
+    """Save or update full prayers collection."""
+    now_iso = datetime.now().isoformat()
+    with get_db() as con:
+        for key, p in prayers_dict.items():
+            bacaan = p.get("bacaan_sunnah") or []
+            con.execute("""
+                INSERT INTO prayers (
+                    sholat_key, name, icon, theme, bacaan_sunnah, pembuka_doa, doa_khusus, doa_penutup, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(sholat_key) DO UPDATE SET
+                    name = excluded.name,
+                    icon = excluded.icon,
+                    theme = excluded.theme,
+                    bacaan_sunnah = excluded.bacaan_sunnah,
+                    pembuka_doa = excluded.pembuka_doa,
+                    doa_khusus = excluded.doa_khusus,
+                    doa_penutup = excluded.doa_penutup,
+                    updated_at = excluded.updated_at;
+            """, (
+                key,
+                p.get("name", key.capitalize()),
+                p.get("icon", "🕌"),
+                p.get("theme", ""),
+                json.dumps(bacaan, ensure_ascii=False),
+                _dump_val(p.get("pembuka_doa")),
+                _dump_val(p.get("doa_khusus")),
+                _dump_val(p.get("doa_penutup")),
+                now_iso
+            ))
+
+
+def update_prayer_single_db(sholat_key: str, payload: Dict[str, Any]) -> None:
+    """Update custom prayer or sunnah reading for a single sholat."""
+    now_iso = datetime.now().isoformat()
+    with get_db() as con:
+        existing = con.execute("SELECT * FROM prayers WHERE sholat_key = ?", (sholat_key,)).fetchone()
+        if existing:
+            new_doa = _dump_val(payload.get("doa_khusus")) if "doa_khusus" in payload else existing["doa_khusus"]
+            new_bacaan = json.dumps(payload.get("bacaan_sunnah"), ensure_ascii=False) if "bacaan_sunnah" in payload else existing["bacaan_sunnah"]
+            new_pembuka = _dump_val(payload.get("pembuka_doa")) if "pembuka_doa" in payload else existing["pembuka_doa"]
+            new_penutup = _dump_val(payload.get("doa_penutup")) if "doa_penutup" in payload else existing["doa_penutup"]
+            new_theme = payload.get("theme") if "theme" in payload else existing["theme"]
+
+            con.execute("""
+                UPDATE prayers SET
+                    doa_khusus = ?,
+                    bacaan_sunnah = ?,
+                    pembuka_doa = ?,
+                    doa_penutup = ?,
+                    theme = ?,
+                    updated_at = ?
+                WHERE sholat_key = ?;
+            """, (new_doa, new_bacaan, new_pembuka, new_penutup, new_theme, now_iso, sholat_key))
+        else:
+            con.execute("""
+                INSERT INTO prayers (
+                    sholat_key, name, icon, theme, bacaan_sunnah, pembuka_doa, doa_khusus, doa_penutup, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                sholat_key,
+                payload.get("name", sholat_key.capitalize()),
+                payload.get("icon", "🕌"),
+                payload.get("theme", ""),
+                json.dumps(payload.get("bacaan_sunnah") or [], ensure_ascii=False),
+                _dump_val(payload.get("pembuka_doa")),
+                _dump_val(payload.get("doa_khusus")),
+                _dump_val(payload.get("doa_penutup")),
+                now_iso
+            ))
+
+
+# ===========================================================================
+# HEALTH ROADMAP REPOSITORY
+# ===========================================================================
+
+def get_health_roadmap_db() -> Dict[str, Any]:
+    """Retrieve full health roadmap document."""
+    with get_db() as con:
+        row = con.execute("SELECT data FROM health_roadmap WHERE key = 'main'").fetchone()
+        if not row:
+            return {}
+        try:
+            return json.loads(row["data"] or "{}")
+        except Exception:
+            return {}
+
+
+def save_health_roadmap_db(data: Dict[str, Any]) -> None:
+    """Save full health roadmap document."""
+    now_iso = datetime.now().isoformat()
+    with get_db() as con:
+        con.execute("""
+            INSERT INTO health_roadmap (key, data, updated_at)
+            VALUES ('main', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                data = excluded.data,
+                updated_at = excluded.updated_at;
+        """, (json.dumps(data, ensure_ascii=False), now_iso))
+
+
+def toggle_health_item_db(item_id: str) -> bool:
+    """Toggle completion status of an action item inside health roadmap."""
+    with get_db() as con:
+        row = con.execute("SELECT data FROM health_roadmap WHERE key = 'main'").fetchone()
+        if not row:
+            return False
+        try:
+            data = json.loads(row["data"] or "{}")
+        except Exception:
+            return False
+
+        found = False
+        for phase in data.get("phases", []):
+            for item in phase.get("action_items", []):
+                if item.get("id") == item_id:
+                    item["done"] = not item.get("done", False)
+                    found = True
+                    break
+            if found:
+                break
+
+        if found:
+            now_iso = datetime.now().isoformat()
+            con.execute("UPDATE health_roadmap SET data = ?, updated_at = ? WHERE key = 'main'", (
+                json.dumps(data, ensure_ascii=False),
+                now_iso
+            ))
+            return True
+    return False
+
+
+# ===========================================================================
+# COMICS REPOSITORY
+# ===========================================================================
+
+INITIAL_COMICS = [
+    # MANHWA (51)
+    {"title": "A Mercenary’s Rebirth Among Nobles", "type": "Manhwa", "last_chapter": 57},
+    {"title": "A Painter Who Draws Dungeons", "type": "Manhwa", "last_chapter": 26},
+    {"title": "Bad Born Blood", "type": "Manhwa", "last_chapter": 79},
+    {"title": "Barbarian’s Adventure In A Fantasy World", "type": "Manhwa", "last_chapter": 74},
+    {"title": "Became The Patron Of Villains", "type": "Manhwa", "last_chapter": 62},
+    {"title": "Chronicles Of The Demon Faction", "type": "Manhwa", "last_chapter": 196},
+    {"title": "Chronicles Of The Lazy Sovereign", "type": "Manhwa", "last_chapter": 64},
+    {"title": "Divine Beast Kindergarten", "type": "Manhwa", "last_chapter": 88},
+    {"title": "Damn Reincarnation 2", "type": "Manhwa", "last_chapter": 1},
+    {"title": "Dungeon Odyssey", "type": "Manhwa", "last_chapter": 174},
+    {"title": "Eleceed", "type": "Manhwa", "last_chapter": 425},
+    {"title": "Feasting Lord in Another World", "type": "Manhwa", "last_chapter": 28},
+    {"title": "Genius Blacksmith’s Game", "type": "Manhwa", "last_chapter": 74},
+    {"title": "Goblin Inc", "type": "Manhwa", "last_chapter": 15},
+    {"title": "Heavenly Demon Cultivation Simulation", "type": "Manhwa", "last_chapter": 204},
+    {"title": "Helmut: The Forsaken Child", "type": "Manhwa", "last_chapter": 122},
+    {"title": "Hiding a Logistics Center in the Apocalypse", "type": "Manhwa", "last_chapter": 97},
+    {"title": "How To Live As The Vampire Lord", "type": "Manhwa", "last_chapter": 67},
+    {"title": "Hunter World’s Gardener", "type": "Manhwa", "last_chapter": 105},
+    {"title": "I Became The Tyrant Of A Defense Game", "type": "Manhwa", "last_chapter": 195},
+    {"title": "I Married The Dragon I Killed", "type": "Manhwa", "last_chapter": 20},
+    {"title": "I Start With 13 Hidden Traits", "type": "Manhwa", "last_chapter": 53},
+    {"title": "I’m Being Misunderstood as a Soccer Genius", "type": "Manhwa", "last_chapter": 100},
+    {"title": "Murim Login", "type": "Manhwa", "last_chapter": 253},
+    {"title": "My Exclusive Tower Guide", "type": "Manhwa", "last_chapter": 145},
+    {"title": "My Lucky Encounter From the Game Turned Into Reality", "type": "Manhwa", "last_chapter": 102},
+    {"title": "Ode Of The Brave", "type": "Manhwa", "last_chapter": 16},
+    {"title": "Return Of The Mount Hua Sect", "type": "Manhwa", "last_chapter": 181},
+    {"title": "Regressor Of The Fallen Family", "type": "Manhwa", "last_chapter": 160},
+    {"title": "Resurrection Boy", "type": "Manhwa", "last_chapter": 46},
+    {"title": "Sandmancer Of The Scorched Desert", "type": "Manhwa", "last_chapter": 28},
+    {"title": "Shamoneyism", "type": "Manhwa", "last_chapter": 69},
+    {"title": "Solo Farming In The Tower", "type": "Manhwa", "last_chapter": 151},
+    {"title": "Solo Leveling : Ragnarok", "type": "Manhwa", "last_chapter": 71},
+    {"title": "Solo Swordmaster", "type": "Manhwa", "last_chapter": 22},
+    {"title": "Survival Supremacy", "type": "Manhwa", "last_chapter": 19},
+    {"title": "Sword Devouring Swordmaster", "type": "Manhwa", "last_chapter": 55},
+    {"title": "Sword God's Livestream", "type": "Manhwa", "last_chapter": 44},
+    {"title": "Ticket Hero", "type": "Manhwa", "last_chapter": 208},
+    {"title": "The Demon King Overrun By Heroes", "type": "Manhwa", "last_chapter": 56},
+    {"title": "The Genius Midfielder's Pass Is Special", "type": "Manhwa", "last_chapter": 79},
+    {"title": "The Lord Who Levels Up By Devouring", "type": "Manhwa", "last_chapter": 30},
+    {"title": "The Martial God Who Regressed To Level 2", "type": "Manhwa", "last_chapter": 131},
+    {"title": "The Rebirth of the Hero’s Party’s Archmage", "type": "Manhwa", "last_chapter": 160},
+    {"title": "The Regressed Mercenary’s Machinations", "type": "Manhwa", "last_chapter": 108},
+    {"title": "The Tutorial Is Too Hard", "type": "Manhwa", "last_chapter": 138},
+    {"title": "The Ultimate Shut-In", "type": "Manhwa", "last_chapter": 104},
+    {"title": "The Unbeatable Dungeon’s Lazy Boss Monster", "type": "Manhwa", "last_chapter": 150},
+    {"title": "The Wandering Knight’s Survival Manual", "type": "Manhwa", "last_chapter": 68},
+    {"title": "Unrivaled Spear Demon", "type": "Manhwa", "last_chapter": 58},
+    {"title": "World Extinction War", "type": "Manhwa", "last_chapter": 18},
+    # MANHUA (4)
+    {"title": "Evolution Begins With A Big Tree", "type": "Manhua", "last_chapter": 537},
+    {"title": "From Goblin To Goblin God", "type": "Manhua", "last_chapter": 129},
+    {"title": "God-level Assassin, I’m the Shadow", "type": "Manhua", "last_chapter": 151},
+    {"title": "Leveling In The Future", "type": "Manhua", "last_chapter": 364},
+    # MANGA (1)
+    {"title": "My Gift LVL 9999 Unlimited Gacha", "type": "Manga", "last_chapter": 217},
+]
+
+
+def seed_default_comics_if_empty() -> None:
+    """Populate default 56 comics into SQLite if table has no records."""
+    now_iso = datetime.now().isoformat()
+    with get_db() as con:
+        count = con.execute("SELECT COUNT(*) as c FROM comics").fetchone()["c"]
+        if count == 0:
+            for idx, c in enumerate(INITIAL_COMICS):
+                safe_slug = re.sub(r'[^a-zA-Z0-9]', '_', c["title"].lower()).strip('_')[:30]
+                cid = f"comic_{safe_slug}_{idx+1}"
+                con.execute("""
+                    INSERT INTO comics (
+                        id, title, type, last_chapter, status, url, notes, sort_order, updated_at, created_at
+                    ) VALUES (?, ?, ?, ?, 'reading', '', '', ?, ?, ?)
+                """, (
+                    cid,
+                    c["title"],
+                    c["type"],
+                    c["last_chapter"],
+                    idx,
+                    now_iso,
+                    now_iso
+                ))
+
+
+def get_comics_db(
+    type_filter: Optional[str] = None,
+    status_filter: Optional[str] = None,
+    search: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Retrieve comics with optional filtering and search."""
+    with get_db() as con:
+        query = "SELECT * FROM comics WHERE 1=1"
+        params: List[Any] = []
+
+        if type_filter and type_filter.lower() != 'all':
+            query += " AND lower(type) = ?"
+            params.append(type_filter.lower())
+
+        if status_filter and status_filter.lower() != 'all':
+            query += " AND lower(status) = ?"
+            params.append(status_filter.lower())
+
+        if search and search.strip():
+            query += " AND (lower(title) LIKE ? OR lower(notes) LIKE ?)"
+            pat = f"%{search.strip().lower()}%"
+            params.extend([pat, pat])
+
+        query += """ ORDER BY 
+            CASE lower(type)
+                WHEN 'manhwa' THEN 1
+                WHEN 'manhua' THEN 2
+                WHEN 'manga' THEN 3
+                ELSE 4
+            END ASC,
+            lower(title) ASC"""
+        rows = con.execute(query, params).fetchall()
+
+        return [
+            {
+                "id": r["id"],
+                "title": r["title"],
+                "type": r["type"] or "Manhwa",
+                "last_chapter": r["last_chapter"] or 1,
+                "status": r["status"] or "reading",
+                "url": r["url"] or "",
+                "notes": r["notes"] or "",
+                "sort_order": r["sort_order"] or 0,
+                "updated_at": r["updated_at"] or "",
+                "created_at": r["created_at"] or "",
+            }
+            for r in rows
+        ]
+
+
+def save_comic_db(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Create or update a comic record."""
+    cid = payload.get("id")
+    title = (payload.get("title") or "").strip()
+    if not title:
+        raise ValueError("Title is required")
+
+    now_iso = datetime.now().isoformat()
+    if not cid:
+        safe_slug = re.sub(r'[^a-zA-Z0-9]', '_', title.lower()).strip('_')[:30]
+        cid = f"comic_{safe_slug}_{int(datetime.now().timestamp())}"
+
+    ctype = payload.get("type") or "Manhwa"
+    chapter = int(payload.get("last_chapter") or 1)
+    status = payload.get("status") or "reading"
+    url = (payload.get("url") or "").strip()
+    notes = (payload.get("notes") or "").strip()
+
+    with get_db() as con:
+        existing = con.execute("SELECT id FROM comics WHERE id = ?", (cid,)).fetchone()
+        if existing:
+            con.execute("""
+                UPDATE comics SET
+                    title = ?,
+                    type = ?,
+                    last_chapter = ?,
+                    status = ?,
+                    url = ?,
+                    notes = ?,
+                    updated_at = ?
+                WHERE id = ?;
+            """, (title, ctype, chapter, status, url, notes, now_iso, cid))
+        else:
+            max_order_row = con.execute("SELECT MAX(sort_order) as m FROM comics").fetchone()
+            next_order = (max_order_row["m"] or 0) + 1
+            con.execute("""
+                INSERT INTO comics (
+                    id, title, type, last_chapter, status, url, notes, sort_order, updated_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (cid, title, ctype, chapter, status, url, notes, next_order, now_iso, now_iso))
+
+    return {
+        "id": cid,
+        "title": title,
+        "type": ctype,
+        "last_chapter": chapter,
+        "status": status,
+        "url": url,
+        "notes": notes,
+        "updated_at": now_iso,
+    }
+
+
+def update_comic_chapter_db(
+    comic_id: str,
+    delta: Optional[int] = None,
+    new_chapter: Optional[int] = None
+) -> Optional[Dict[str, Any]]:
+    """Increment/decrement or set exact chapter for a comic."""
+    now_iso = datetime.now().isoformat()
+    with get_db() as con:
+        row = con.execute("SELECT * FROM comics WHERE id = ?", (comic_id,)).fetchone()
+        if not row:
+            return None
+
+        curr = int(row["last_chapter"] or 1)
+        if new_chapter is not None:
+            updated_ch = max(1, int(new_chapter))
+        elif delta is not None:
+            updated_ch = max(1, curr + int(delta))
+        else:
+            updated_ch = curr
+
+        con.execute("UPDATE comics SET last_chapter = ?, updated_at = ? WHERE id = ?", (
+            updated_ch, now_iso, comic_id
+        ))
+
+        return {
+            "id": comic_id,
+            "title": row["title"],
+            "type": row["type"],
+            "last_chapter": updated_ch,
+            "status": row["status"],
+            "updated_at": now_iso,
+        }
+
+
+def delete_comic_db(comic_id: str) -> bool:
+    """Delete a comic by ID."""
+    with get_db() as con:
+        cur = con.execute("DELETE FROM comics WHERE id = ?", (comic_id,))
+        return cur.rowcount > 0
+
+
+# ===========================================================================
+# PMO RELAPSE & RECOVERY TRACKER REPOSITORY
+# ===========================================================================
+
+def seed_default_pmo_if_empty() -> None:
+    """Seed initial PMO clean state if no records exist."""
+    with get_db() as con:
+        row = con.execute("SELECT COUNT(*) FROM pmo_relapses").fetchone()
+        if row and row[0] == 0:
+            initial_id = "pmo_init_20261121"
+            # Relapse reported by user today: 21 Nov 2026 at 09:30 WIB
+            relapse_at = "2026-11-21T09:30:00+07:00"
+            created_at = "2026-11-21T09:30:42+07:00"
+            con.execute("""
+                INSERT INTO pmo_relapses (id, relapse_at, trigger, mood_before, notes, streak_before_hours, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (
+                initial_id,
+                relapse_at,
+                "Dorongan pagi / rutinitas rentan",
+                "Gelisah / Kelelahan",
+                "Relapse awal pencatatan sistem Journal OS No-PMO Tracker. Titik balik untuk bangkit, evaluasi pemicu, dan pulih total secara permanen.",
+                0.0,
+                created_at
+            ))
+            con.execute("""
+                INSERT OR REPLACE INTO app_settings (key, value, updated_at)
+                VALUES ('pmo_clean_since', ?, ?)
+            """, (relapse_at, created_at))
+
+
+def get_pmo_tracker_db() -> Dict[str, Any]:
+    """Return PMO clean state, relapses history, and recovery stats."""
+    with get_db() as con:
+        clean_row = con.execute("SELECT value FROM app_settings WHERE key = 'pmo_clean_since'").fetchone()
+        clean_since = clean_row[0] if clean_row else "2026-11-21T09:30:00+07:00"
+
+        cur = con.execute("""
+            SELECT id, relapse_at, trigger, mood_before, notes, streak_before_hours, created_at
+            FROM pmo_relapses
+            ORDER BY relapse_at DESC
+        """)
+        relapses = [dict(r) for r in cur.fetchall()]
+
+        longest_hours = 0.0
+        for r in relapses:
+            sb = float(r.get("streak_before_hours") or 0.0)
+            if sb > longest_hours:
+                longest_hours = sb
+
+        try:
+            clean_dt = datetime.fromisoformat(clean_since)
+            now_dt = datetime.now(clean_dt.tzinfo) if clean_dt.tzinfo else datetime.now()
+            current_streak_hours = max(0.0, (now_dt - clean_dt).total_seconds() / 3600.0)
+        except Exception:
+            current_streak_hours = 0.0
+
+        if current_streak_hours > longest_hours:
+            longest_hours = current_streak_hours
+
+        return {
+            "clean_since": clean_since,
+            "current_streak_hours": round(current_streak_hours, 2),
+            "longest_streak_hours": round(longest_hours, 2),
+            "total_relapses": len(relapses),
+            "relapses": relapses
+        }
+
+
+def log_pmo_relapse_db(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Log a new PMO relapse event and reset clean streak."""
+    relapse_at = payload.get("relapse_at")
+    if not relapse_at:
+        now = datetime.now().astimezone()
+        relapse_at = now.isoformat()
+
+    trigger = payload.get("trigger", "").strip()
+    mood_before = payload.get("mood_before", "").strip()
+    notes = payload.get("notes", "").strip()
+
+    with get_db() as con:
+        clean_row = con.execute("SELECT value FROM app_settings WHERE key = 'pmo_clean_since'").fetchone()
+        streak_before_hours = 0.0
+        if clean_row and clean_row[0]:
+            try:
+                prev_clean_dt = datetime.fromisoformat(clean_row[0])
+                curr_dt = datetime.fromisoformat(relapse_at)
+                diff_sec = (curr_dt - prev_clean_dt).total_seconds()
+                if diff_sec > 0:
+                    streak_before_hours = round(diff_sec / 3600.0, 2)
+            except Exception:
+                pass
+
+        relapse_id = f"pmo_{int(datetime.now().timestamp() * 1000)}"
+        now_iso = datetime.now().astimezone().isoformat()
+
+        con.execute("""
+            INSERT INTO pmo_relapses (id, relapse_at, trigger, mood_before, notes, streak_before_hours, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (
+            relapse_id,
+            relapse_at,
+            trigger,
+            mood_before,
+            notes,
+            streak_before_hours,
+            now_iso
+        ))
+
+        con.execute("""
+            INSERT OR REPLACE INTO app_settings (key, value, updated_at)
+            VALUES ('pmo_clean_since', ?, ?)
+        """, (relapse_at, now_iso))
+
+        return {
+            "id": relapse_id,
+            "relapse_at": relapse_at,
+            "trigger": trigger,
+            "mood_before": mood_before,
+            "notes": notes,
+            "streak_before_hours": streak_before_hours,
+            "created_at": now_iso
+        }
+
+
+def delete_pmo_relapse_db(relapse_id: str) -> bool:
+    """Delete a PMO relapse record."""
+    with get_db() as con:
+        cur = con.execute("DELETE FROM pmo_relapses WHERE id = ?", (relapse_id,))
+        ok = cur.rowcount > 0
+        if ok:
+            latest = con.execute("SELECT relapse_at FROM pmo_relapses ORDER BY relapse_at DESC LIMIT 1").fetchone()
+            if latest and latest[0]:
+                now_iso = datetime.now().astimezone().isoformat()
+                con.execute("""
+                    INSERT OR REPLACE INTO app_settings (key, value, updated_at)
+                    VALUES ('pmo_clean_since', ?, ?)
+                """, (latest[0], now_iso))
+        return ok
+
+
+def update_pmo_clean_since_db(clean_since_iso: str) -> None:
+    """Manually update the clean start timestamp."""
+    now_iso = datetime.now().astimezone().isoformat()
+    with get_db() as con:
+        con.execute("""
+            INSERT OR REPLACE INTO app_settings (key, value, updated_at)
+            VALUES ('pmo_clean_since', ?, ?)
+        """, (clean_since_iso, now_iso))
