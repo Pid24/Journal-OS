@@ -2877,7 +2877,8 @@ function renderWishlist() {
       <div class="wishlist-card ${item.acquired ? 'acquired' : ''}" data-id="${item.id}">
         <div class="wishlist-card-media">
           ${item.image_url ? 
-            `<img src="${escapeHTML(item.image_url)}" alt="${escapeHTML(item.name)}" class="wishlist-card-img" onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\\'wishlist-img-placeholder\\'>✨</div>';">` :
+            `<img src="${escapeHTML(item.image_url)}" alt="${escapeHTML(item.name)}" class="wishlist-card-img" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
+             <div class="wishlist-img-placeholder" style="display: none;">✨</div>` :
             `<div class="wishlist-img-placeholder">✨</div>`
           }
           <span class="wishlist-status-badge ${item.acquired ? 'badge-acquired' : 'badge-pending'}">
