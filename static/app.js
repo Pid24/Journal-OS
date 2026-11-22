@@ -451,13 +451,29 @@ function switchSidebarSubTab(tab) {
   if (tab === 'archive') {
     if (subArchive) subArchive.classList.remove('hidden');
     if (subMemori) subMemori.classList.add('hidden');
-    if (btnArchive) btnArchive.classList.add('active');
-    if (btnMemori) btnMemori.classList.remove('active');
+    if (btnArchive) {
+      btnArchive.classList.add('active');
+      btnArchive.style.background = 'var(--accent-subtle, rgba(59,130,246,0.15))';
+      btnArchive.style.color = 'var(--accent-primary, #60a5fa)';
+    }
+    if (btnMemori) {
+      btnMemori.classList.remove('active');
+      btnMemori.style.background = 'transparent';
+      btnMemori.style.color = 'var(--text-secondary, #94a3b8)';
+    }
   } else {
     if (subArchive) subArchive.classList.add('hidden');
     if (subMemori) subMemori.classList.remove('hidden');
-    if (btnArchive) btnArchive.classList.remove('active');
-    if (btnMemori) btnMemori.classList.add('active');
+    if (btnArchive) {
+      btnArchive.classList.remove('active');
+      btnArchive.style.background = 'transparent';
+      btnArchive.style.color = 'var(--text-secondary, #94a3b8)';
+    }
+    if (btnMemori) {
+      btnMemori.classList.add('active');
+      btnMemori.style.background = 'var(--accent-subtle, rgba(59,130,246,0.15))';
+      btnMemori.style.color = 'var(--accent-primary, #60a5fa)';
+    }
     loadOnThisDay();
   }
 }
@@ -3075,9 +3091,7 @@ function loadHealthRoadmap() {
     .then(r => r.json())
     .then(data => {
       healthRoadmapData = data;
-      renderHealthDashboardWidget();
       renderDashboardHealthCard();
-      renderHealthSidebar();
       if (currentHealthTab === 'immunity') {
         renderImmunityPillars();
       } else if (currentHealthTab === 'circadian') {
@@ -3116,53 +3130,9 @@ function renderDashboardHealthCard() {
   `).join('');
 }
 
-function renderHealthDashboardWidget() {
-  const dashVal = document.getElementById('dash-health-val');
-  if (!dashVal || !healthRoadmapData || !healthRoadmapData.phases) return;
-
-  const currentPhase = healthRoadmapData.phases.find(p => p.status === 'in_progress') || healthRoadmapData.phases[0];
-  if (currentPhase) {
-    const doneCount = (currentPhase.action_items || []).filter(item => item.done).length;
-    const totalCount = (currentPhase.action_items || []).length;
-    dashVal.textContent = `${currentPhase.name.split(':')[0]} (${doneCount}/${totalCount} target)`;
-  }
-}
-
-function renderHealthSidebar() {
-  const container = document.getElementById('health-sidebar-phases');
-  if (!container || !healthRoadmapData || !healthRoadmapData.phases) return;
-
-  const phases = healthRoadmapData.phases;
-  let html = '';
-
-  phases.forEach((phase, idx) => {
-    const statusClass = phase.status === 'in_progress' ? 'in_progress' : 'upcoming';
-    const statusLabel = phase.status === 'in_progress' ? 'Sedang Berjalan' : (phase.status_label || 'Mendatang');
-    const items = phase.action_items || [];
-
-    html += `
-      <div class="health-side-card ${phase.status === 'in_progress' ? 'active' : ''}">
-        <div class="health-side-header" style="cursor: pointer;" onclick="openHealthRoadmapModal(${idx})">
-          <span class="health-side-title">${escapeHTML(phase.name)}</span>
-          <span class="health-phase-status ${statusClass}">${escapeHTML(statusLabel)}</span>
-        </div>
-        <div class="health-side-focus" style="cursor: pointer;" onclick="openHealthRoadmapModal(${idx})">
-          <strong>Fokus:</strong> ${escapeHTML(phase.focus)}
-        </div>
-        <div class="health-side-items">
-          ${items.map(item => `
-            <label class="health-side-item ${item.done ? 'done' : ''}">
-              <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleHealthActionItem('${item.id}', event)">
-              <span><strong>${escapeHTML(item.category)}:</strong> ${escapeHTML(item.text)}</span>
-            </label>
-          `).join('')}
-        </div>
-      </div>
-    `;
-  });
-
-  container.innerHTML = html;
-}
+// Health dashboard & sidebar are handled directly by renderDashboardHealthCard()
+function renderHealthDashboardWidget() {}
+function renderHealthSidebar() {}
 
 function openHealthRoadmapModal(phaseIdx = 0) {
   switchView('health', { phaseIdx });
@@ -3275,8 +3245,6 @@ function toggleHealthActionItem(itemId, event) {
         break;
       }
     }
-    renderHealthSidebar();
-    renderHealthDashboardWidget();
     renderDashboardHealthCard();
     if (isHealthModalOpen) {
       renderHealthModal(activeHealthPhaseIndex);
@@ -3987,8 +3955,44 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  // ESC key handler: returns to dashboard if on subpage (health, prayers, wishlist, bank, comics)
+  // ESC key handler: first closes any open modal or slide-over drawer, or returns to dashboard
   if (e.key === 'Escape') {
+    const weatherModal = document.getElementById('modal-weather-location');
+    if (weatherModal && !weatherModal.classList.contains('hidden')) {
+      closeWeatherModal();
+      return;
+    }
+    const comicModal = document.getElementById('modal-comic');
+    if (comicModal && !comicModal.classList.contains('hidden')) {
+      closeComicModal();
+      return;
+    }
+    const relapseModal = document.getElementById('modal-pmo-relapse');
+    if (relapseModal && !relapseModal.classList.contains('hidden')) {
+      closePmoRelapseModal();
+      return;
+    }
+    const sosModal = document.getElementById('modal-pmo-sos');
+    if (sosModal && !sosModal.classList.contains('hidden')) {
+      closePmoSosModal();
+      return;
+    }
+    const resetModal = document.getElementById('modal-pmo-reset');
+    if (resetModal && !resetModal.classList.contains('hidden')) {
+      closePmoResetModal();
+      return;
+    }
+    const archiveDrawer = document.getElementById('journal-archive-drawer');
+    if (archiveDrawer && !archiveDrawer.classList.contains('hidden')) {
+      toggleJournalArchiveDrawer(false);
+      return;
+    }
+    const rightCol = document.getElementById('right-col');
+    if (rightCol && rightCol.classList.contains('drawer-open')) {
+      toggleRightSidebar(false);
+      return;
+    }
+
     if (['health', 'prayers', 'wishlist', 'bank', 'comics'].includes(currentView)) {
       switchView('dashboard');
       return;

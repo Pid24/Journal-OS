@@ -2454,6 +2454,43 @@ html, body {
   color: var(--text-main);
 }
 
+.drawer-subtabs-nav {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.btn-subtab {
+  flex: 1;
+  padding: 6px 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  transition: all 0.2s ease;
+}
+
+.btn-subtab:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
+.btn-subtab.active {
+  background: var(--accent-subtle, rgba(59, 130, 246, 0.15)) !important;
+  color: var(--accent-primary, #60a5fa) !important;
+}
+
+.onthisday-entries-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+
 .drawer-search-wrap {
   display: flex;
   align-items: center;
