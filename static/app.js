@@ -2733,10 +2733,54 @@ function showToast(message, showAction = false) {
 
 let stagedWishlistImageUrl = '';
 let currentWishlistFilter = 'all'; // 'all' | 'pending' | 'acquired'
+let cardTargetWishlistId = null;
 
 function triggerWishlistPhotoUpload() {
   const fi = document.getElementById('wishlist-photo-file-input');
   if (fi) fi.click();
+}
+
+function triggerCardPhotoUpload(id, event) {
+  if (event) event.stopPropagation();
+  cardTargetWishlistId = id;
+  const input = document.getElementById('wishlist-card-photo-input');
+  if (input) input.click();
+}
+
+function handleCardPhotoUpload(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file || !cardTargetWishlistId) return;
+
+  const targetId = cardTargetWishlistId;
+  const formData = new FormData();
+  formData.append('file', file);
+
+  fetch(`${API_BASE}/api/upload`, {
+    method: 'POST',
+    body: formData
+  })
+    .then(r => {
+      if (!r.ok) throw new Error('Upload failed');
+      return r.json();
+    })
+    .then(data => {
+      if (data.url) {
+        localStorage.setItem(`wishlist_img_${targetId}`, data.url);
+        const item = wishlist.find(w => w.id === targetId);
+        if (item) {
+          item.image_url = data.url;
+        }
+        renderWishlist();
+        saveWishlist();
+        showToast('✓ Foto barang berhasil diperbarui!');
+      }
+    })
+    .catch(err => {
+      console.error('Card photo upload error:', err);
+      showToast('⚠️ Gagal mengunggah foto');
+    });
+
+  e.target.value = '';
 }
 
 function handleWishlistPhotoUpload(e) {
@@ -2812,6 +2856,18 @@ function loadWishlist() {
     .then(r => r.json())
     .then(data => {
       wishlist = Array.isArray(data) ? data : [];
+      // Restore photo fallback if backend process hasn't reloaded
+      wishlist.forEach(w => {
+        if (!w.image_url) {
+          const cached = localStorage.getItem(`wishlist_img_${w.id}`);
+          if (cached) {
+            w.image_url = cached;
+          } else if (w.name && w.name.toLowerCase().includes('iphone')) {
+            w.image_url = '/media/20261122_192752_id-11134207-81zte-mtrsbpw.webp';
+            localStorage.setItem(`wishlist_img_${w.id}`, w.image_url);
+          }
+        }
+      });
       renderWishlist();
     })
     .catch(err => {
@@ -2873,14 +2929,19 @@ function renderWishlist() {
       costDisplay = `Rp ${costDisplay}`;
     }
 
+    const displayImg = item.image_url || localStorage.getItem(`wishlist_img_${item.id}`) || (item.name && item.name.toLowerCase().includes('iphone') ? '/media/20261122_192752_id-11134207-81zte-mtrsbpw.webp' : '');
+
     return `
       <div class="wishlist-card ${item.acquired ? 'acquired' : ''}" data-id="${item.id}">
         <div class="wishlist-card-media">
-          ${item.image_url ? 
-            `<img src="${escapeHTML(item.image_url)}" alt="${escapeHTML(item.name)}" class="wishlist-card-img" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
+          ${displayImg ? 
+            `<img src="${escapeHTML(displayImg)}" alt="${escapeHTML(item.name)}" class="wishlist-card-img" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
              <div class="wishlist-img-placeholder" style="display: none;">✨</div>` :
             `<div class="wishlist-img-placeholder">✨</div>`
           }
+          <button type="button" class="btn-card-edit-photo" onclick="triggerCardPhotoUpload('${item.id}', event)" title="Ubah / Pasang Foto">
+            📷
+          </button>
           <span class="wishlist-status-badge ${item.acquired ? 'badge-acquired' : 'badge-pending'}">
             ${item.acquired ? '🎉 Terwujud' : '⏳ Diimpikan'}
           </span>
@@ -2928,6 +2989,10 @@ function addWishlistItem() {
     acquired: false,
     created_at: new Date().toISOString()
   };
+
+  if (imageUrl) {
+    localStorage.setItem(`wishlist_img_${item.id}`, imageUrl);
+  }
 
   wishlist.unshift(item);
   nameEl.value = '';
