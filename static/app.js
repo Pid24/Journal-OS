@@ -2729,7 +2729,83 @@ function showToast(message, showAction = false) {
   }, 3500);
 }
 
-// ─── SECTION 10: WISHLIST LEDGER ──────────────────────────────
+// ─── SECTION 10: WISHLIST VISION BOARD ───────────────────────
+
+let stagedWishlistImageUrl = '';
+let currentWishlistFilter = 'all'; // 'all' | 'pending' | 'acquired'
+
+function triggerWishlistPhotoUpload() {
+  const fi = document.getElementById('wishlist-photo-file-input');
+  if (fi) fi.click();
+}
+
+function handleWishlistPhotoUpload(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  fetch(`${API_BASE}/api/upload`, {
+    method: 'POST',
+    body: formData
+  })
+    .then(r => {
+      if (!r.ok) throw new Error('Upload failed');
+      return r.json();
+    })
+    .then(data => {
+      if (data.url) {
+        stagedWishlistImageUrl = data.url;
+        const previewWrap = document.getElementById('wishlist-preview-wrap');
+        const previewImg = document.getElementById('wishlist-preview-img');
+        const urlInput = document.getElementById('wishlist-img-input');
+        if (previewImg) previewImg.src = data.url;
+        if (previewWrap) previewWrap.classList.remove('hidden');
+        if (urlInput) urlInput.value = data.url;
+        showToast('✓ Foto barang berhasil diunggah!');
+      }
+    })
+    .catch(err => {
+      console.error('Wishlist photo upload error:', err);
+      showToast('⚠️ Gagal mengunggah foto');
+    });
+
+  e.target.value = '';
+}
+
+function onWishlistUrlInput(val) {
+  const previewWrap = document.getElementById('wishlist-preview-wrap');
+  const previewImg = document.getElementById('wishlist-preview-img');
+  const trimmed = (val || '').trim();
+  stagedWishlistImageUrl = trimmed;
+
+  if (trimmed) {
+    if (previewImg) previewImg.src = trimmed;
+    if (previewWrap) previewWrap.classList.remove('hidden');
+  } else {
+    if (previewWrap) previewWrap.classList.add('hidden');
+  }
+}
+
+function clearWishlistPhotoPreview() {
+  stagedWishlistImageUrl = '';
+  const previewWrap = document.getElementById('wishlist-preview-wrap');
+  const previewImg = document.getElementById('wishlist-preview-img');
+  const urlInput = document.getElementById('wishlist-img-input');
+  if (previewWrap) previewWrap.classList.add('hidden');
+  if (previewImg) previewImg.src = '';
+  if (urlInput) urlInput.value = '';
+}
+
+function filterWishlistTab(tab) {
+  currentWishlistFilter = tab;
+  ['all', 'pending', 'acquired'].forEach(t => {
+    const btn = document.getElementById(`wtab-${t}`);
+    if (btn) btn.classList.toggle('active', t === tab);
+  });
+  renderWishlist();
+}
 
 function loadWishlist() {
   fetch(`${API_BASE}/api/wishlist`)
@@ -2746,113 +2822,144 @@ function loadWishlist() {
 }
 
 function renderWishlist() {
-  const tbody = document.getElementById('wishlist-tbody');
-  if (!tbody) return;
+  const container = document.getElementById('wishlist-grid');
+  if (!container) return;
 
+  const totalCount = wishlist.length;
+  const acquiredCount = wishlist.filter(w => w.acquired).length;
+  const pendingCount = totalCount - acquiredCount;
+
+  // Update header stats
   const totalEl = document.getElementById('wishlist-total-count');
   const acqEl = document.getElementById('wishlist-acquired-count');
-  if (totalEl) totalEl.textContent = wishlist.length;
-  if (acqEl) acqEl.textContent = wishlist.filter(w => w.acquired).length;
+  const pendEl = document.getElementById('wishlist-pending-count');
+  if (totalEl) totalEl.textContent = totalCount;
+  if (acqEl) acqEl.textContent = acquiredCount;
+  if (pendEl) pendEl.textContent = pendingCount;
 
-  tbody.innerHTML = '';
-  if (wishlist.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">Belum ada wishlist</td></tr>';
+  // Update filter tab count badges
+  const tabAll = document.getElementById('wtab-count-all');
+  const tabPend = document.getElementById('wtab-count-pending');
+  const tabAcq = document.getElementById('wtab-count-acquired');
+  if (tabAll) tabAll.textContent = totalCount;
+  if (tabPend) tabPend.textContent = pendingCount;
+  if (tabAcq) tabAcq.textContent = acquiredCount;
+
+  // Filter items
+  let filtered = wishlist;
+  if (currentWishlistFilter === 'pending') {
+    filtered = wishlist.filter(w => !w.acquired);
+  } else if (currentWishlistFilter === 'acquired') {
+    filtered = wishlist.filter(w => w.acquired);
+  }
+
+  if (filtered.length === 0) {
+    let emptyMsg = 'Belum ada barang impian di Vision Board';
+    if (currentWishlistFilter === 'pending') emptyMsg = 'Luar biasa! Semua barang impianmu sudah terwujud 🎉';
+    if (currentWishlistFilter === 'acquired') emptyMsg = 'Belum ada impian yang ditandai terwujud. Semangat ikhtiar! 💪';
+
+    container.innerHTML = `
+      <div class="wishlist-empty-state">
+        <span style="font-size: 2.2rem;">🎯</span>
+        <p style="margin: 0; font-weight: 500; font-size: 0.95rem;">${emptyMsg}</p>
+      </div>
+    `;
     return;
   }
 
-  wishlist.forEach((item) => {
-    const row = document.createElement('tr');
-    if (item.acquired) row.classList.add('wishlist-acquired');
-    row.dataset.id = item.id;
-
-    // Status checkbox
-    const acqCell = document.createElement('td');
-    const cb = document.createElement('div');
-    cb.className = `modern-checkbox ${item.acquired ? 'checked' : ''}`;
-    cb.style.cursor = 'pointer';
-    cb.addEventListener('click', () => toggleWishlistAcquired(item.id));
-    acqCell.appendChild(cb);
-
-    // Name
-    const nameCell = document.createElement('td');
-    nameCell.textContent = item.name || '';
-    nameCell.style.fontWeight = '500';
-
-    // Category
-    const catCell = document.createElement('td');
-    catCell.textContent = item.category || '—';
-
-    // Link
-    const targetCell = document.createElement('td');
-    const link = item.target_link || '';
-    if (link.startsWith('http')) {
-      const a = document.createElement('a');
-      a.href = link;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.textContent = 'Buka ↗';
-      a.className = 'wishlist-link';
-      targetCell.appendChild(a);
-    } else {
-      targetCell.textContent = link || '—';
+  container.innerHTML = filtered.map(item => {
+    let costDisplay = item.cost ? item.cost.trim() : '';
+    if (costDisplay && !costDisplay.toLowerCase().startsWith('rp') && !costDisplay.startsWith('~')) {
+      costDisplay = `Rp ${costDisplay}`;
     }
 
-    // Delete
-    const delCell = document.createElement('td');
-    const delBtn = document.createElement('button');
-    delBtn.className = 'btn-delete';
-    delBtn.textContent = '✕';
-    delBtn.title = 'Hapus item';
-    delBtn.addEventListener('click', () => deleteWishlistItem(item.id));
-    delCell.appendChild(delBtn);
-
-    row.appendChild(acqCell);
-    row.appendChild(nameCell);
-    row.appendChild(catCell);
-    row.appendChild(targetCell);
-    row.appendChild(delCell);
-    tbody.appendChild(row);
-  });
+    return `
+      <div class="wishlist-card ${item.acquired ? 'acquired' : ''}" data-id="${item.id}">
+        <div class="wishlist-card-media">
+          ${item.image_url ? 
+            `<img src="${escapeHTML(item.image_url)}" alt="${escapeHTML(item.name)}" class="wishlist-card-img" onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\\'wishlist-img-placeholder\\'>✨</div>';">` :
+            `<div class="wishlist-img-placeholder">✨</div>`
+          }
+          <span class="wishlist-status-badge ${item.acquired ? 'badge-acquired' : 'badge-pending'}">
+            ${item.acquired ? '🎉 Terwujud' : '⏳ Diimpikan'}
+          </span>
+        </div>
+        <div class="wishlist-card-body">
+          <h3 class="wishlist-card-title">${escapeHTML(item.name)}</h3>
+          <div class="wishlist-card-price">
+            <span class="price-icon">💰</span>
+            <span class="price-val">${escapeHTML(costDisplay || 'Estimasi belum diisi')}</span>
+          </div>
+        </div>
+        <div class="wishlist-card-footer">
+          <button type="button" class="btn-toggle-acquire ${item.acquired ? 'is-acquired' : ''}" onclick="toggleWishlistAcquired('${item.id}')">
+            ${item.acquired ? '✓ Sudah Terwujud' : '🎉 Tandai Terbeli'}
+          </button>
+          <button type="button" class="btn-delete-wishlist" onclick="deleteWishlistItem('${item.id}')" title="Hapus impian">
+            ✕
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
 }
 
 function addWishlistItem() {
   const nameEl = document.getElementById('wishlist-name-input');
-  const catEl = document.getElementById('wishlist-cat-input');
-  const linkEl = document.getElementById('wishlist-link-input');
+  const costEl = document.getElementById('wishlist-cost-input');
+  const urlInput = document.getElementById('wishlist-img-input');
 
   if (!nameEl) return;
   const name = nameEl.value.trim();
-  if (!name) return;
+  if (!name) {
+    showToast('⚠️ Masukkan nama barang impian');
+    return;
+  }
+
+  const cost = costEl ? costEl.value.trim() : '';
+  const imageUrl = stagedWishlistImageUrl || (urlInput ? urlInput.value.trim() : '');
 
   const item = {
     id: generateId(),
     name,
-    category: catEl ? catEl.value.trim() : '',
-    target_link: linkEl ? linkEl.value.trim() : '',
+    cost,
+    image_url: imageUrl,
     acquired: false,
     created_at: new Date().toISOString()
   };
 
-  wishlist.push(item);
+  wishlist.unshift(item);
   nameEl.value = '';
-  if (catEl) catEl.value = '';
-  if (linkEl) linkEl.value = '';
+  if (costEl) costEl.value = '';
+  clearWishlistPhotoPreview();
 
   renderWishlist();
   saveWishlist();
+  showToast(`✨ "${name}" ditambahkan ke Vision Board!`);
 }
 
 function toggleWishlistAcquired(id) {
   const item = wishlist.find(w => w.id === id);
-  if (item) item.acquired = !item.acquired;
+  if (!item) return;
+  item.acquired = !item.acquired;
+  if (item.acquired) {
+    item.acquired_at = new Date().toISOString();
+    playHapticSound('check');
+    showToast(`🎉 Alhamdulillah! "${item.name}" berhasil terwujud!`);
+  } else {
+    delete item.acquired_at;
+  }
   renderWishlist();
   saveWishlist();
 }
 
 function deleteWishlistItem(id) {
+  const item = wishlist.find(w => w.id === id);
+  const name = item ? item.name : 'Item';
   wishlist = wishlist.filter(w => w.id !== id);
   renderWishlist();
   saveWishlist();
+  showToast(`🗑️ "${name}" dihapus dari Vision Board`);
 }
 
 function saveWishlist() {

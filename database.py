@@ -160,12 +160,17 @@ def init_db():
                 category TEXT DEFAULT '',
                 target_link TEXT DEFAULT '',
                 cost TEXT DEFAULT '',
+                image_url TEXT DEFAULT '',
                 acquired INTEGER DEFAULT 0,
                 notes TEXT DEFAULT '',
                 created_at TEXT,
                 sort_order INTEGER DEFAULT 0
             );
         """)
+        try:
+            con.execute("ALTER TABLE wishlist ADD COLUMN image_url TEXT DEFAULT '';")
+        except Exception:
+            pass
 
         # 6. Prayers Table
         con.execute("""
@@ -684,9 +689,9 @@ def get_wishlist_db() -> List[Dict[str, Any]]:
     """Retrieve all wishlist items."""
     with get_db() as con:
         rows = con.execute("""
-            SELECT id, name, category, target_link, cost, acquired, notes, created_at, sort_order
+            SELECT id, name, category, target_link, cost, image_url, acquired, notes, created_at, sort_order
             FROM wishlist
-            ORDER BY sort_order ASC, created_at ASC
+            ORDER BY acquired ASC, sort_order ASC, created_at DESC
         """).fetchall()
 
         return [
@@ -696,6 +701,7 @@ def get_wishlist_db() -> List[Dict[str, Any]]:
                 "category": r["category"] or "",
                 "target_link": r["target_link"] or "",
                 "cost": r["cost"] or "",
+                "image_url": r["image_url"] or "",
                 "acquired": bool(r["acquired"]),
                 "notes": r["notes"] or "",
                 "created_at": r["created_at"],
@@ -711,14 +717,15 @@ def save_wishlist_db(wishlist_list: List[Dict[str, Any]]) -> None:
         con.execute("DELETE FROM wishlist;")
         for idx, w in enumerate(wishlist_list):
             con.execute("""
-                INSERT INTO wishlist (id, name, category, target_link, cost, acquired, notes, created_at, sort_order)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO wishlist (id, name, category, target_link, cost, image_url, acquired, notes, created_at, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 w.get("id") or f"wish_{idx}_{datetime.now().timestamp()}",
                 w.get("name", ""),
                 w.get("category", ""),
                 w.get("target_link", ""),
                 w.get("cost", ""),
+                w.get("image_url", ""),
                 1 if w.get("acquired") else 0,
                 w.get("notes", ""),
                 w.get("created_at") or now_iso,

@@ -1079,7 +1079,7 @@
       </div>
     </div>
 
-    <!-- ═══════════════ PAGE 5: WISHLIST & IMPIAN ═══════════════ -->
+    <!-- ═══════════════ PAGE 5: WISHLIST & VISION BOARD ═══════════════ -->
     <div id="view-wishlist" class="app-view hidden">
       <div class="page-container">
         <!-- Page Header -->
@@ -1088,8 +1088,8 @@
             <div class="page-title-row">
               <span class="page-title-icon">🎯</span>
               <div>
-                <h1 class="page-title">Wishlist &amp; Impian Hidup</h1>
-                <p class="page-subtitle">Daftar target kepemilikan, karier, dan tujuan hidup yang sedang diikhtiarkan</p>
+                <h1 class="page-title">Wishlist &amp; Vision Board</h1>
+                <p class="page-subtitle">Visualisasi barang &amp; target impian. Begitu rezeki siap, langsung kita eksekusi.</p>
               </div>
             </div>
           </div>
@@ -1099,39 +1099,73 @@
               <span class="stat-label">Total Impian</span>
             </div>
             <div class="wishlist-stat-box">
+              <span class="stat-number stat-pending" id="wishlist-pending-count" style="color: var(--accent-primary, #60a5fa);">0</span>
+              <span class="stat-label">Diimpikan</span>
+            </div>
+            <div class="wishlist-stat-box">
               <span class="stat-number stat-success" id="wishlist-acquired-count">0</span>
-              <span class="stat-label">Tercapai</span>
+              <span class="stat-label">Terwujud 🎉</span>
             </div>
           </div>
         </div>
 
-        <!-- Add Impian Form -->
+        <!-- Add Impian Form (Only Photo, Name, and Estimated Price) -->
         <div class="wishlist-add-box-page">
-          <div class="wishlist-add-title">➕ Tambah Wishlist / Impian Baru</div>
-          <div class="wishlist-input-grid">
-            <input type="text" id="wishlist-name-input" placeholder="Nama impian (cth: Rumah BSD/Pondok Indah, MacBook Pro, iPhone, S2/S3)..." class="modern-input" onkeydown="if(event.key==='Enter') addWishlistItem()">
-            <input type="text" id="wishlist-cat-input" placeholder="Kategori" class="modern-input" onkeydown="if(event.key==='Enter') addWishlistItem()">
-            <input type="text" id="wishlist-link-input" placeholder="Link / Catatan Target" class="modern-input" onkeydown="if(event.key==='Enter') addWishlistItem()">
-            <button class="btn-primary" onclick="addWishlistItem()">+ Simpan Impian</button>
+          <div class="wishlist-add-title">➕ Tambah Barang Impian Baru</div>
+          <div class="wishlist-form-wrap">
+            <div class="wishlist-input-row">
+              <!-- Nama Barang -->
+              <div class="wishlist-field-group" style="flex: 2;">
+                <label class="wishlist-input-label">Nama Barang / Impian</label>
+                <input type="text" id="wishlist-name-input" placeholder="cth: iPhone 18 Pro Max, MacBook Pro M4..." class="modern-input" onkeydown="if(event.key==='Enter') addWishlistItem()">
+              </div>
+              <!-- Estimasi Harga -->
+              <div class="wishlist-field-group" style="flex: 1.2;">
+                <label class="wishlist-input-label">Estimasi Harga</label>
+                <input type="text" id="wishlist-cost-input" placeholder="cth: Rp 25.000.000 atau 25 Juta" class="modern-input" onkeydown="if(event.key==='Enter') addWishlistItem()">
+              </div>
+            </div>
+
+            <div class="wishlist-input-row" style="margin-top: 10px; align-items: center; flex-wrap: wrap;">
+              <!-- Foto Barang: File Upload OR Paste URL -->
+              <div class="wishlist-field-group" style="flex: 2; min-width: 280px; display: flex; flex-direction: row; gap: 8px; align-items: center;">
+                <button type="button" class="btn-secondary" onclick="triggerWishlistPhotoUpload()" style="flex-shrink: 0;">
+                  📷 Unggah Foto
+                </button>
+                <input type="file" id="wishlist-photo-file-input" accept="image/*" style="display:none" onchange="handleWishlistPhotoUpload(event)">
+                <input type="text" id="wishlist-img-input" placeholder="Atau paste URL gambar barang..." class="modern-input" oninput="onWishlistUrlInput(this.value)" style="flex: 1;">
+              </div>
+
+              <!-- Preview Thumbnail if selected -->
+              <div id="wishlist-preview-wrap" class="wishlist-preview-wrap hidden" style="display: flex; align-items: center; gap: 8px;">
+                <img id="wishlist-preview-img" src="" alt="Preview" style="width: 38px; height: 38px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border-light);">
+                <button type="button" class="btn-delete" style="width: 24px; height: 24px;" onclick="clearWishlistPhotoPreview()" title="Hapus foto">✕</button>
+              </div>
+
+              <!-- Submit Button -->
+              <button type="button" class="btn-primary" onclick="addWishlistItem()" style="padding: 10px 24px; flex-shrink: 0; margin-left: auto;">
+                + Simpan Impian
+              </button>
+            </div>
           </div>
         </div>
 
-        <!-- Table Container -->
-        <div class="wishlist-table-container-page">
-          <table id="wishlist-table">
-            <thead>
-              <tr>
-                <th style="width: 70px; text-align: center;">Status</th>
-                <th>Nama Barang / Impian</th>
-                <th style="width: 140px;">Kategori</th>
-                <th style="width: 180px;">Link / Target</th>
-                <th style="width: 70px; text-align: center;">Hapus</th>
-              </tr>
-            </thead>
-            <tbody id="wishlist-tbody">
-              <!-- Populated by JS -->
-            </tbody>
-          </table>
+        <!-- Filter Subnav Tabs: Semua vs Diimpikan vs Terwujud -->
+        <div class="wishlist-filter-bar">
+          <button type="button" class="wishlist-filter-chip active" id="wtab-all" onclick="filterWishlistTab('all')">
+            ✨ Semua Impian (<span id="wtab-count-all">0</span>)
+          </button>
+          <button type="button" class="wishlist-filter-chip" id="wtab-pending" onclick="filterWishlistTab('pending')">
+            ⏳ Sedang Diimpikan (<span id="wtab-count-pending">0</span>)
+          </button>
+          <button type="button" class="wishlist-filter-chip" id="wtab-acquired" onclick="filterWishlistTab('acquired')">
+            🎉 Sudah Terwujud (<span id="wtab-count-acquired">0</span>)
+          </button>
+        </div>
+
+        <!-- Vision Board Grid Cards (Card Mode) -->
+        <div class="wishlist-grid-container" id="wishlist-grid">
+          <!-- Populated by JS renderWishlist() -->
         </div>
       </div>
     </div>
