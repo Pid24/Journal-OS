@@ -776,6 +776,58 @@ async def get_weather(
     return {"temp_c": temp_c, "weather_description": description}
 
 
+@app.get("/api/detect-location")
+async def detect_location():
+    """Detect current location based on client's public network/IP."""
+    # 1. Try ip-api.com
+    try:
+        async with httpx.AsyncClient(timeout=4) as client:
+            resp = await client.get("http://ip-api.com/json/")
+            if resp.status_code == 200:
+                data = resp.json()
+                if data.get("status") == "success":
+                    city = data.get("city") or "Depok"
+                    return {
+                        "city": city,
+                        "lat": float(data.get("lat", -6.4025)),
+                        "lon": float(data.get("lon", 106.7942)),
+                        "region": data.get("regionName", "Jawa Barat"),
+                        "country": data.get("country", "Indonesia"),
+                        "source": "ip-api",
+                    }
+    except Exception:
+        pass
+
+    # 2. Try ipwho.is as fallback
+    try:
+        async with httpx.AsyncClient(timeout=4) as client:
+            resp = await client.get("https://ipwho.is/")
+            if resp.status_code == 200:
+                data = resp.json()
+                if data.get("success"):
+                    city = data.get("city") or "Depok"
+                    return {
+                        "city": city,
+                        "lat": float(data.get("latitude", -6.4025)),
+                        "lon": float(data.get("longitude", 106.7942)),
+                        "region": data.get("region", "Jawa Barat"),
+                        "country": data.get("country", "Indonesia"),
+                        "source": "ipwhois",
+                    }
+    except Exception:
+        pass
+
+    # 3. Default fallback
+    return {
+        "city": "Depok",
+        "lat": -6.4025,
+        "lon": 106.7942,
+        "region": "Jawa Barat",
+        "country": "Indonesia",
+        "source": "default",
+    }
+
+
 # ---------------------------------------------------------------------------
 # On This Day API (Strictly Previous Years Only, SQLite SQL Query)
 # ---------------------------------------------------------------------------
