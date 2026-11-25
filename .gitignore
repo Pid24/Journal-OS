@@ -20,6 +20,8 @@ data/media/*
 !data/media/.gitkeep
 data/trash/
 data/backup_*
+data/rekapan_*.md
+rekapan_*.md
 
 # Python bytecode & virtual environments
 __pycache__/
