@@ -1413,6 +1413,7 @@ html, body {
   font-weight: 500;
   color: var(--text-main);
   flex: 1;
+  white-space: nowrap;
 }
 
 /* Sholat Jumat Special Chip */
@@ -1421,14 +1422,25 @@ html, body {
   border: 1px solid var(--accent-primary);
 }
 
+.prayer-chip.friday-special.checked {
+  background: var(--success-bg);
+  border-color: var(--success);
+}
+
 .friday-tag {
   font-size: 0.65rem;
   font-weight: 700;
   background: var(--accent-primary);
   color: var(--text-inverse);
-  padding: 2px 6px;
+  padding: 2px 8px;
   border-radius: var(--radius-full);
   margin-left: auto;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.prayer-chip.friday-special.checked .friday-tag {
+  background: var(--success);
 }
 
 /* Modern Checkbox */
@@ -2185,9 +2197,48 @@ html, body {
   gap: 8px;
 }
 
+.dash-prayer-grid .prayer-chip,
+.dash-sunnah-row .prayer-chip {
+  min-width: 0;
+}
+
+.dash-friday-banner {
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 12px;
+  align-items: center;
+}
+
+.dash-friday-banner .prayer-name {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+
+.friday-subtitle {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-right: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-sunnah-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
 @media (max-width: 600px) {
   .dash-prayer-grid {
     grid-template-columns: repeat(3, 1fr);
+  }
+  .dash-sunnah-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .friday-subtitle {
+    display: none;
   }
 }
 
