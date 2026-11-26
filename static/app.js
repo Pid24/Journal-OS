@@ -1914,32 +1914,29 @@ function renderIbadah() {
   if (dashIbadahBar) dashIbadahBar.style.width = `${pct}%`;
 
   // ─── SHOLAT JUMAT CONDITIONAL VISIBILITY ───
-  // HANYA MUNCUL DI HARI JUMAT!
+  // Di hari Jumat, slot Dzuhur diganti langsung dengan "Jumat"
   const jumatChip = document.getElementById('ibadah-sunnah-jumat');
   const dashJumatChip = document.getElementById('dash-chip-jumat');
+  const dzuhurChip = document.getElementById('ibadah-wajib-dzuhur');
+  const dashDzuhurChip = document.getElementById('dash-chip-dzuhur');
   const d = new Date(currentDate + 'T12:00:00');
   const isFriday = d.getDay() === 5; // 5 = Friday
 
   if (jumatChip) {
     jumatChip.style.display = isFriday ? 'flex' : 'none';
+    jumatChip.title = 'Sholat Jumat (pengganti Dzuhur)';
+  }
+  if (dzuhurChip) {
+    dzuhurChip.style.display = isFriday ? 'none' : 'flex';
+    dzuhurChip.title = 'Sholat Dzuhur';
   }
   if (dashJumatChip) {
     dashJumatChip.style.display = isFriday ? 'flex' : 'none';
-  }
-
-  // Tooltip & visual hint if Dzuhur is fulfilled by Sholat Jumat
-  const isDzuhurFulfilledByJumat = isFriday && !!(ibadahState.sholat_sunnah && ibadahState.sholat_sunnah.jumat);
-  const dzuhurChip = document.getElementById('ibadah-wajib-dzuhur');
-  const dashDzuhurChip = document.getElementById('dash-chip-dzuhur');
-  if (dzuhurChip) {
-    dzuhurChip.title = isDzuhurFulfilledByJumat
-      ? 'Dzuhur otomatis selesai (terpenuhi oleh Sholat Jumat)'
-      : 'Sholat Dzuhur';
+    dashJumatChip.title = 'Sholat Jumat (pengganti Dzuhur)';
   }
   if (dashDzuhurChip) {
-    dashDzuhurChip.title = isDzuhurFulfilledByJumat
-      ? 'Dzuhur otomatis selesai (terpenuhi oleh Sholat Jumat)'
-      : 'Sholat Dzuhur';
+    dashDzuhurChip.title = 'Sholat Dzuhur';
+    dashDzuhurChip.style.display = isFriday ? 'none' : 'flex';
   }
 }
 

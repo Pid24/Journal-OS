@@ -2190,55 +2190,42 @@ html, body {
   border-radius: var(--radius-full);
 }
 
-/* Prayer grid inside dash card */
-.dash-prayer-grid {
+/* 2-Column Prayer Layout inside Dash Card (Left: Wajib, Right: Sunnah) */
+.dash-ibadah-columns {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
 }
 
-.dash-prayer-grid .prayer-chip,
-.dash-sunnah-row .prayer-chip {
+.dash-ibadah-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   min-width: 0;
 }
 
-.dash-friday-banner {
-  width: 100%;
-  margin-top: 8px;
-  padding: 8px 12px;
-  align-items: center;
-}
-
-.dash-friday-banner .prayer-name {
-  flex: 0 0 auto;
-  font-weight: 600;
-}
-
-.friday-subtitle {
-  font-size: 0.72rem;
+.dash-ibadah-col-title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   color: var(--text-muted);
-  margin-right: auto;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding-left: 2px;
 }
 
-.dash-sunnah-row {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-  margin-top: 8px;
+.dash-prayer-col-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
 
-@media (max-width: 600px) {
-  .dash-prayer-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .dash-sunnah-row {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .friday-subtitle {
-    display: none;
+.dash-prayer-col-list .prayer-chip {
+  padding: 8px 12px;
+}
+
+@media (max-width: 540px) {
+  .dash-ibadah-columns {
+    grid-template-columns: 1fr;
+    gap: 14px;
   }
 }
 

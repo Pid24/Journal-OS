@@ -272,65 +272,70 @@
               </div>
             </div>
 
-            <!-- 5 Sholat Waktu Grid -->
-            <div class="dash-prayer-grid">
-              <div class="prayer-chip" onclick="toggleIbadah('wajib','subuh')" id="dash-chip-subuh">
-                <div class="modern-checkbox" id="dash-cb-subuh"></div>
-                <span class="prayer-name">Subuh</span>
-                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'subuh' })" title="Lihat Doa Subuh">📖</span>
+            <!-- 2-Column Layout: Wajib (Kiri) vs Sunnah (Kanan) -->
+            <div class="dash-ibadah-columns">
+              <!-- Kolom Kiri: Sholat Wajib (Dzuhur otomatis diganti "Jumat" di hari Jumat) -->
+              <div class="dash-ibadah-col">
+                <div class="dash-ibadah-col-title">WAJIB</div>
+                <div class="dash-prayer-col-list">
+                  <div class="prayer-chip" onclick="toggleIbadah('wajib','subuh')" id="dash-chip-subuh">
+                    <div class="modern-checkbox" id="dash-cb-subuh"></div>
+                    <span class="prayer-name">Subuh</span>
+                    <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'subuh' })" title="Lihat Doa Subuh">📖</span>
+                  </div>
+                  <div class="prayer-chip" onclick="toggleIbadah('wajib','dzuhur')" id="dash-chip-dzuhur">
+                    <div class="modern-checkbox" id="dash-cb-dzuhur"></div>
+                    <span class="prayer-name">Dzuhur</span>
+                    <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'dzuhur' })" title="Lihat Doa Dzuhur">📖</span>
+                  </div>
+                  <div class="prayer-chip friday-special" onclick="toggleIbadah('sunnah','jumat')" id="dash-chip-jumat" style="display: none;">
+                    <div class="modern-checkbox" id="dash-cb-jumat"></div>
+                    <span class="prayer-name">Jumat</span>
+                    <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'jumat' })" title="Lihat Doa Hari Jumat">📖</span>
+                  </div>
+                  <div class="prayer-chip" onclick="toggleIbadah('wajib','ashar')" id="dash-chip-ashar">
+                    <div class="modern-checkbox" id="dash-cb-ashar"></div>
+                    <span class="prayer-name">Ashar</span>
+                    <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'ashar' })" title="Lihat Doa Ashar">📖</span>
+                  </div>
+                  <div class="prayer-chip" onclick="toggleIbadah('wajib','maghrib')" id="dash-chip-maghrib">
+                    <div class="modern-checkbox" id="dash-cb-maghrib"></div>
+                    <span class="prayer-name">Maghrib</span>
+                    <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'maghrib' })" title="Lihat Doa Maghrib">📖</span>
+                  </div>
+                  <div class="prayer-chip" onclick="toggleIbadah('wajib','isya')" id="dash-chip-isya">
+                    <div class="modern-checkbox" id="dash-cb-isya"></div>
+                    <span class="prayer-name">Isya</span>
+                    <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'isya' })" title="Lihat Doa Isya">📖</span>
+                  </div>
+                </div>
               </div>
-              <div class="prayer-chip" onclick="toggleIbadah('wajib','dzuhur')" id="dash-chip-dzuhur">
-                <div class="modern-checkbox" id="dash-cb-dzuhur"></div>
-                <span class="prayer-name">Dzuhur</span>
-                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'dzuhur' })" title="Lihat Doa Dzuhur">📖</span>
-              </div>
-              <div class="prayer-chip" onclick="toggleIbadah('wajib','ashar')" id="dash-chip-ashar">
-                <div class="modern-checkbox" id="dash-cb-ashar"></div>
-                <span class="prayer-name">Ashar</span>
-                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'ashar' })" title="Lihat Doa Ashar">📖</span>
-              </div>
-              <div class="prayer-chip" onclick="toggleIbadah('wajib','maghrib')" id="dash-chip-maghrib">
-                <div class="modern-checkbox" id="dash-cb-maghrib"></div>
-                <span class="prayer-name">Maghrib</span>
-                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'maghrib' })" title="Lihat Doa Maghrib">📖</span>
-              </div>
-              <div class="prayer-chip" onclick="toggleIbadah('wajib','isya')" id="dash-chip-isya">
-                <div class="modern-checkbox" id="dash-cb-isya"></div>
-                <span class="prayer-name">Isya</span>
-                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'isya' })" title="Lihat Doa Isya">📖</span>
-              </div>
-            </div>
 
-            <!-- Special Friday Banner: Hanya tampil otomatis jika hari Jumat -->
-            <div class="prayer-chip friday-special dash-friday-banner" id="dash-chip-jumat" onclick="toggleIbadah('sunnah','jumat')" style="display: none;">
-              <div class="modern-checkbox" id="dash-cb-jumat"></div>
-              <span class="prayer-name">Sholat Jumat</span>
-              <span class="friday-subtitle">• Pengganti Dzuhur</span>
-              <span class="friday-tag">Khusus Jumat</span>
-              <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'jumat' })" title="Lihat Doa Hari Jumat">📖</span>
-            </div>
-
-            <!-- Sholat Sunnah Row -->
-            <div class="dash-sunnah-row">
-              <div class="prayer-chip" onclick="toggleIbadah('sunnah','tahajud')" id="dash-chip-tahajud">
-                <div class="modern-checkbox" id="dash-cb-tahajud"></div>
-                <span class="prayer-name">Tahajud</span>
-                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'tahajud' })" title="Lihat Doa Tahajud">📖</span>
-              </div>
-              <div class="prayer-chip" onclick="toggleIbadah('sunnah','dhuha')" id="dash-chip-dhuha">
-                <div class="modern-checkbox" id="dash-cb-dhuha"></div>
-                <span class="prayer-name">Dhuha</span>
-                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'dhuha' })" title="Lihat Doa Dhuha">📖</span>
-              </div>
-              <div class="prayer-chip" onclick="toggleIbadah('sunnah','taubat')" id="dash-chip-taubat">
-                <div class="modern-checkbox" id="dash-cb-taubat"></div>
-                <span class="prayer-name">Taubat</span>
-                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'taubat' })" title="Lihat Doa Taubat">📖</span>
-              </div>
-              <div class="prayer-chip" onclick="toggleIbadah('sunnah','hajat')" id="dash-chip-hajat">
-                <div class="modern-checkbox" id="dash-cb-hajat"></div>
-                <span class="prayer-name">Hajat</span>
-                <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'hajat' })" title="Lihat Doa Hajat">📖</span>
+              <!-- Kolom Kanan: Sholat Sunnah -->
+              <div class="dash-ibadah-col">
+                <div class="dash-ibadah-col-title">SUNNAH</div>
+                <div class="dash-prayer-col-list">
+                  <div class="prayer-chip" onclick="toggleIbadah('sunnah','tahajud')" id="dash-chip-tahajud">
+                    <div class="modern-checkbox" id="dash-cb-tahajud"></div>
+                    <span class="prayer-name">Tahajud</span>
+                    <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'tahajud' })" title="Lihat Doa Tahajud">📖</span>
+                  </div>
+                  <div class="prayer-chip" onclick="toggleIbadah('sunnah','dhuha')" id="dash-chip-dhuha">
+                    <div class="modern-checkbox" id="dash-cb-dhuha"></div>
+                    <span class="prayer-name">Dhuha</span>
+                    <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'dhuha' })" title="Lihat Doa Dhuha">📖</span>
+                  </div>
+                  <div class="prayer-chip" onclick="toggleIbadah('sunnah','taubat')" id="dash-chip-taubat">
+                    <div class="modern-checkbox" id="dash-cb-taubat"></div>
+                    <span class="prayer-name">Taubat</span>
+                    <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'taubat' })" title="Lihat Doa Taubat">📖</span>
+                  </div>
+                  <div class="prayer-chip" onclick="toggleIbadah('sunnah','hajat')" id="dash-chip-hajat">
+                    <div class="modern-checkbox" id="dash-cb-hajat"></div>
+                    <span class="prayer-name">Hajat</span>
+                    <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'hajat' })" title="Lihat Doa Hajat">📖</span>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1342,6 +1347,11 @@
             <span class="prayer-name">Dzuhur</span>
             <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('dzuhur')" title="Lihat Dzikir &amp; Doa Dzuhur">📖</span>
           </div>
+          <div class="prayer-chip friday-special" id="ibadah-sunnah-jumat" onclick="toggleIbadah('sunnah','jumat')" style="display: none;">
+            <div class="modern-checkbox" id="cb-sunnah-jumat"></div>
+            <span class="prayer-name">Jumat</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('jumat')" title="Lihat Doa Hari Jumat">📖</span>
+          </div>
           <div class="prayer-chip" onclick="toggleIbadah('wajib','ashar')" id="ibadah-wajib-ashar">
             <div class="modern-checkbox" id="cb-wajib-ashar"></div>
             <span class="prayer-name">Ashar</span>
@@ -1368,17 +1378,10 @@
         </div>
       </div>
 
-      <!-- Sholat Sunnah (Termasuk Sholat Jumat jika Hari Jumat) -->
+      <!-- Sholat Sunnah -->
       <div class="ibadah-subgroup">
-        <div class="subgroup-title">SHOLAT SUNNAH &amp; JUMAT</div>
+        <div class="subgroup-title">SHOLAT SUNNAH</div>
         <div class="sunnah-list">
-          <!-- Sholat Jumat: Hanya tampil otomatis jika hari Jumat -->
-          <div class="prayer-chip friday-special" id="ibadah-sunnah-jumat" onclick="toggleIbadah('sunnah','jumat')" style="display: none;">
-            <div class="modern-checkbox" id="cb-sunnah-jumat"></div>
-            <span class="prayer-name">Sholat Jumat</span>
-            <span class="friday-tag">Khusus Jumat</span>
-            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('jumat')" title="Lihat Doa Hari Jumat">📖</span>
-          </div>
 
           <div class="prayer-chip" onclick="toggleIbadah('sunnah','tahajud')" id="ibadah-sunnah-tahajud">
             <div class="modern-checkbox" id="cb-sunnah-tahajud"></div>
