@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=20261127_2">
 </head>
 <body>
 
@@ -283,15 +283,10 @@
                     <span class="prayer-name">Subuh</span>
                     <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'subuh' })" title="Lihat Doa Subuh">📖</span>
                   </div>
-                  <div class="prayer-chip" onclick="toggleIbadah('wajib','dzuhur')" id="dash-chip-dzuhur">
+                  <div class="prayer-chip" onclick="handleDzuhurOrJumatClick()" id="dash-chip-dzuhur">
                     <div class="modern-checkbox" id="dash-cb-dzuhur"></div>
-                    <span class="prayer-name">Dzuhur</span>
-                    <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'dzuhur' })" title="Lihat Doa Dzuhur">📖</span>
-                  </div>
-                  <div class="prayer-chip friday-special" onclick="toggleIbadah('sunnah','jumat')" id="dash-chip-jumat" style="display: none;">
-                    <div class="modern-checkbox" id="dash-cb-jumat"></div>
-                    <span class="prayer-name">Jumat</span>
-                    <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'jumat' })" title="Lihat Doa Hari Jumat">📖</span>
+                    <span class="prayer-name" id="dash-name-dzuhur">Dzuhur</span>
+                    <span class="chip-book-icon" id="dash-book-dzuhur" onclick="event.stopPropagation(); openDzuhurOrJumatPrayer(false)" title="Lihat Doa Dzuhur">📖</span>
                   </div>
                   <div class="prayer-chip" onclick="toggleIbadah('wajib','ashar')" id="dash-chip-ashar">
                     <div class="modern-checkbox" id="dash-cb-ashar"></div>
@@ -1342,15 +1337,10 @@
             <span class="prayer-name">Subuh</span>
             <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('subuh')" title="Lihat Dzikir &amp; Doa Subuh">📖</span>
           </div>
-          <div class="prayer-chip" onclick="toggleIbadah('wajib','dzuhur')" id="ibadah-wajib-dzuhur">
+          <div class="prayer-chip" onclick="handleDzuhurOrJumatClick()" id="ibadah-wajib-dzuhur">
             <div class="modern-checkbox" id="cb-wajib-dzuhur"></div>
-            <span class="prayer-name">Dzuhur</span>
-            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('dzuhur')" title="Lihat Dzikir &amp; Doa Dzuhur">📖</span>
-          </div>
-          <div class="prayer-chip friday-special" id="ibadah-sunnah-jumat" onclick="toggleIbadah('sunnah','jumat')" style="display: none;">
-            <div class="modern-checkbox" id="cb-sunnah-jumat"></div>
-            <span class="prayer-name">Jumat</span>
-            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('jumat')" title="Lihat Doa Hari Jumat">📖</span>
+            <span class="prayer-name" id="ibadah-name-dzuhur">Dzuhur</span>
+            <span class="chip-book-icon" id="ibadah-book-dzuhur" onclick="event.stopPropagation(); openDzuhurOrJumatPrayer(true)" title="Lihat Dzikir &amp; Doa Dzuhur">📖</span>
           </div>
           <div class="prayer-chip" onclick="toggleIbadah('wajib','ashar')" id="ibadah-wajib-ashar">
             <div class="modern-checkbox" id="cb-wajib-ashar"></div>
@@ -1751,6 +1741,6 @@
   <button type="button" class="toast-action-btn" id="toast-action-btn" onclick="openBankTaskModal()">Lihat Bank</button>
 </div>
 
-<script src="/static/app.js" defer></script>
+<script src="/static/app.js?v=20261127_2" defer></script>
 </body>
 </html>

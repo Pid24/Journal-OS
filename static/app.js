@@ -1852,14 +1852,40 @@ function loadIbadah(date) {
     });
 }
 
+function isCurrentDateFriday() {
+  const d = new Date(currentDate + 'T12:00:00');
+  return d.getDay() === 5; // 5 = Friday
+}
+
+function handleDzuhurOrJumatClick() {
+  if (isCurrentDateFriday()) {
+    toggleIbadah('sunnah', 'jumat');
+  } else {
+    toggleIbadah('wajib', 'dzuhur');
+  }
+}
+
+function openDzuhurOrJumatPrayer(inDrawer) {
+  const key = isCurrentDateFriday() ? 'jumat' : 'dzuhur';
+  if (inDrawer) {
+    openPrayerGuideModal(key);
+  } else {
+    switchView('prayers', { sholatKey: key });
+  }
+}
+
 function renderIbadah() {
   const wajibPrayers = ['subuh', 'dzuhur', 'ashar', 'maghrib', 'isya'];
-  const sunnahPrayers = ['tahajud', 'dhuha', 'taubat', 'hajat', 'jumat'];
+  const sunnahPrayers = ['tahajud', 'dhuha', 'taubat', 'hajat'];
+  const isFriday = isCurrentDateFriday();
 
-  // Safety invariant: jika sholat Jumat selesai, otomatis dzuhur terpenuhi
-  if (ibadahState.sholat_sunnah && ibadahState.sholat_sunnah.jumat) {
-    if (!ibadahState.sholat_wajib) ibadahState.sholat_wajib = {};
+  // Safety invariant: jika sholat Jumat selesai (atau Dzuhur di hari Jumat), sinkronkan keduanya
+  if (!ibadahState.sholat_wajib) ibadahState.sholat_wajib = {};
+  if (!ibadahState.sholat_sunnah) ibadahState.sholat_sunnah = {};
+  if (ibadahState.sholat_sunnah.jumat) {
     ibadahState.sholat_wajib.dzuhur = true;
+  } else if (isFriday && ibadahState.sholat_wajib.dzuhur) {
+    ibadahState.sholat_sunnah.jumat = true;
   }
 
   wajibPrayers.forEach(name => {
@@ -1882,18 +1908,14 @@ function renderIbadah() {
     const chip = document.getElementById(`ibadah-sunnah-${name}`);
     if (cb) cb.classList.toggle('checked', isChecked);
     if (chip) chip.classList.toggle('checked', isChecked);
-  });
 
-  // Sync Dashboard Card (Sunnah & Jumat)
-  ['tahajud', 'dhuha', 'taubat', 'hajat', 'jumat'].forEach(name => {
-    const isChecked = !!(ibadahState.sholat_sunnah && ibadahState.sholat_sunnah[name]);
     const cbDash = document.getElementById(`dash-cb-${name}`);
     const chipDash = document.getElementById(`dash-chip-${name}`);
     if (cbDash) cbDash.classList.toggle('checked', isChecked);
     if (chipDash) chipDash.classList.toggle('checked', isChecked);
   });
 
-  // Progress Bar for Sholat Wajib (Dzuhur otomatis terhitung jika Jumat tercentang)
+  // Progress Bar for Sholat Wajib (Jumat otomatis terhitung di slot Dzuhur)
   const completedWajib = wajibPrayers.filter(n => ibadahState.sholat_wajib[n]).length;
   const totalWajib = wajibPrayers.length;
   const pct = Math.round((completedWajib / totalWajib) * 100);
@@ -1913,31 +1935,31 @@ function renderIbadah() {
   const dashIbadahBar = document.getElementById('dash-ibadah-bar');
   if (dashIbadahBar) dashIbadahBar.style.width = `${pct}%`;
 
-  // ─── SHOLAT JUMAT CONDITIONAL VISIBILITY ───
-  // Di hari Jumat, slot Dzuhur diganti langsung dengan "Jumat"
-  const jumatChip = document.getElementById('ibadah-sunnah-jumat');
-  const dashJumatChip = document.getElementById('dash-chip-jumat');
-  const dzuhurChip = document.getElementById('ibadah-wajib-dzuhur');
+  // ─── UNIFIED DZUHUR / JUMAT SLOT ───
+  // Di hari Jumat, slot "Dzuhur" langsung berubah label menjadi "Jumat"
   const dashDzuhurChip = document.getElementById('dash-chip-dzuhur');
-  const d = new Date(currentDate + 'T12:00:00');
-  const isFriday = d.getDay() === 5; // 5 = Friday
+  const dashDzuhurName = document.getElementById('dash-name-dzuhur');
+  const dashDzuhurBook = document.getElementById('dash-book-dzuhur');
+  const drawerDzuhurChip = document.getElementById('ibadah-wajib-dzuhur');
+  const drawerDzuhurName = document.getElementById('ibadah-name-dzuhur');
+  const drawerDzuhurBook = document.getElementById('ibadah-book-dzuhur');
 
-  if (jumatChip) {
-    jumatChip.style.display = isFriday ? 'flex' : 'none';
-    jumatChip.title = 'Sholat Jumat (pengganti Dzuhur)';
-  }
-  if (dzuhurChip) {
-    dzuhurChip.style.display = isFriday ? 'none' : 'flex';
-    dzuhurChip.title = 'Sholat Dzuhur';
-  }
-  if (dashJumatChip) {
-    dashJumatChip.style.display = isFriday ? 'flex' : 'none';
-    dashJumatChip.title = 'Sholat Jumat (pengganti Dzuhur)';
-  }
+  const slotLabel = isFriday ? 'Jumat' : 'Dzuhur';
+  const slotTitle = isFriday ? 'Sholat Jumat' : 'Sholat Dzuhur';
+  const bookTitle = isFriday ? 'Lihat Doa Hari Jumat' : 'Lihat Doa Dzuhur';
+
+  if (dashDzuhurName) dashDzuhurName.textContent = slotLabel;
+  if (drawerDzuhurName) drawerDzuhurName.textContent = slotLabel;
   if (dashDzuhurChip) {
-    dashDzuhurChip.title = 'Sholat Dzuhur';
-    dashDzuhurChip.style.display = isFriday ? 'none' : 'flex';
+    dashDzuhurChip.classList.toggle('friday-special', isFriday);
+    dashDzuhurChip.title = slotTitle;
   }
+  if (drawerDzuhurChip) {
+    drawerDzuhurChip.classList.toggle('friday-special', isFriday);
+    drawerDzuhurChip.title = slotTitle;
+  }
+  if (dashDzuhurBook) dashDzuhurBook.title = bookTitle;
+  if (drawerDzuhurBook) drawerDzuhurBook.title = bookTitle;
 }
 
 function toggleIbadah(type, name) {
@@ -1945,7 +1967,6 @@ function toggleIbadah(type, name) {
     if (name === 'dzuhur') {
       const nextState = !ibadahState.sholat_wajib.dzuhur;
       ibadahState.sholat_wajib.dzuhur = nextState;
-      // Jika Dzuhur di-uncheck saat Sholat Jumat aktif, batalkan juga Sholat Jumat-nya
       if (!nextState && ibadahState.sholat_sunnah && ibadahState.sholat_sunnah.jumat) {
         ibadahState.sholat_sunnah.jumat = false;
       }
@@ -1955,17 +1976,10 @@ function toggleIbadah(type, name) {
   } else if (type === 'sunnah') {
     if (!ibadahState.sholat_sunnah) ibadahState.sholat_sunnah = {};
     if (name === 'jumat') {
-      const nextState = !ibadahState.sholat_sunnah.jumat;
+      const nextState = !(ibadahState.sholat_sunnah.jumat || ibadahState.sholat_wajib.dzuhur);
       ibadahState.sholat_sunnah.jumat = nextState;
-      if (nextState) {
-        // Logika Sholat Jumat: Otomatis sholat dzuhur selesai tanpa dicentang manual!
-        ibadahState.sholat_wajib.dzuhur = true;
-        showToast('✓ Sholat Jumat selesai — Sholat Dzuhur otomatis terpenuhi!');
-      } else {
-        // Jika Sholat Jumat dibatalkan, otomatis Dzuhur juga dibatalkan
-        ibadahState.sholat_wajib.dzuhur = false;
-        showToast('Sholat Jumat dibatalkan');
-      }
+      ibadahState.sholat_wajib.dzuhur = nextState;
+      showToast(nextState ? '✓ Sholat Jumat selesai!' : 'Sholat Jumat dibatalkan');
     } else {
       ibadahState.sholat_sunnah[name] = !ibadahState.sholat_sunnah[name];
     }
