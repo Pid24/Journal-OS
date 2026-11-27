@@ -1261,13 +1261,13 @@ def _row_to_bt_dict(row: sqlite3.Row) -> Dict[str, Any]:
 
 
 def _fetch_today_bt_rows(con: sqlite3.Connection, target_date: str) -> List[Dict[str, Any]]:
-    """Return today's BT entries ordered newest-first."""
+    """Return today's BT entries ordered oldest-first (#1 onwards)."""
     rows = con.execute(
         """
         SELECT id, name, normalized_name, log_date, created_at
         FROM comic_bt_logs
         WHERE log_date = ?
-        ORDER BY created_at DESC, rowid DESC
+        ORDER BY created_at ASC, rowid ASC
         """,
         (target_date,),
     ).fetchall()

@@ -5848,11 +5848,6 @@ html, body {
   display: none !important;
 }
 
-.bt-count-tag {
-  background: var(--bg-accent-subtle);
-  color: var(--accent-primary);
-}
-
 .bt-hero-bar {
   display: flex;
   align-items: center;
@@ -5914,6 +5909,14 @@ html, body {
   color: var(--text-muted);
 }
 
+.bt-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bt-action-btn:disabled,
 .bt-clear-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;

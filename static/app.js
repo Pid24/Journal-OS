@@ -4245,9 +4245,6 @@ function updateComicStats() {
   const headerBadge = document.getElementById('comics-header-badge');
   if (headerBadge) headerBadge.textContent = `${total} Judul`;
 
-  const tabListCount = document.getElementById('comic-tab-list-count');
-  if (tabListCount) tabListCount.textContent = total;
-
   const statAll = document.getElementById('stat-comic-all');
   if (statAll) statAll.textContent = total;
 
@@ -4642,8 +4639,6 @@ function switchComicTab(tab) {
 
 function updateComicTabBadges() {
   const count = comicBtList.length;
-  const tabBadge = document.getElementById('comic-bt-count-badge');
-  if (tabBadge) tabBadge.textContent = count;
 
   const totalLabel = document.getElementById('comic-bt-total-label');
   if (totalLabel) totalLabel.textContent = `${count} Nama`;
@@ -4651,8 +4646,11 @@ function updateComicTabBadges() {
   const dateLabel = document.getElementById('comic-bt-date-label');
   if (dateLabel) dateLabel.textContent = formatFriendlyDate(comicBtDate || getTodayDate());
 
-  const clearBtn = document.getElementById('bt-clear-all-btn');
-  if (clearBtn) clearBtn.disabled = count === 0;
+  const isEmpty = count === 0;
+  ['bt-copy-all-btn', 'bt-export-btn', 'bt-clear-all-btn'].forEach(btnId => {
+    const btn = document.getElementById(btnId);
+    if (btn) btn.disabled = isEmpty;
+  });
 }
 
 function _applyComicBtState(data, dupItem = null) {
@@ -4827,7 +4825,7 @@ function renderComicBt() {
   }
 
   const normQuery = normalizeBtName(comicBtSearchQuery);
-  const indexed = comicBtList.map((item, idx) => ({ item, orderNum: total - idx }));
+  const indexed = comicBtList.map((item, idx) => ({ item, orderNum: idx + 1 }));
   const visible = normQuery
     ? indexed.filter(({ item }) => (item.normalized_name || normalizeBtName(item.name)).includes(normQuery))
     : indexed;
@@ -4902,6 +4900,59 @@ function clearAllComicBt() {
       console.error('clearAllComicBt error:', err);
       showToast('Gagal mengosongkan catatan BT.');
     });
+}
+
+function _formatComicBtExportText() {
+  const dateLabel = formatFriendlyDate(comicBtDate || getTodayDate());
+  const lines = [
+    `Daftar Barter Upvote (BT) — ${dateLabel}`,
+    `Total: ${comicBtList.length} Nama`,
+    '----------------------------------------',
+    ...comicBtList.map((item, idx) => {
+      const timeLabel = item.time || (item.created_at ? String(item.created_at).slice(11, 16) : '');
+      return `${idx + 1}. ${item.name}${timeLabel ? ` (${timeLabel})` : ''}`;
+    })
+  ];
+  return lines.join('\n');
+}
+
+function copyComicBtList() {
+  if (comicBtList.length === 0) {
+    showToast('Belum ada nama untuk disalin.');
+    return;
+  }
+  const text = _formatComicBtExportText();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text)
+      .then(() => {
+        playHapticSound('check');
+        showToast(`📋 ${comicBtList.length} nama berhasil disalin!`);
+      })
+      .catch(() => showToast('Gagal menyalin ke clipboard.'));
+  } else {
+    showToast('Browser tidak mendukung salin otomatis — gunakan tombol Export.');
+  }
+}
+
+function exportComicBt() {
+  if (comicBtList.length === 0) {
+    showToast('Belum ada nama untuk di-export.');
+    return;
+  }
+  const text = _formatComicBtExportText();
+  const dateStr = comicBtDate || getTodayDate();
+  const filename = `bt_komik_${dateStr}.txt`;
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+  playHapticSound('check');
+  showToast(`📥 Berhasil export ${comicBtList.length} nama (${filename})`);
 }
 
 // ─── SECTION 13.6: CAREER MIND MAP & TARGET HARIAN (STYLE A) ───

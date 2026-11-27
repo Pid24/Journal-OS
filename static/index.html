@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=20261128_2">
+  <link rel="stylesheet" href="/static/styles.css?v=20261128_3">
 </head>
 <body>
 
@@ -1325,11 +1325,9 @@
         <div class="health-subnav-bar comics-subnav-bar">
           <button type="button" class="health-subnav-btn active" id="comic-tab-btn-list" onclick="switchComicTab('list')">
             <span>📚 Daftar Komik</span>
-            <span class="subnav-pill-tag" id="comic-tab-list-count">0</span>
           </button>
           <button type="button" class="health-subnav-btn" id="comic-tab-btn-bt" onclick="switchComicTab('bt')">
             <span>🤝 Barter Upvote (BT)</span>
-            <span class="subnav-pill-tag bt-count-tag" id="comic-bt-count-badge">0</span>
           </button>
         </div>
 
@@ -1410,9 +1408,17 @@
               </div>
               <p class="bt-hero-subtitle">Ketik nama untuk cek duplikat atau langsung catat — otomatis reset bersih jadi 0 setiap ganti hari.</p>
             </div>
-            <button type="button" class="btn-secondary bt-clear-btn" id="bt-clear-all-btn" onclick="clearAllComicBt()" disabled>
-              🧹 Kosongkan Semua
-            </button>
+            <div class="bt-hero-actions">
+              <button type="button" class="btn-secondary bt-action-btn" id="bt-copy-all-btn" onclick="copyComicBtList()" disabled title="Salin daftar BT bernomor ke clipboard">
+                📋 Salin
+              </button>
+              <button type="button" class="btn-secondary bt-action-btn" id="bt-export-btn" onclick="exportComicBt()" disabled title="Unduh daftar BT hari ini sebagai file .txt">
+                📥 Export
+              </button>
+              <button type="button" class="btn-secondary bt-clear-btn" id="bt-clear-all-btn" onclick="clearAllComicBt()" disabled>
+                🧹 Kosongkan Semua
+              </button>
+            </div>
           </div>
 
           <div class="bt-input-card">
@@ -1888,6 +1894,6 @@
   <button type="button" class="toast-action-btn" id="toast-action-btn" onclick="openBankTaskModal()">Lihat Bank</button>
 </div>
 
-<script src="/static/app.js?v=20261128_2" defer></script>
+<script src="/static/app.js?v=20261128_3" defer></script>
 </body>
 </html>
