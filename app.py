@@ -51,6 +51,7 @@ from database import (
     save_tasks_db,
     save_wishlist_db,
     search_journals_db,
+    toggle_career_daily_target_db,
     toggle_career_item_db,
     toggle_health_item_db,
     update_comic_chapter_db,
@@ -758,6 +759,29 @@ async def toggle_career_roadmap_item(payload: Dict[str, Any] = Body(...)):
     try:
         updated = toggle_career_item_db(item_id)
         return {"saved": True, "item_id": item_id, "data": updated}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/career-roadmap/daily-toggle")
+async def toggle_career_daily_target(payload: Dict[str, Any] = Body(...)):
+    target_id = str(payload.get("target_id") or "").strip()
+    if not target_id:
+        raise HTTPException(status_code=400, detail="target_id required")
+
+    raw_date = str(payload.get("date") or "").strip()
+    if raw_date:
+        try:
+            datetime.strptime(raw_date, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Format tanggal harus YYYY-MM-DD")
+        date_str = raw_date
+    else:
+        date_str = datetime.now().strftime("%Y-%m-%d")
+
+    try:
+        updated = toggle_career_daily_target_db(target_id, date_str)
+        return {"saved": True, "target_id": target_id, "date": date_str, "data": updated}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=20261127_5">
+  <link rel="stylesheet" href="/static/styles.css?v=20261127_6">
 </head>
 <body>
 
@@ -385,6 +385,43 @@
             </div>
           </div>
 
+          <!-- Card 2.5: Target Karier Hari Ini (Daily Reset + Streak) -->
+          <div class="dash-quad-card dash-card-wide" id="dash-career-daily-card">
+            <div class="dash-card-header" style="gap: 12px; flex-wrap: wrap;">
+              <div class="dash-card-title-group">
+                <span class="dash-card-icon">🧭</span>
+                <div>
+                  <h3 class="dash-card-title">Target Karier Hari Ini</h3>
+                  <span class="dash-card-sub" id="dash-career-sub">Reset otomatis tiap hari • Tahap 1 Mind Map Karier</span>
+                </div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span class="dash-card-pill-badge dash-career-streak-pill" id="dash-career-streak-pill">🔥 0 Hari</span>
+                <span class="dash-card-counter-badge" id="dash-career-val">0/0</span>
+              </div>
+            </div>
+
+            <div class="progress-box" style="margin: 2px 0 4px;">
+              <div class="progress-track">
+                <div class="progress-bar-fill" id="dash-career-bar" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <div class="dash-career-daily-grid" id="dash-career-daily-list">
+              <!-- Populated by renderDashboardCareerCard() -->
+            </div>
+
+            <div class="dash-card-footer-row" style="display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border-subtle); gap: 8px; flex-wrap: wrap;">
+              <div class="dash-card-footer-action" style="margin: 0; padding: 0; border: none;" onclick="switchView('career')">
+                <span>Buka Mind Map Karier</span>
+                <span class="footer-arrow">→</span>
+              </div>
+              <button type="button" class="btn-subtle-pill" onclick="openCareerDailyTargetModal()" title="Tambah target harian baru ke Tahap 1">
+                <span>＋ Tambah Target</span>
+              </button>
+            </div>
+          </div>
+
           <!-- Card 3: Roadmap Kesehatan (Fase 1: Fondasi Harian) -->
           <div class="dash-quad-card">
             <div class="dash-card-header">
@@ -754,7 +791,7 @@
           </div>
           <div class="page-header-actions" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
             <span class="career-eval-pill" id="career-eval-pill">⏱️ Evaluasi Pivot: Mei 2027</span>
-            <span class="career-active-pill" id="career-active-branch-badge">🔥 Aktif: Fase 1 (Fondasi)</span>
+            <span class="career-active-pill" id="career-active-branch-badge">🔥 Aktif: Fase 1 (Target Harian)</span>
           </div>
         </div>
 
@@ -1872,6 +1909,43 @@
     </div>
   </div>
 
+  <!-- MODAL: TAMBAH / EDIT TARGET HARIAN TAHAP 1 KARIER -->
+  <div id="modal-career-daily-target" class="modal-backdrop hidden" onclick="if(event.target === this) closeCareerDailyTargetModal()">
+    <div class="comic-modal-card" style="max-width: 480px;">
+      <div class="comic-modal-header">
+        <div class="comic-modal-title-wrap">
+          <h3 id="career-daily-modal-title" class="comic-modal-title">🎯 Tambah Target Harian Karier</h3>
+          <p class="comic-modal-subtitle">Target ini muncul setiap hari di Beranda &amp; Tahap 1, lalu reset otomatis besok</p>
+        </div>
+        <button type="button" class="btn-modal-close" onclick="closeCareerDailyTargetModal()" title="Tutup Modal">✕</button>
+      </div>
+      <form id="form-career-daily-target" onsubmit="event.preventDefault(); submitCareerDailyTargetForm();">
+        <input type="hidden" id="cdt-form-id" value="">
+        <div class="comic-modal-body">
+          <div class="modal-form-group">
+            <label class="modal-label">Target Harian <span style="color:var(--danger);">*</span></label>
+            <input type="text" id="cdt-form-title" class="modern-input" placeholder="cth: Belajar materi & latihan soal CPNS" required autocomplete="off">
+          </div>
+          <div class="modal-form-row">
+            <div class="modal-form-group" style="flex: 1.2;">
+              <label class="modal-label">Porsi / Durasi Harian (Opsional)</label>
+              <input type="text" id="cdt-form-note" class="modern-input" placeholder="cth: 1–2 jam fokus / Min. 1 lamaran" autocomplete="off">
+            </div>
+            <div class="modal-form-group" style="flex: 0.9;">
+              <label class="modal-label">Label / Cabang (Opsional)</label>
+              <input type="text" id="cdt-form-tag" class="modern-input" list="cdt-tag-suggestions" placeholder="cth: CPNS, QA, Dev" autocomplete="off">
+              <datalist id="cdt-tag-suggestions"></datalist>
+            </div>
+          </div>
+        </div>
+        <div class="comic-modal-footer">
+          <button type="button" class="btn-secondary" onclick="closeCareerDailyTargetModal()">Batal</button>
+          <button type="submit" class="btn-primary">Simpan Target</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
 </div><!-- end #app -->
 </div><!-- end #workspace-blur -->
 
@@ -1882,6 +1956,6 @@
   <button type="button" class="toast-action-btn" id="toast-action-btn" onclick="openBankTaskModal()">Lihat Bank</button>
 </div>
 
-<script src="/static/app.js?v=20261127_5" defer></script>
+<script src="/static/app.js?v=20261127_6" defer></script>
 </body>
 </html>

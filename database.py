@@ -1367,13 +1367,32 @@ def update_pmo_clean_since_db(clean_since_iso: str) -> None:
 # CAREER & LIFE ROADMAP REPOSITORY
 # ===========================================================================
 
+DEFAULT_CAREER_DAILY_TARGETS: List[Dict[str, str]] = [
+    {
+        "id": "dt_cpns",
+        "title": "Belajar materi & latihan soal CPNS",
+        "target_note": "1–2 jam fokus",
+        "tag": "CPNS",
+    },
+    {
+        "id": "dt_qa",
+        "title": "Update portofolio QA / lamar lowongan Jr QA",
+        "target_note": "Min. 1 aksi / hari",
+        "tag": "QA",
+    },
+    {
+        "id": "dt_dev",
+        "title": "Asah skill coding / proyek backend-fullstack",
+        "target_note": "45–60 menit",
+        "tag": "Dev",
+    },
+]
+
+
 DEFAULT_CAREER_ROADMAP: Dict[str, Any] = {
     "active_branch": "fase1",
     "eval_deadline": "Mei 2027",
-    "qa_apps_this_week": 0,
-    "qa_apps_target": 3,
-    "cpns_best_score": 0,
-    "cpns_target_score": 450,
+    "daily_logs": {},
     "vision_3_5": [
         {
             "key": "career_fin",
@@ -1395,46 +1414,10 @@ DEFAULT_CAREER_ROADMAP: Dict[str, Any] = {
         }
     ],
     "phase1": {
-        "title": "Fase 1: Fondasi & Pembuktian",
+        "title": "Fase 1: Fondasi & Target Harian",
         "period": "0–6 Bulan (Des 2026 – Mei 2027)",
-        "focus": "Membangun daya tawar tanpa burnout sebelum titik evaluasi 6 bulan.",
-        "action_items": [
-            {
-                "id": "c_p1_toafl",
-                "category": "Portofolio QA",
-                "text": "Buat 1 dokumen Test Case & Bug Report dari proyek CBT TOAFL (Minggu 1–2)",
-                "done": False
-            },
-            {
-                "id": "c_p1_lamar",
-                "category": "Lamaran QA",
-                "text": "Lamar santai ke 2–3 lowongan Jr QA Manual per minggu setelah portofolio jadi",
-                "done": False
-            },
-            {
-                "id": "c_p1_cpns",
-                "category": "CPNS 2026/2027",
-                "text": "Belajar terukur 1–2 jam fokus setiap hari (manfaatkan les & Web CPNS buatanmu)",
-                "done": False
-            },
-            {
-                "id": "c_p1_to380",
-                "category": "Target SKD 1",
-                "text": "Tembus skor Try Out SKD tahap awal: 380–400",
-                "done": False
-            },
-            {
-                "id": "c_p1_to420",
-                "category": "Target SKD 2",
-                "text": "Naikkan skor Try Out SKD tahap matang: 420–450+",
-                "done": False
-            }
-        ],
-        "daily_anchors": [
-            "Pertahankan sholat 5 waktu penuh",
-            "Jaga streak bebas PMO di jam rawan (pagi & sore)",
-            "Lanjutkan latihan nyetir matic secara rutin"
-        ]
+        "focus": "Eksekusi target harian secara konsisten sebelum titik evaluasi 6 bulan (reset otomatis tiap hari).",
+        "daily_targets": DEFAULT_CAREER_DAILY_TARGETS,
     },
     "branches": [
         {
@@ -1556,7 +1539,21 @@ DEFAULT_CAREER_ROADMAP: Dict[str, Any] = {
 
 
 def _enrich_career_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
-    """Ensure mind-map metadata fields exist on stored career roadmap records."""
+    """Ensure mind-map and daily-target metadata exist on stored career records."""
+    if not isinstance(data.get("daily_logs"), dict):
+        data["daily_logs"] = {}
+
+    p1 = data.get("phase1")
+    if not isinstance(p1, dict):
+        p1 = json.loads(json.dumps(DEFAULT_CAREER_ROADMAP["phase1"]))
+        data["phase1"] = p1
+    if "daily_targets" not in p1 or not isinstance(p1.get("daily_targets"), list):
+        p1["daily_targets"] = json.loads(json.dumps(DEFAULT_CAREER_DAILY_TARGETS))
+    if p1.get("title") == "Fase 1: Fondasi & Pembuktian":
+        p1["title"] = DEFAULT_CAREER_ROADMAP["phase1"]["title"]
+    if p1.get("focus") == "Membangun daya tawar tanpa burnout sebelum titik evaluasi 6 bulan.":
+        p1["focus"] = DEFAULT_CAREER_ROADMAP["phase1"]["focus"]
+
     default_branches = {b["id"]: b for b in DEFAULT_CAREER_ROADMAP["branches"]}
     for br in data.get("branches", []):
         bid = br.get("id")
@@ -1581,6 +1578,16 @@ def _enrich_career_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
     return data
 
 
+def _normalize_career_payload(raw_data: Any) -> Dict[str, Any]:
+    """Normalize loaded career roadmap JSON or fall back to defaults."""
+    if not isinstance(raw_data, dict) or not raw_data.get("branches"):
+        return json.loads(json.dumps(DEFAULT_CAREER_ROADMAP))
+    for k, v in DEFAULT_CAREER_ROADMAP.items():
+        if k not in raw_data:
+            raw_data[k] = json.loads(json.dumps(v))
+    return _enrich_career_defaults(raw_data)
+
+
 def get_career_roadmap_db() -> Dict[str, Any]:
     """Retrieve career roadmap from app_settings, seeding default if missing."""
     now_iso = datetime.now().isoformat()
@@ -1592,15 +1599,7 @@ def get_career_roadmap_db() -> Dict[str, Any]:
                 VALUES ('career_roadmap', ?, ?)
             """, (_dump_val(DEFAULT_CAREER_ROADMAP), now_iso))
             return json.loads(json.dumps(DEFAULT_CAREER_ROADMAP))
-
-        data = _load_val(row[0])
-        if not isinstance(data, dict) or not data.get("branches"):
-            return json.loads(json.dumps(DEFAULT_CAREER_ROADMAP))
-        # Ensure any top-level default keys exist
-        for k, v in DEFAULT_CAREER_ROADMAP.items():
-            if k not in data:
-                data[k] = json.loads(json.dumps(v))
-        return _enrich_career_defaults(data)
+        return _normalize_career_payload(_load_val(row[0]))
 
 
 def save_career_roadmap_db(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -1615,7 +1614,7 @@ def save_career_roadmap_db(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def toggle_career_item_db(item_id: str) -> Dict[str, Any]:
-    """Toggle completion status of a Phase 1 action item in the career roadmap."""
+    """Toggle completion status of a legacy Phase 1 action item."""
     data = get_career_roadmap_db()
     phase1 = data.get("phase1", {})
     for item in phase1.get("action_items", []):
@@ -1624,3 +1623,26 @@ def toggle_career_item_db(item_id: str) -> Dict[str, Any]:
             break
     save_career_roadmap_db(data)
     return data
+
+
+def toggle_career_daily_target_db(target_id: str, date_str: str) -> Dict[str, Any]:
+    """Atomically toggle a Phase 1 daily target for a specific YYYY-MM-DD date."""
+    now_iso = datetime.now().isoformat()
+    with get_db() as con:
+        row = con.execute("SELECT value FROM app_settings WHERE key = 'career_roadmap'").fetchone()
+        data = _normalize_career_payload(_load_val(row[0]) if row else None)
+        daily_logs = data.setdefault("daily_logs", {})
+        day_done = [str(x) for x in (daily_logs.get(date_str) or [])]
+        if target_id in day_done:
+            day_done = [x for x in day_done if x != target_id]
+        else:
+            day_done.append(target_id)
+        if day_done:
+            daily_logs[date_str] = day_done
+        else:
+            daily_logs.pop(date_str, None)
+        con.execute("""
+            INSERT OR REPLACE INTO app_settings (key, value, updated_at)
+            VALUES ('career_roadmap', ?, ?)
+        """, (_dump_val(data), now_iso))
+        return data

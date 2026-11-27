@@ -2034,6 +2034,88 @@ html, body {
   box-shadow: var(--shadow-sm);
 }
 
+.dash-card-wide {
+  grid-column: 1 / -1;
+}
+
+.dash-career-streak-pill {
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--warning);
+}
+
+.dash-career-daily-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.dash-career-target-chip {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: all 0.16s ease;
+  text-align: left;
+}
+
+.dash-career-target-chip:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent-primary);
+}
+
+.dash-career-target-chip.done {
+  background: var(--success-bg);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.dash-career-target-chip.done .dash-career-chip-title {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.dash-career-chip-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dash-career-chip-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dash-career-chip-tag {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--accent-primary);
+  background: var(--accent-subtle);
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+}
+
+.dash-career-chip-note {
+  font-size: 0.69rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.dash-career-chip-title {
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--text-main);
+  line-height: 1.35;
+}
+
 .dash-card-header {
   display: flex;
   align-items: center;
@@ -6894,81 +6976,93 @@ html, body {
   color: #fff;
 }
 
-/* Interactive Mini Counters inside Phase 1 Inspector */
-.career-mini-trackers {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
-}
-
-.career-tracker-box {
+/* Phase 1 Daily Summary & 7-Day Consistency Strip inside Inspector */
+.career-daily-summary-bar {
   background: var(--bg-subtle);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
   padding: 10px 14px;
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
-.career-tracker-label {
-  font-size: 0.69rem;
+.career-streak-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.career-streak-main {
+  font-size: 0.84rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: var(--text-main);
+}
+
+.career-streak-sub {
+  font-size: 0.72rem;
   color: var(--text-muted);
 }
 
-.career-tracker-ctrl {
+.career-week-strip {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
-.career-tracker-val {
-  font-family: var(--font-mono);
-  font-size: 0.92rem;
+.career-day-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 30px;
+}
+
+.career-day-label {
+  font-size: 0.63rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.career-day-pill.is-today .career-day-label {
+  color: var(--accent-primary);
   font-weight: 700;
-  color: var(--text-main);
-  white-space: nowrap;
 }
 
-.btn-mini-step {
-  width: 26px;
-  height: 26px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-light);
+.career-day-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-light);
   background: var(--bg-surface);
-  color: var(--text-main);
-  font-weight: 700;
-  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s ease;
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
 }
 
-.btn-mini-step:hover {
-  background: var(--accent-primary);
-  color: #fff;
+.career-day-pill.is-today .career-day-dot {
   border-color: var(--accent-primary);
 }
 
-.career-score-input {
-  width: 72px;
-  padding: 4px 8px;
-  font-family: var(--font-mono);
-  font-size: 0.88rem;
-  font-weight: 700;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--border-light);
-  background: var(--bg-surface);
-  color: var(--text-main);
-  text-align: center;
+.career-day-dot.is-partial {
+  background: var(--accent-subtle);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
 }
 
-/* Phase 1 Checklist */
+.career-day-dot.is-full {
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
+}
+
+/* Phase 1 Daily Target Checklist */
 .career-checklist {
   display: flex;
   flex-direction: column;
@@ -6977,7 +7071,7 @@ html, body {
 
 .career-check-item {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
   padding: 10px 12px;
   background: var(--bg-subtle);
@@ -7002,45 +7096,75 @@ html, body {
   color: var(--text-muted);
 }
 
+.career-check-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.career-check-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 2px;
+}
+
 .career-check-cat {
   display: inline-block;
   font-size: 0.66rem;
   font-weight: 700;
   text-transform: uppercase;
   color: var(--accent-primary);
-  margin-bottom: 2px;
+}
+
+.career-daily-note-pill {
+  font-size: 0.68rem;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
 }
 
 .career-check-text {
-  font-size: 0.83rem;
+  font-size: 0.84rem;
+  font-weight: 500;
   color: var(--text-main);
   line-height: 1.45;
 }
 
-.career-anchor-box {
-  background: rgba(59, 130, 246, 0.06);
-  border: 1px dashed rgba(59, 130, 246, 0.3);
-  border-radius: var(--radius-md);
-  padding: 11px 14px;
-}
-
-.career-anchor-title {
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--accent-primary);
-  margin-bottom: 6px;
-}
-
-.career-anchor-list {
-  margin: 0;
-  padding-left: 16px;
-  font-size: 0.79rem;
-  color: var(--text-secondary);
+.career-check-actions {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.btn-check-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  transition: all 0.15s ease;
+}
+
+.btn-check-icon:hover {
+  background: var(--bg-surface);
+  border-color: var(--border-light);
+  color: var(--text-main);
+}
+
+.btn-check-icon.danger:hover {
+  color: var(--danger);
+  border-color: rgba(239, 68, 68, 0.35);
 }
 
 /* Branch Steps & Pros/Cons inside Inspector */
@@ -7220,8 +7344,7 @@ html, body {
 }
 
 @media (max-width: 640px) {
-  .career-pros-cons,
-  .career-mini-trackers {
+  .career-pros-cons {
     grid-template-columns: 1fr;
   }
 }

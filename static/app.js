@@ -581,6 +581,8 @@ function loadDashboard() {
   // Sync Quad Cards
   renderIbadah();
   renderDashboardTasksMini();
+  renderDashboardCareerCard();
+  if (!careerRoadmapData) loadCareerRoadmap();
   renderDashboardHealthCard();
   loadPmoTracker();
 
@@ -4289,6 +4291,11 @@ document.addEventListener('keydown', (e) => {
       closeCareerBranchModal();
       return;
     }
+    const careerDailyModal = document.getElementById('modal-career-daily-target');
+    if (careerDailyModal && !careerDailyModal.classList.contains('hidden')) {
+      closeCareerDailyTargetModal();
+      return;
+    }
     const relapseModal = document.getElementById('modal-pmo-relapse');
     if (relapseModal && !relapseModal.classList.contains('hidden')) {
       closePmoRelapseModal();
@@ -4713,14 +4720,152 @@ function deleteComic(comicId, title) {
     });
 }
 
-// ─── SECTION 13.6: CAREER MIND MAP & ROADMAP (STYLE A) ─────────
+// ─── SECTION 13.6: CAREER MIND MAP & TARGET HARIAN (STYLE A) ───
 
 let careerRoadmapData = null;
 let careerNotesTimer = null;
 let selectedMindmapNode = 'fase1';
 let careerResizeObserver = null;
+let careerRoadmapLoading = false;
+let careerDailySyncSeq = 0;
+
+function getCareerDailyTargets(data) {
+  return (data && data.phase1 && Array.isArray(data.phase1.daily_targets))
+    ? data.phase1.daily_targets
+    : [];
+}
+
+function getCareerDailyStats(data, dateStr) {
+  const targets = getCareerDailyTargets(data);
+  const validIds = new Set(targets.map(t => t.id));
+  const rawList = (data && data.daily_logs && Array.isArray(data.daily_logs[dateStr]))
+    ? data.daily_logs[dateStr]
+    : [];
+  const doneSet = new Set(rawList.filter(id => validIds.has(id)));
+  const doneCount = doneSet.size;
+  const totalCount = targets.length;
+  const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+  return { targets, doneSet, doneCount, totalCount, pct };
+}
+
+function getCareerDailyStreakAndWeek(data, todayStr) {
+  const targets = getCareerDailyTargets(data);
+  const totalCount = targets.length;
+  const dayNamesShort = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+  let streak = 0;
+  if (totalCount > 0) {
+    const todayStats = getCareerDailyStats(data, todayStr);
+    const startOffset = todayStats.doneCount > 0 ? 0 : -1;
+    for (let offset = startOffset; offset >= -365; offset--) {
+      const dateStr = offset === 0 ? todayStr : getOffsetDate(todayStr, offset);
+      const st = getCareerDailyStats(data, dateStr);
+      if (st.doneCount > 0) {
+        streak += 1;
+      } else {
+        break;
+      }
+    }
+  }
+
+  const week = [];
+  for (let offset = -6; offset <= 0; offset++) {
+    const dateStr = offset === 0 ? todayStr : getOffsetDate(todayStr, offset);
+    const st = getCareerDailyStats(data, dateStr);
+    const dObj = new Date(dateStr + 'T12:00:00');
+    let status = 'empty';
+    if (st.totalCount > 0 && st.doneCount >= st.totalCount) {
+      status = 'full';
+    } else if (st.doneCount > 0) {
+      status = 'partial';
+    }
+    week.push({
+      date: dateStr,
+      dayShort: dayNamesShort[dObj.getDay()],
+      dayNum: dObj.getDate(),
+      doneCount: st.doneCount,
+      totalCount: st.totalCount,
+      status,
+      isToday: offset === 0
+    });
+  }
+
+  return { streak, week };
+}
+
+function renderDashboardCareerCard() {
+  const listEl = document.getElementById('dash-career-daily-list');
+  const valEl = document.getElementById('dash-career-val');
+  const barEl = document.getElementById('dash-career-bar');
+  const streakEl = document.getElementById('dash-career-streak-pill');
+  const subEl = document.getElementById('dash-career-sub');
+  if (!listEl) return;
+
+  if (!careerRoadmapData) {
+    if (valEl) valEl.textContent = '0/0';
+    if (barEl) barEl.style.width = '0%';
+    if (streakEl) streakEl.textContent = '🔥 0 Hari';
+    listEl.innerHTML = '<div style="grid-column:1/-1;padding:12px;text-align:center;color:var(--text-muted);font-size:0.82rem;">Memuat target harian karier...</div>';
+    return;
+  }
+
+  const today = getTodayDate();
+  const { targets, doneSet, doneCount, totalCount, pct } = getCareerDailyStats(careerRoadmapData, today);
+  const { streak } = getCareerDailyStreakAndWeek(careerRoadmapData, today);
+
+  if (valEl) valEl.textContent = `${doneCount}/${totalCount}`;
+  if (barEl) barEl.style.width = `${pct}%`;
+  if (streakEl) streakEl.textContent = `🔥 ${streak} Hari`;
+
+  if (subEl) {
+    const activeBr = (careerRoadmapData.branches || []).find(b => b.id === careerRoadmapData.active_branch);
+    const focusLabel = activeBr ? activeBr.title : 'Fase 1: Fondasi Harian';
+    subEl.textContent = `Reset otomatis tiap hari • ${focusLabel}`;
+  }
+
+  if (targets.length === 0) {
+    listEl.innerHTML = `
+      <div style="grid-column:1/-1;padding:14px;text-align:center;color:var(--text-muted);font-size:0.82rem;background:var(--bg-subtle);border-radius:var(--radius-md);cursor:pointer;" onclick="openCareerDailyTargetModal()">
+        Belum ada target harian karier. <strong>＋ Tambah target pertamamu</strong>
+      </div>
+    `;
+    return;
+  }
+
+  listEl.innerHTML = targets.map(item => {
+    const isDone = doneSet.has(item.id);
+    return `
+      <button type="button" class="dash-career-target-chip ${isDone ? 'done' : ''}" onclick="toggleCareerDailyTarget('${escapeHTML(item.id)}')">
+        <div class="dash-health-checkbox ${isDone ? 'checked' : ''}">${isDone ? '✓' : ''}</div>
+        <div class="dash-career-chip-body">
+          ${(item.tag || item.target_note) ? `
+            <div class="dash-career-chip-meta">
+              ${item.tag ? `<span class="dash-career-chip-tag">${escapeHTML(item.tag)}</span>` : ''}
+              ${item.target_note ? `<span class="dash-career-chip-note">${escapeHTML(item.target_note)}</span>` : ''}
+            </div>
+          ` : ''}
+          <div class="dash-career-chip-title">${escapeHTML(item.title)}</div>
+        </div>
+      </button>
+    `;
+  }).join('');
+}
 
 function loadCareerRoadmap() {
+  if (!careerRoadmapData) {
+    try {
+      const cached = localStorage.getItem('journal_career_roadmap_cache');
+      if (cached) {
+        careerRoadmapData = JSON.parse(cached);
+        renderDashboardCareerCard();
+        renderCareerRoadmap();
+      }
+    } catch (e) {}
+  }
+
+  if (careerRoadmapLoading) return;
+  careerRoadmapLoading = true;
+
   fetch(`${API_BASE}/api/career-roadmap`)
     .then(r => {
       if (!r.ok) throw new Error('Career API unavailable');
@@ -4731,17 +4876,15 @@ function loadCareerRoadmap() {
       try {
         localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(data));
       } catch (e) {}
+      renderDashboardCareerCard();
       renderCareerRoadmap();
     })
     .catch(() => {
-      try {
-        const cached = localStorage.getItem('journal_career_roadmap_cache');
-        if (cached) {
-          careerRoadmapData = JSON.parse(cached);
-          renderCareerRoadmap();
-          return;
-        }
-      } catch (e) {}
+      renderDashboardCareerCard();
+      if (careerRoadmapData) {
+        renderCareerRoadmap();
+        return;
+      }
       const root = document.getElementById('career-roadmap-root');
       if (root) {
         root.innerHTML = `
@@ -4752,6 +4895,9 @@ function loadCareerRoadmap() {
           </div>
         `;
       }
+    })
+    .finally(() => {
+      careerRoadmapLoading = false;
     });
 }
 
@@ -4850,9 +4996,9 @@ function renderCareerMindmapBoardHtml(data) {
   const p3 = data.phase3 || {};
   const p3Paths = p3.paths || [];
   const vision = data.vision_3_5 || [];
-  const p1Items = phase1.action_items || [];
-  const p1Done = p1Items.filter(i => i.done).length;
-  const p1Pct = p1Items.length > 0 ? Math.round((p1Done / p1Items.length) * 100) : 0;
+  const today = getTodayDate();
+  const { doneCount: p1Done, totalCount: p1Total, pct: p1Pct } = getCareerDailyStats(data, today);
+  const { streak } = getCareerDailyStreakAndWeek(data, today);
 
   const { activeTargetMuaras } = getCareerPathConnections(data);
   const activeBrId = data.active_branch || 'fase1';
@@ -4882,19 +5028,19 @@ function renderCareerMindmapBoardHtml(data) {
               <div class="mm-node-head">
                 <div class="mm-node-title-row">
                   <span class="mm-node-icon">🔥</span>
-                  <span class="mm-node-title">${escapeHTML(phase1.title || 'Fase 1: Fondasi')}</span>
+                  <span class="mm-node-title">${escapeHTML(phase1.title || 'Fase 1: Fondasi & Target Harian')}</span>
                 </div>
               </div>
-              <div class="mm-node-sub">CBT TOAFL + Lamar QA + Belajar CPNS</div>
+              <div class="mm-node-sub">${p1Total > 0 ? `${p1Total} target harian • reset otomatis tiap hari` : 'Atur target harian pertamamu'}</div>
               <div class="mm-node-pills">
                 <span class="mm-pill mm-pill-period">${escapeHTML(phase1.period || '0–6 Bln')}</span>
-                <span class="mm-pill mm-pill-period">TO: ${data.cpns_best_score || 0}/${data.cpns_target_score || 450}</span>
+                <span class="mm-pill mm-pill-pivot" title="Hari berturut-turut target harian terisi">🔥 Streak ${streak} Hr</span>
               </div>
               <div class="mm-node-progress">
                 <div class="mm-progress-bar">
                   <div class="mm-progress-fill" style="width: ${p1Pct}%"></div>
                 </div>
-                <span class="mm-progress-text">${p1Done}/${p1Items.length}</span>
+                <span class="mm-progress-text">${p1Done}/${p1Total} Hari Ini</span>
               </div>
             </button>
           </div>
@@ -4995,60 +5141,71 @@ function renderCareerInspectorHtml(data) {
   const vision = data.vision_3_5 || [];
   const activeBrId = data.active_branch || 'fase1';
 
-  // Case 1: Inspecting Fase 1
+  // Case 1: Inspecting Fase 1 (Target Harian)
   if (selectedMindmapNode === 'fase1') {
-    const p1Items = phase1.action_items || [];
-    const p1Done = p1Items.filter(i => i.done).length;
+    const today = getTodayDate();
+    const { targets, doneSet, doneCount, totalCount } = getCareerDailyStats(data, today);
+    const { streak, week } = getCareerDailyStreakAndWeek(data, today);
+
     return `
       <div class="career-inspector-top">
         <div class="career-inspector-title-wrap">
           <span class="career-inspector-icon">🔥</span>
           <div>
-            <div class="career-inspector-kicker">TAHAP 1 • FONDASI &amp; PEMBUKTIAN (${escapeHTML(phase1.period || '0–6 Bulan')})</div>
-            <h2 class="career-inspector-title">${escapeHTML(phase1.title || 'Fase 1: Fondasi & Pembuktian')}</h2>
-            <p class="career-inspector-sub">${escapeHTML(phase1.focus || '')}</p>
+            <div class="career-inspector-kicker">TAHAP 1 • TARGET HARIAN KARIER (${escapeHTML(formatFriendlyDate(today))})</div>
+            <h2 class="career-inspector-title">${escapeHTML(phase1.title || 'Fase 1: Fondasi & Target Harian')}</h2>
+            <p class="career-inspector-sub">${escapeHTML(phase1.focus || 'Eksekusi target harian secara konsisten (reset otomatis tiap hari).')}</p>
           </div>
         </div>
         <div class="career-inspector-actions">
-          <span class="mm-pill mm-pill-pro" style="font-size:0.74rem;padding:5px 10px;">${p1Done}/${p1Items.length} Misi Selesai</span>
+          <span class="mm-pill mm-pill-pro" style="font-size:0.74rem;padding:5px 10px;">${doneCount}/${totalCount} Hari Ini</span>
+          <button type="button" class="btn-primary" style="padding:6px 12px;font-size:0.76rem;" onclick="openCareerDailyTargetModal()">＋ Tambah Target</button>
         </div>
       </div>
 
-      <div class="career-mini-trackers">
-        <div class="career-tracker-box">
-          <span class="career-tracker-label">📩 Lamaran QA Minggu Ini</span>
-          <div class="career-tracker-ctrl">
-            <button type="button" class="btn-mini-step" onclick="adjustCareerQaApps(-1)">−</button>
-            <span class="career-tracker-val">${data.qa_apps_this_week || 0} / ${data.qa_apps_target || 3}</span>
-            <button type="button" class="btn-mini-step" onclick="adjustCareerQaApps(1)">+</button>
-          </div>
+      <div class="career-daily-summary-bar">
+        <div class="career-streak-info">
+          <span class="career-streak-main">🔥 Streak Aktif: ${streak} Hari</span>
+          <span class="career-streak-sub">Riwayat konsistensi 7 hari terakhir (sinkron dengan Beranda)</span>
         </div>
-        <div class="career-tracker-box">
-          <span class="career-tracker-label">📊 Skor Try Out SKD Terbaik</span>
-          <div class="career-tracker-ctrl">
-            <input type="number" class="career-score-input" min="0" max="550" value="${data.cpns_best_score || 0}" onchange="updateCareerBestTo(this.value)" title="Isi skor Try Out SKD terbaikmu">
-            <span style="font-size: 0.78rem; color: var(--text-muted); white-space: nowrap;">/ Target ${data.cpns_target_score || 450}+</span>
-          </div>
+        <div class="career-week-strip" title="Riwayat 7 hari terakhir">
+          ${week.map(day => `
+            <div class="career-day-pill ${day.isToday ? 'is-today' : ''}" title="${escapeHTML(formatDateDisplay(day.date))}: ${day.doneCount}/${day.totalCount} target">
+              <span class="career-day-label">${day.dayShort}</span>
+              <span class="career-day-dot is-${day.status}">
+                ${day.status === 'full' ? '✓' : (day.status === 'partial' ? day.doneCount : '·')}
+              </span>
+            </div>
+          `).join('')}
         </div>
       </div>
 
       <div class="career-checklist">
-        ${p1Items.map(item => `
-          <div class="career-check-item ${item.done ? 'done' : ''}" onclick="toggleCareerItem('${escapeHTML(item.id)}')">
-            <div class="modern-checkbox ${item.done ? 'checked' : ''}" style="margin-top: 2px;"></div>
-            <div style="flex: 1; min-width: 0;">
-              <span class="career-check-cat">${escapeHTML(item.category)}</span>
-              <div class="career-check-text">${escapeHTML(item.text)}</div>
-            </div>
+        ${targets.length === 0 ? `
+          <div style="padding:18px;text-align:center;color:var(--text-muted);font-size:0.83rem;background:var(--bg-subtle);border:1px dashed var(--border-light);border-radius:var(--radius-md);">
+            Belum ada target harian. Klik <strong>＋ Tambah Target</strong> di kanan atas untuk membuat target harian pertamamu.
           </div>
-        `).join('')}
-      </div>
-
-      <div class="career-anchor-box">
-        <div class="career-anchor-title">⚓ Jangkar Harian Penopang Konsistensi</div>
-        <ul class="career-anchor-list">
-          ${(phase1.daily_anchors || []).map(a => `<li>${escapeHTML(a)}</li>`).join('')}
-        </ul>
+        ` : targets.map(item => {
+          const isDone = doneSet.has(item.id);
+          return `
+            <div class="career-check-item ${isDone ? 'done' : ''}" onclick="toggleCareerDailyTarget('${escapeHTML(item.id)}')">
+              <div class="modern-checkbox ${isDone ? 'checked' : ''}"></div>
+              <div class="career-check-body">
+                ${(item.tag || item.target_note) ? `
+                  <div class="career-check-meta-row">
+                    ${item.tag ? `<span class="career-check-cat">${escapeHTML(item.tag)}</span>` : ''}
+                    ${item.target_note ? `<span class="career-daily-note-pill">${escapeHTML(item.target_note)}</span>` : ''}
+                  </div>
+                ` : ''}
+                <div class="career-check-text">${escapeHTML(item.title)}</div>
+              </div>
+              <div class="career-check-actions" onclick="event.stopPropagation()">
+                <button type="button" class="btn-check-icon" onclick="openCareerDailyTargetModal('${escapeHTML(item.id)}')" title="Edit target harian">✏️</button>
+                <button type="button" class="btn-check-icon danger" onclick="deleteCareerDailyTarget('${escapeHTML(item.id)}')" title="Hapus target harian">🗑️</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
       </div>
     `;
   }
@@ -5230,7 +5387,7 @@ function updateCareerHeaderPills(data) {
     const activeBr = branches.find(b => b.id === data.active_branch);
     activeBadge.textContent = activeBr
       ? `${activeBr.icon || '🔀'} Jalur Aktif: ${activeBr.title}`
-      : '🔥 Aktif: Fase 1 (Fondasi)';
+      : '🔥 Aktif: Fase 1 (Target Harian)';
   }
 }
 
@@ -5422,6 +5579,7 @@ function submitCareerBranchForm() {
   selectedMindmapNode = branchObj.id;
   closeCareerBranchModal();
   renderCareerRoadmap();
+  renderDashboardCareerCard();
   saveCareerRoadmap();
 }
 
@@ -5441,43 +5599,178 @@ function deleteCareerBranch(branchId) {
   }
   selectedMindmapNode = 'fase1';
   renderCareerRoadmap();
+  renderDashboardCareerCard();
   saveCareerRoadmap();
   showToast(`🗑️ Cabang "${br.title}" dihapus`);
 }
 
-function toggleCareerItem(itemId) {
-  if (!careerRoadmapData || !careerRoadmapData.phase1) return;
-  const item = (careerRoadmapData.phase1.action_items || []).find(i => i.id === itemId);
+function toggleCareerDailyTarget(targetId) {
+  if (!careerRoadmapData) return;
+  const targets = getCareerDailyTargets(careerRoadmapData);
+  const item = targets.find(t => t.id === targetId);
   if (!item) return;
 
-  item.done = !item.done;
-  playHapticSound(item.done ? 'check' : 'uncheck');
-  renderCareerRoadmap();
+  const today = getTodayDate();
+  if (!careerRoadmapData.daily_logs || typeof careerRoadmapData.daily_logs !== 'object') {
+    careerRoadmapData.daily_logs = {};
+  }
+  const currentList = Array.isArray(careerRoadmapData.daily_logs[today])
+    ? [...careerRoadmapData.daily_logs[today]]
+    : [];
+
+  const wasDone = currentList.includes(targetId);
+  const nextList = wasDone
+    ? currentList.filter(id => id !== targetId)
+    : [...currentList, targetId];
+
+  if (nextList.length > 0) {
+    careerRoadmapData.daily_logs[today] = nextList;
+  } else {
+    delete careerRoadmapData.daily_logs[today];
+  }
+
+  playHapticSound(wasDone ? 'uncheck' : 'check');
   try {
     localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(careerRoadmapData));
   } catch (e) {}
 
-  fetch(`${API_BASE}/api/career-roadmap/toggle`, {
+  renderDashboardCareerCard();
+  renderCareerRoadmap();
+
+  const seq = ++careerDailySyncSeq;
+  fetch(`${API_BASE}/api/career-roadmap/daily-toggle`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ item_id: itemId })
+    body: JSON.stringify({ target_id: targetId, date: today })
   })
     .then(r => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
     })
     .then(res => {
-      if (res.data) {
+      if (seq === careerDailySyncSeq && res.data) {
         careerRoadmapData = res.data;
         try {
           localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(res.data));
         } catch (e) {}
+        renderDashboardCareerCard();
+        renderCareerRoadmap();
       }
-      showToast(item.done ? '✓ Misi Fase 1 selesai!' : 'Misi dibuka kembali');
+      showToast(wasDone ? 'Target hari ini dibuka kembali' : '✓ Target hari ini selesai!');
     })
     .catch(() => {
       saveCareerRoadmap();
     });
+}
+
+function openCareerDailyTargetModal(targetId = null) {
+  const modal = document.getElementById('modal-career-daily-target');
+  if (!modal) return;
+  if (!careerRoadmapData) {
+    showToast('⏳ Memuat data karier, coba sebentar lagi...');
+    loadCareerRoadmap();
+    return;
+  }
+
+  const titleHead = document.getElementById('career-daily-modal-title');
+  const idEl = document.getElementById('cdt-form-id');
+  const titleEl = document.getElementById('cdt-form-title');
+  const noteEl = document.getElementById('cdt-form-note');
+  const tagEl = document.getElementById('cdt-form-tag');
+  const datalistEl = document.getElementById('cdt-tag-suggestions');
+
+  if (datalistEl) {
+    const branchSuggestions = (careerRoadmapData.branches || []).map(b => b.title.split('—')[0].trim());
+    const defaults = ['CPNS', 'QA', 'Dev', 'Umum', ...branchSuggestions];
+    const unique = [...new Set(defaults.filter(Boolean))];
+    datalistEl.innerHTML = unique.map(s => `<option value="${escapeHTML(s)}">`).join('');
+  }
+
+  const existing = targetId ? getCareerDailyTargets(careerRoadmapData).find(t => t.id === targetId) : null;
+  if (existing) {
+    if (titleHead) titleHead.textContent = '✏️ Edit Target Harian';
+    if (idEl) idEl.value = existing.id;
+    if (titleEl) titleEl.value = existing.title || '';
+    if (noteEl) noteEl.value = existing.target_note || '';
+    if (tagEl) tagEl.value = existing.tag || '';
+  } else {
+    if (titleHead) titleHead.textContent = '🎯 Tambah Target Harian Karier';
+    if (idEl) idEl.value = '';
+    if (titleEl) titleEl.value = '';
+    if (noteEl) noteEl.value = '';
+    if (tagEl) tagEl.value = '';
+  }
+
+  modal.classList.remove('hidden');
+  if (titleEl) setTimeout(() => { titleEl.focus(); titleEl.setSelectionRange(titleEl.value.length, titleEl.value.length); }, 40);
+}
+
+function closeCareerDailyTargetModal() {
+  const modal = document.getElementById('modal-career-daily-target');
+  if (modal) modal.classList.add('hidden');
+}
+
+function submitCareerDailyTargetForm() {
+  if (!careerRoadmapData) return;
+  const idVal = document.getElementById('cdt-form-id').value.trim();
+  const titleVal = document.getElementById('cdt-form-title').value.trim();
+  if (!titleVal) {
+    showToast('⚠️ Judul target harian harus diisi');
+    return;
+  }
+
+  if (!careerRoadmapData.phase1 || typeof careerRoadmapData.phase1 !== 'object') {
+    careerRoadmapData.phase1 = { daily_targets: [] };
+  }
+  if (!Array.isArray(careerRoadmapData.phase1.daily_targets)) {
+    careerRoadmapData.phase1.daily_targets = [];
+  }
+
+  const targetObj = {
+    id: idVal || `dt_${generateId()}`,
+    title: titleVal,
+    target_note: document.getElementById('cdt-form-note').value.trim(),
+    tag: document.getElementById('cdt-form-tag').value.trim()
+  };
+
+  const idx = careerRoadmapData.phase1.daily_targets.findIndex(t => t.id === targetObj.id);
+  if (idx >= 0) {
+    careerRoadmapData.phase1.daily_targets[idx] = targetObj;
+    showToast(`✓ Target "${targetObj.title}" diperbarui!`);
+  } else {
+    careerRoadmapData.phase1.daily_targets.push(targetObj);
+    showToast(`✓ Target harian "${targetObj.title}" ditambahkan!`);
+  }
+
+  closeCareerDailyTargetModal();
+  renderDashboardCareerCard();
+  renderCareerRoadmap();
+  saveCareerRoadmap();
+}
+
+function deleteCareerDailyTarget(targetId) {
+  if (!careerRoadmapData || !careerRoadmapData.phase1) return;
+  const targets = getCareerDailyTargets(careerRoadmapData);
+  const item = targets.find(t => t.id === targetId);
+  if (!item) return;
+  if (!window.confirm(`Hapus target harian "${item.title}"?`)) return;
+
+  careerRoadmapData.phase1.daily_targets = targets.filter(t => t.id !== targetId);
+  if (careerRoadmapData.daily_logs && typeof careerRoadmapData.daily_logs === 'object') {
+    Object.keys(careerRoadmapData.daily_logs).forEach(d => {
+      if (Array.isArray(careerRoadmapData.daily_logs[d])) {
+        careerRoadmapData.daily_logs[d] = careerRoadmapData.daily_logs[d].filter(id => id !== targetId);
+        if (careerRoadmapData.daily_logs[d].length === 0) {
+          delete careerRoadmapData.daily_logs[d];
+        }
+      }
+    });
+  }
+
+  renderDashboardCareerCard();
+  renderCareerRoadmap();
+  saveCareerRoadmap();
+  showToast(`🗑️ Target "${item.title}" dihapus`);
 }
 
 function selectCareerBranch(branchId) {
@@ -5485,31 +5778,12 @@ function selectCareerBranch(branchId) {
   careerRoadmapData.active_branch = careerRoadmapData.active_branch === branchId ? 'fase1' : branchId;
   selectedMindmapNode = branchId;
   playHapticSound('check');
+  renderDashboardCareerCard();
   renderCareerRoadmap();
   saveCareerRoadmap();
   showToast(careerRoadmapData.active_branch === 'fase1'
-    ? 'Kembali fokus ke Fase 1 (Fondasi)'
+    ? 'Kembali fokus ke Fase 1 (Target Harian)'
     : '✓ Jalur aktif diperbarui!');
-}
-
-function adjustCareerQaApps(delta) {
-  if (!careerRoadmapData) return;
-  const curr = parseInt(careerRoadmapData.qa_apps_this_week || 0, 10);
-  careerRoadmapData.qa_apps_this_week = Math.max(0, curr + delta);
-  playHapticSound(delta > 0 ? 'check' : 'uncheck');
-  renderCareerRoadmap();
-  saveCareerRoadmap();
-}
-
-function updateCareerBestTo(val) {
-  if (!careerRoadmapData) return;
-  const num = Math.max(0, Math.min(550, parseInt(val || 0, 10) || 0));
-  careerRoadmapData.cpns_best_score = num;
-  // Refresh Fase 1 node subtitle pill
-  const nodeEl = document.getElementById('mm-node-fase1');
-  if (nodeEl) renderCareerRoadmap();
-  saveCareerRoadmap();
-  showToast(`✓ Skor TO terbaik disimpan: ${num}`);
 }
 
 function onCareerNotesInput(val) {
@@ -5535,6 +5809,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadWishlist();
   loadComics();
   loadHealthRoadmap();
+  loadCareerRoadmap();
   setupEditorListeners();
   switchView('dashboard'); // Calls initHeader(), loadIbadah(), loadDashboard() -> loadPmoTracker()
 });
