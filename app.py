@@ -919,6 +919,200 @@ async def detect_location():
     }
 
 
+_ID_EN_MAP = {
+    "east jakarta": "Jakarta Timur",
+    "south jakarta": "Jakarta Selatan",
+    "west jakarta": "Jakarta Barat",
+    "north jakarta": "Jakarta Utara",
+    "central jakarta": "Jakarta Pusat",
+    "special capital region of jakarta": "Jakarta",
+    "south tangerang": "Tangerang Selatan",
+}
+
+_JAKARTA_BOROUGHS = (
+    "jakarta timur",
+    "jakarta selatan",
+    "jakarta barat",
+    "jakarta pusat",
+    "jakarta utara",
+)
+
+
+def _clean_id_admin_name(raw: Optional[str]) -> str:
+    """Normalisasi nama wilayah Indonesia ke bentuk singkat (tanpa awalan Kota/Kab./Kec.)."""
+    if not raw:
+        return ""
+    cleaned = str(raw).strip()
+    cleaned = re.sub(
+        r"^(Kota\s+Administrasi|Kota\s+Adm\.|Daerah\s+Khusus\s+Ibukota|Provinsi|Kota|Kabupaten|Kab\.|Kecamatan|Kec\.|Kelurahan)\s+",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"\s+(City|Regency|Subdistrict|District)$",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    ).strip()
+    mapped = _ID_EN_MAP.get(cleaned.lower())
+    return mapped if mapped else cleaned
+
+
+def _combine_kecamatan_city(kec: str, kota: str) -> str:
+    """Gabungkan kecamatan & kota mengikuti format Opsi A: 'Kecamatan, Kota'."""
+    if kec and kota and kec.lower() != kota.lower():
+        return f"{kec}, {kota}"
+    return kec or kota or ""
+
+
+def _extract_bigdatacloud_id(data: Dict[str, Any], allow_partial: bool = False) -> Optional[Dict[str, str]]:
+    """Ekstrak kecamatan (adminLevel=6) & kota (adminLevel=5) dari response BigDataCloud."""
+    admin_list = (data.get("localityInfo") or {}).get("administrative") or []
+    lvl_map: Dict[int, str] = {}
+    for entry in admin_list:
+        lvl = entry.get("adminLevel")
+        name = entry.get("name")
+        if isinstance(lvl, int) and name and lvl not in lvl_map:
+            lvl_map[lvl] = str(name)
+
+    kec_raw = lvl_map.get(6)
+    if not kec_raw:
+        if not allow_partial:
+            # Tidak ada adminLevel 6 eksplisit — beri kesempatan Nominatim dulu
+            return None
+        kec_raw = data.get("locality") or lvl_map.get(7) or ""
+
+    kota_raw = lvl_map.get(5) or data.get("city") or lvl_map.get(4) or ""
+    kec = _clean_id_admin_name(kec_raw)
+    kota = _clean_id_admin_name(kota_raw)
+    loc_name = _combine_kecamatan_city(kec, kota)
+    if not loc_name:
+        return None
+    return {
+        "kecamatan": kec,
+        "city": kota,
+        "location_name": loc_name,
+        "source": "bigdatacloud",
+    }
+
+
+def _extract_nominatim_id(data: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """Ekstrak kecamatan & kota dari response Nominatim (Indonesia admin hierarchy aware)."""
+    addr = data.get("address") or {}
+    if not addr:
+        return None
+
+    state_low = (addr.get("state") or "").lower()
+    city_low = (addr.get("city") or "").lower()
+    is_jakarta = "jakarta" in state_low or "jakarta" in city_low
+
+    # 1. Tentukan kota / kabupaten
+    kota = ""
+    if is_jakarta:
+        for key in ("city_district", "county", "city"):
+            cand = _clean_id_admin_name(addr.get(key))
+            if cand.lower() in _JAKARTA_BOROUGHS:
+                kota = cand
+                break
+        if not kota:
+            kota = _clean_id_admin_name(addr.get("city") or addr.get("county") or "Jakarta")
+    else:
+        kota = _clean_id_admin_name(
+            addr.get("city")
+            or addr.get("town")
+            or addr.get("county")
+            or addr.get("state_district")
+            or ""
+        )
+
+    # 2. Cari kecamatan: prioritaskan field yang menyebut "Kecamatan"/"Kec." secara eksplisit
+    dist_keys = ("city_district", "municipality", "suburb", "district", "town", "quarter", "village")
+    kec = ""
+    for key in dist_keys:
+        val = str(addr.get(key) or "").strip()
+        if re.match(r"^(Kecamatan|Kec\.)\s+", val, flags=re.IGNORECASE):
+            cand = _clean_id_admin_name(val)
+            if cand and cand.lower() != kota.lower():
+                kec = cand
+                break
+
+    if not kec:
+        for key in dist_keys:
+            cand = _clean_id_admin_name(addr.get(key))
+            if not cand:
+                continue
+            if cand.lower() == kota.lower():
+                continue
+            if is_jakarta and cand.lower() in ("jakarta", *_JAKARTA_BOROUGHS):
+                continue
+            kec = cand
+            break
+
+    loc_name = _combine_kecamatan_city(kec, kota)
+    if not loc_name:
+        return None
+    return {
+        "kecamatan": kec,
+        "city": kota,
+        "location_name": loc_name,
+        "source": "nominatim",
+    }
+
+
+@app.get("/api/reverse-geocode")
+async def reverse_geocode(
+    lat: float = Query(..., ge=-90.0, le=90.0),
+    lon: float = Query(..., ge=-180.0, le=180.0),
+):
+    """Reverse geocode koordinat GPS menjadi 'Kecamatan, Kota' (BigDataCloud + Nominatim)."""
+    # 1. BigDataCloud: memetakan batas OSM adminLevel=6 (Kecamatan) & adminLevel=5 (Kota/Kabupaten) secara tepat
+    bdc_partial: Optional[Dict[str, str]] = None
+    try:
+        async with httpx.AsyncClient(timeout=4) as client:
+            resp = await client.get(
+                "https://api.bigdatacloud.net/data/reverse-geocode-client",
+                params={"latitude": lat, "longitude": lon, "localityLanguage": "id"},
+            )
+            if resp.status_code == 200:
+                bdc_json = resp.json()
+                parsed = _extract_bigdatacloud_id(bdc_json, allow_partial=False)
+                if parsed:
+                    return parsed
+                bdc_partial = _extract_bigdatacloud_id(bdc_json, allow_partial=True)
+    except Exception:
+        pass
+
+    # 2. Nominatim (OSM) fallback dengan User-Agent resmi
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            resp = await client.get(
+                "https://nominatim.openstreetmap.org/reverse",
+                params={
+                    "lat": lat,
+                    "lon": lon,
+                    "format": "jsonv2",
+                    "addressdetails": 1,
+                    "accept-language": "id",
+                },
+                headers={
+                    "User-Agent": "JournalOS/1.0 (local personal journal)",
+                    "Accept-Language": "id,en;q=0.8",
+                },
+            )
+            if resp.status_code == 200:
+                parsed = _extract_nominatim_id(resp.json())
+                if parsed:
+                    return parsed
+    except Exception:
+        pass
+
+    if bdc_partial:
+        return bdc_partial
+
+    return {"kecamatan": "", "city": "", "location_name": "", "source": "none"}
+
+
 # ---------------------------------------------------------------------------
 # On This Day API (Strictly Previous Years Only, SQLite SQL Query)
 # ---------------------------------------------------------------------------

@@ -11,15 +11,20 @@ let currentDate = getTodayDate(); // YYYY-MM-DD
 let currentView = 'dashboard'; // 'dashboard' | 'editor'
 let saveDebounceTimer = null;
 let panicMode = false;
+const LOCATION_CACHE_TTL_MS = 30 * 60 * 1000; // 30 menit
+let isDetectingLocation = false;
 let liveWeatherString = (() => {
   const saved = localStorage.getItem('journal_user_location');
   if (saved) {
     try {
       const parsed = JSON.parse(saved);
-      if (parsed.cityName) return `${parsed.cityName}, ID • Memuat cuaca...`;
+      if (parsed.cityName) {
+        const cleanName = String(parsed.cityName).replace(/,\s*ID$/i, '').trim();
+        return `${cleanName} • Memuat cuaca...`;
+      }
     } catch (e) {}
   }
-  return 'Jakarta Timur, ID • Memuat cuaca...';
+  return 'Memuat lokasi & cuaca...';
 })();
 
 // Guided prompt journaling state
@@ -791,25 +796,21 @@ const INDONESIA_PRESET_CITIES = [
 
 function formatIndonesianAdminName(raw) {
   if (!raw) return '';
-  let cleaned = String(raw).trim();
-  cleaned = cleaned
-    .replace(/^Kota Administrasi\s+/i, '')
-    .replace(/^Kota Adm\.\s+/i, '')
-    .replace(/^Daerah Khusus Ibukota\s+/i, '')
-    .replace(/^Provinsi\s+/i, '')
-    .replace(/^(Kota|Kabupaten|Kab\.|Kecamatan|Kec\.|Kelurahan)\s+/i, '')
+  let cleaned = String(raw).trim()
+    .replace(/^(Kota\s+Administrasi|Kota\s+Adm\.|Daerah\s+Khusus\s+Ibukota|Provinsi|Kota|Kabupaten|Kab\.|Kecamatan|Kec\.|Kelurahan)\s+/i, '')
+    .replace(/\s+(City|Regency|Subdistrict|District)$/i, '')
     .trim();
 
   const enMap = {
-    'East Jakarta': 'Jakarta Timur',
-    'South Jakarta': 'Jakarta Selatan',
-    'West Jakarta': 'Jakarta Barat',
-    'North Jakarta': 'Jakarta Utara',
-    'Central Jakarta': 'Jakarta Pusat',
-    'Special Capital Region of Jakarta': 'Jakarta'
+    'east jakarta': 'Jakarta Timur',
+    'south jakarta': 'Jakarta Selatan',
+    'west jakarta': 'Jakarta Barat',
+    'north jakarta': 'Jakarta Utara',
+    'central jakarta': 'Jakarta Pusat',
+    'special capital region of jakarta': 'Jakarta',
+    'south tangerang': 'Tangerang Selatan'
   };
-  if (enMap[cleaned]) cleaned = enMap[cleaned];
-  return cleaned;
+  return enMap[cleaned.toLowerCase()] || cleaned;
 }
 
 function findNearestPresetCity(lat, lon) {
@@ -832,344 +833,114 @@ function findNearestPresetCity(lat, lon) {
   return nearest ? nearest.name : 'Depok';
 }
 
-async function resolveCityName(lat, lon) {
-  // 1. Try Open-Meteo reverse / nearest search
-  try {
-    const nearestPreset = findNearestPresetCity(lat, lon);
-    if (nearestPreset) return nearestPreset;
-  } catch (e) {}
+// ─── LOCATION & WEATHER (1-CLICK GPS AUTO-DETECT) ───────────────
 
-  // 2. Try Nominatim
+/** Ambil cache lokasi jika masih valid (versi 2 dan belum kedaluwarsa). */
+function _getValidLocationCache() {
+  const saved = localStorage.getItem('journal_user_location');
+  if (!saved) return null;
+  try {
+    const p = JSON.parse(saved);
+    if (p && p.v === 2 && p.cityName && p.lat !== undefined && p.lon !== undefined) {
+      const ttl = p.source === 'GPS' ? LOCATION_CACHE_TTL_MS : 5 * 60 * 1000;
+      if (Date.now() - (p.updatedAt || 0) < ttl) {
+        return p;
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
+/** Atur status visual loading di header pill & dashboard widget. */
+function _setWeatherLoading(isLoading) {
+  const pill = document.getElementById('header-weather-cell');
+  const iconEl = document.getElementById('weather-icon-el');
+  const weatherEl = document.getElementById('weather-display');
+  const dashWeather = document.getElementById('dash-weather-inline');
+
+  if (isLoading) {
+    if (pill) pill.classList.add('loading');
+    if (iconEl) iconEl.textContent = '🛰️';
+    if (weatherEl) weatherEl.textContent = 'Mendeteksi lokasi...';
+    if (dashWeather) {
+      dashWeather.classList.add('loading');
+      dashWeather.textContent = '🛰️ Mendeteksi lokasi...';
+    }
+  } else {
+    if (pill) pill.classList.remove('loading');
+    if (iconEl) iconEl.textContent = '📍';
+    if (dashWeather) dashWeather.classList.remove('loading');
+  }
+}
+
+/**
+ * Resolve kecamatan + kota dari koordinat via backend proxy (/api/reverse-geocode).
+ * Format return (Opsi A): "Tanah Sareal, Bogor" atau fallback preset terdekat.
+ */
+async function resolveLocationName(lat, lon) {
   try {
     const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 2500);
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json`, {
-      headers: { 'Accept-Language': 'id' },
-      signal: ctrl.signal
-    });
+    const tid = setTimeout(() => ctrl.abort(), 7000);
+    const res = await fetch(
+      `${API_BASE}/api/reverse-geocode?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
+      { signal: ctrl.signal }
+    );
     clearTimeout(tid);
     if (res.ok) {
       const data = await res.json();
-      const addr = data.address || {};
-      const district = addr.city_district || addr.suburb || addr.municipality || addr.city || addr.town;
-      if (district) {
-        const cleaned = formatIndonesianAdminName(district);
-        if (cleaned) return cleaned;
+      if (data && data.location_name) {
+        return data.location_name;
       }
     }
-  } catch (e) {}
+  } catch (e) {
+    console.warn('Backend reverse-geocode failed:', e);
+  }
 
-  return findNearestPresetCity(lat, lon);
+  return findNearestPresetCity(lat, lon) || 'Bogor';
 }
 
-// ─── INTERACTIVE WEATHER LOCATION MODAL ─────────────────────────
-
-function openWeatherModal() {
-  const modal = document.getElementById('modal-weather-location');
-  const displayEl = document.getElementById('loc-current-display');
-  const statusEl = document.getElementById('gps-detect-status');
-  const inputEl = document.getElementById('loc-search-input');
-
-  if (displayEl) {
-    displayEl.textContent = liveWeatherString || 'Depok, ID • Memuat cuaca...';
-  }
-  if (statusEl) {
-    statusEl.textContent = 'Klik tombol di atas untuk deteksi wilayah otomatis via GPS/Jaringan';
-  }
-  if (inputEl) inputEl.value = '';
-
-  // Highlight active preset chip
-  const saved = localStorage.getItem('journal_user_location');
-  let currentCity = 'Depok';
-  if (saved) {
-    try { currentCity = JSON.parse(saved).cityName || 'Depok'; } catch (e) {}
-  }
-  document.querySelectorAll('.city-preset-chip').forEach(chip => {
-    chip.classList.toggle('active', chip.textContent.toLowerCase().includes(currentCity.toLowerCase()));
-  });
-
-  if (modal) modal.classList.remove('hidden');
-}
-
-function closeWeatherModal() {
-  const modal = document.getElementById('modal-weather-location');
-  if (modal) modal.classList.add('hidden');
-}
-
-function selectPresetCity(cityName) {
-  const found = INDONESIA_PRESET_CITIES.find(c => c.name.toLowerCase() === cityName.toLowerCase());
-  if (!found) return;
-
-  localStorage.setItem('journal_user_location', JSON.stringify({
-    lat: found.lat,
-    lon: found.lon,
-    cityName: found.name,
-    userChosen: true
-  }));
-
-  fetchWeather(found.lat, found.lon, found.name);
-
-  // Sync to open journal location input if editing today
+/** Sinkronkan lokasi & cuaca ke form jurnal jika sedang membuka entri hari ini. */
+function _syncWeatherToTodayEntry(locationName, weatherDesc, forceOverwrite = false) {
+  if (currentDate !== getTodayDate()) return;
   const locInput = document.getElementById('journal-location-input');
-  if (locInput && currentDate === getTodayDate()) {
-    locInput.value = `${found.name}, ID`;
+  const wxInput = document.getElementById('journal-weather-input');
+  const emptyOrLegacyLoc = (val) => !val || /^(Jakarta|Jakarta Timur|Depok|Bogor),\s*ID$/i.test(val.trim());
+
+  let changed = false;
+  if (locInput && (forceOverwrite || emptyOrLegacyLoc(locInput.value))) {
+    locInput.value = locationName;
+    changed = true;
+  }
+  if (wxInput && weatherDesc && (forceOverwrite || !wxInput.value || wxInput.value.includes('Berawan'))) {
+    wxInput.value = weatherDesc;
+    changed = true;
+  }
+  if (forceOverwrite && changed) {
     saveJournal();
   }
-
-  playHapticSound('check');
-  showToast(`✓ Lokasi berhasil diatur ke: ${found.name}`);
-  closeWeatherModal();
 }
 
-function applyDetectedLocation(cityName, lat, lon, statusEl, btn, sourceLabel) {
-  cityName = formatIndonesianAdminName(cityName) || 'Depok';
-  localStorage.setItem('journal_user_location', JSON.stringify({ lat, lon, cityName, userChosen: true }));
-  fetchWeather(lat, lon, cityName);
-
-  const locInput = document.getElementById('journal-location-input');
-  if (locInput && currentDate === getTodayDate()) {
-    locInput.value = `${cityName}, ID`;
-    saveJournal();
-  }
-
-  if (statusEl) statusEl.textContent = `✓ Wilayah (${sourceLabel}): ${cityName}`;
-  if (btn) btn.style.opacity = '1';
-  playHapticSound('check');
-  showToast(`✓ Lokasi terdeteksi: ${cityName}`);
-  setTimeout(closeWeatherModal, 450);
-}
-
-async function detectLocationAuto() {
-  const statusEl = document.getElementById('gps-detect-status');
-  const btn = document.getElementById('btn-detect-gps-auto');
-
-  if (statusEl) statusEl.textContent = '🛰️ Menghubungkan ke sensor GPS & jaringan...';
-  if (btn) btn.style.opacity = '0.7';
-
-  let hasResponded = false;
-
-  // Step 1: Try GPS first (if browser supports and user allows)
-  if (navigator.geolocation) {
-    const gpsTimer = setTimeout(async () => {
-      if (!hasResponded) {
-        hasResponded = true;
-        if (statusEl) statusEl.textContent = '🌐 Menggunakan deteksi jaringan IP publik...';
-        await fallbackIpDetection(statusEl, btn);
-      }
-    }, 3500);
-
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        if (hasResponded) return;
-        hasResponded = true;
-        clearTimeout(gpsTimer);
-
-        const lat = pos.coords.latitude;
-        const lon = pos.coords.longitude;
-        if (statusEl) statusEl.textContent = '🔍 Mencari nama wilayah dari koordinat GPS...';
-
-        let cityName = await resolveCityName(lat, lon);
-        if (!cityName) cityName = findNearestPresetCity(lat, lon);
-        cityName = cityName || 'Depok';
-
-        applyDetectedLocation(cityName, lat, lon, statusEl, btn, 'GPS');
-      },
-      async (err) => {
-        if (hasResponded) return;
-        hasResponded = true;
-        clearTimeout(gpsTimer);
-        if (statusEl) statusEl.textContent = '🌐 Menggunakan deteksi jaringan IP publik...';
-        await fallbackIpDetection(statusEl, btn);
-      },
-      { enableHighAccuracy: true, timeout: 3000, maximumAge: 60000 }
-    );
-  } else {
-    await fallbackIpDetection(statusEl, btn);
-  }
-}
-
-async function fallbackIpDetection(statusEl, btn) {
-  // 1. Try our backend proxy
-  try {
-    const res = await fetch(`${API_BASE}/api/detect-location`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.city) {
-        applyDetectedLocation(data.city, data.lat, data.lon, statusEl, btn, 'Jaringan');
-        return;
-      }
-    }
-  } catch (e) {}
-
-  // 2. Try direct client-side ip-api.com
-  try {
-    const res = await fetch('http://ip-api.com/json/');
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.status === 'success' && data.city) {
-        applyDetectedLocation(data.city, data.lat || -6.4025, data.lon || 106.7942, statusEl, btn, 'Jaringan IP');
-        return;
-      }
-    }
-  } catch (e) {}
-
-  // 3. Try ipwho.is
-  try {
-    const res = await fetch('https://ipwho.is/');
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.city) {
-        applyDetectedLocation(data.city, data.latitude || -6.4025, data.longitude || 106.7942, statusEl, btn, 'Jaringan IP');
-        return;
-      }
-    }
-  } catch (e) {}
-
-  // 4. Fallback to Depok
-  applyDetectedLocation('Depok', -6.4025, 106.7942, statusEl, btn, 'Default');
-}
-
-async function searchCustomCity() {
-  const inputEl = document.getElementById('loc-search-input');
-  if (!inputEl || !inputEl.value.trim()) return;
-
-  const query = inputEl.value.trim();
-  const statusEl = document.getElementById('gps-detect-status');
-  if (statusEl) statusEl.textContent = `🔍 Mencari "${query}"...`;
-
-  // 1. Check presets first
-  const found = INDONESIA_PRESET_CITIES.find(c => 
-    c.name.toLowerCase() === query.toLowerCase() ||
-    c.name.toLowerCase().startsWith(query.toLowerCase()) ||
-    query.toLowerCase().startsWith(c.name.toLowerCase())
-  );
-  if (found) {
-    selectPresetCity(found.name);
-    return;
-  }
-
-  // 2. Open-Meteo Global Geocoding Search
-  try {
-    const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=5&language=id&format=json`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.results && data.results.length > 0) {
-        // Prioritize Indonesia result if available
-        const item = data.results.find(r => r.country_code === 'ID') || data.results[0];
-        const lat = item.latitude;
-        const lon = item.longitude;
-        let name = formatIndonesianAdminName(item.name);
-
-        if (item.admin2 && /Jakarta\s*(Timur|Selatan|Barat|Pusat|Utara)/i.test(item.admin2)) {
-          const match = item.admin2.match(/Jakarta\s*(Timur|Selatan|Barat|Pusat|Utara)/i);
-          name = match[0];
-        }
-
-        localStorage.setItem('journal_user_location', JSON.stringify({ lat, lon, cityName: name }));
-        fetchWeather(lat, lon, name);
-
-        // Sync to open journal location input if editing today
-        const locInput = document.getElementById('journal-location-input');
-        if (locInput && currentDate === getTodayDate()) {
-          locInput.value = `${name}, ID`;
-          saveJournal();
-        }
-
-        playHapticSound('check');
-        showToast(`✓ Lokasi diatur ke: ${name}`);
-        closeWeatherModal();
-        return;
-      }
-    }
-  } catch (e) {}
-
-  // 3. Fallback
-  liveWeatherString = `${query}, ID • 29°C — Sebagian Berawan`;
-  const weatherEl = document.getElementById('weather-display');
-  if (weatherEl) weatherEl.textContent = liveWeatherString;
-  const dashWeather = document.getElementById('dash-weather-inline');
-  if (dashWeather) dashWeather.textContent = `📍 ${liveWeatherString}`;
-  localStorage.setItem('journal_user_location', JSON.stringify({ lat: -6.2250, lon: 106.9004, cityName: query }));
-  showToast(`✓ Lokasi diatur ke: ${query}`);
-  closeWeatherModal();
-}
-
-async function autoDetectLocationSilently() {
-  const saved = localStorage.getItem('journal_user_location');
-  if (saved) {
-    try {
-      const p = JSON.parse(saved);
-      if (p.userChosen && p.cityName !== 'Jakarta Timur') {
-        fetchWeather(p.lat, p.lon, p.cityName);
-        return;
-      }
-    } catch (e) {}
-  }
-
-  // 1. Try backend /api/detect-location
-  try {
-    const res = await fetch(`${API_BASE}/api/detect-location`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.city) {
-        const name = formatIndonesianAdminName(data.city);
-        const lat = data.lat || -6.4025;
-        const lon = data.lon || 106.7942;
-        localStorage.setItem('journal_user_location', JSON.stringify({ lat, lon, cityName: name, autoDetected: true }));
-        fetchWeather(lat, lon, name);
-        return;
-      }
-    }
-  } catch (e) {}
-
-  // 2. Try direct ip-api.com
-  try {
-    const res = await fetch('http://ip-api.com/json/');
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.status === 'success' && data.city) {
-        const name = formatIndonesianAdminName(data.city);
-        const lat = data.lat || -6.4025;
-        const lon = data.lon || 106.7942;
-        localStorage.setItem('journal_user_location', JSON.stringify({ lat, lon, cityName: name, autoDetected: true }));
-        fetchWeather(lat, lon, name);
-        return;
-      }
-    }
-  } catch (e) {}
-
-  // 3. Ultimate Depok default if detection failed
-  fetchWeather(-6.4025, 106.7942, 'Depok');
-}
-
-function fetchWeather(lat, lon, cityName) {
+/**
+ * Ambil data cuaca terkini dari /api/weather untuk koordinat tertentu & perbarui UI.
+ * Format (Opsi A): "Tanah Sareal, Bogor • 29°C — Gerimis Sedang"
+ */
+function fetchWeather(lat, lon, locationName, forceEntrySync = false) {
   const weatherEl = document.getElementById('weather-display');
   const dashWeather = document.getElementById('dash-weather-inline');
 
-  // 1. Load from localStorage if not provided
-  let isCustom = false;
-  if (lat === undefined || lon === undefined) {
-    const saved = localStorage.getItem('journal_user_location');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (parsed.cityName && (parsed.cityName !== 'Jakarta Timur' || parsed.userChosen)) {
-          lat = parsed.lat;
-          lon = parsed.lon;
-          cityName = parsed.cityName;
-          isCustom = true;
-        }
-      } catch (e) {}
+  if (lat === undefined || lon === undefined || !locationName) {
+    const cached = _getValidLocationCache();
+    if (!cached) {
+      return detectAndUpdateLocation(true);
     }
+    lat = cached.lat;
+    lon = cached.lon;
+    locationName = cached.cityName;
   }
 
-  // 2. If no saved location yet, detect silently once instead of firing duplicate Depok request
-  if (lat === undefined || lon === undefined || !cityName || (!isCustom && cityName === 'Jakarta Timur')) {
-    autoDetectLocationSilently();
-    return;
-  }
+  const displayLoc = String(locationName).replace(/,\s*ID$/i, '').trim();
 
-  fetch(`${API_BASE}/api/weather?lat=${lat}&lon=${lon}`)
+  return fetch(`${API_BASE}/api/weather?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`)
     .then(r => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
@@ -1177,45 +948,136 @@ function fetchWeather(lat, lon, cityName) {
     .then(data => {
       const temp = data.temp_c !== undefined ? `${data.temp_c}°C` : '28°C';
       const desc = data.weather_description || 'Cerah Berawan';
-      liveWeatherString = `${cityName}, ID • ${temp} — ${desc}`;
+      const wxText = `${temp} — ${desc}`;
+      liveWeatherString = `${displayLoc} • ${wxText}`;
+
       if (weatherEl) weatherEl.textContent = liveWeatherString;
       if (dashWeather) dashWeather.textContent = `📍 ${liveWeatherString}`;
-
-      // Update current banner in modal if open
-      const curDisp = document.getElementById('loc-current-display');
-      if (curDisp) curDisp.textContent = liveWeatherString;
-
-      // Sync to editor inputs if open today
-      const locInput = document.getElementById('journal-location-input');
-      const wxInput = document.getElementById('journal-weather-input');
-      if (locInput && currentDate === getTodayDate() && (!locInput.value || locInput.value === 'Jakarta, ID' || locInput.value === 'Jakarta Timur, ID' || locInput.value === 'Depok, ID')) {
-        locInput.value = `${cityName}, ID`;
-      }
-      if (wxInput && currentDate === getTodayDate() && (!wxInput.value || wxInput.value.includes('Berawan'))) {
-        wxInput.value = `${temp} — ${desc}`;
-      }
+      _syncWeatherToTodayEntry(displayLoc, wxText, forceEntrySync);
     })
     .catch(err => {
       console.warn('Weather fetch error:', err);
-      liveWeatherString = `${cityName}, ID • 28°C — Cerah Berawan`;
+      const fallbackWx = '28°C — Cerah Berawan';
+      liveWeatherString = `${displayLoc} • ${fallbackWx}`;
       if (weatherEl) weatherEl.textContent = liveWeatherString;
       if (dashWeather) dashWeather.textContent = `📍 ${liveWeatherString}`;
     });
 }
 
+/**
+ * Simpan koordinat & nama wilayah ke cache, ambil cuaca terbaru, dan tampilkan notifikasi.
+ */
+async function _applyLocation(lat, lon, locationName, source, silent = false, permissionDenied = false) {
+  const cleanName = String(locationName || 'Bogor').replace(/,\s*ID$/i, '').trim();
+  localStorage.setItem('journal_user_location', JSON.stringify({
+    lat,
+    lon,
+    cityName: cleanName,
+    source,
+    updatedAt: Date.now(),
+    v: 2
+  }));
+
+  await fetchWeather(lat, lon, cleanName, !silent);
+
+  if (!silent) {
+    playHapticSound('check');
+    if (permissionDenied) {
+      showToast(`⚠️ Izin GPS ditolak — memakai lokasi jaringan: ${liveWeatherString}`);
+    } else if (source === 'Jaringan' || source === 'Default') {
+      showToast(`🌐 ${liveWeatherString} (perkiraan jaringan)`);
+    } else {
+      showToast(`📍 ${liveWeatherString}`);
+    }
+  }
+}
+
+/** Fallback: deteksi wilayah level kota via IP melalui backend proxy. */
+async function _fallbackToIpDetect(silent = false, permissionDenied = false) {
+  try {
+    const res = await fetch(`${API_BASE}/api/detect-location`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.city) {
+        const lat = data.lat || -6.4025;
+        const lon = data.lon || 106.7942;
+        const name = formatIndonesianAdminName(data.city) || 'Bogor';
+        await _applyLocation(lat, lon, name, 'Jaringan', silent, permissionDenied);
+        return;
+      }
+    }
+  } catch (e) {}
+
+  await _applyLocation(-6.5971, 106.8060, 'Bogor', 'Default', silent, permissionDenied);
+}
+
+/**
+ * Deteksi lokasi via GPS browser → reverse geocode (sampai kecamatan) → cuaca terkini.
+ * @param {boolean} silent - true saat startup tanpa klik user.
+ */
+async function detectAndUpdateLocation(silent = false) {
+  if (isDetectingLocation) return;
+  isDetectingLocation = true;
+  if (!silent) _setWeatherLoading(true);
+
+  try {
+    if (navigator.geolocation) {
+      const coords = await new Promise((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve({ ok: true, lat: pos.coords.latitude, lon: pos.coords.longitude }),
+          (err) => resolve({ ok: false, errorCode: err ? err.code : 0, message: err ? err.message : '' }),
+          {
+            enableHighAccuracy: true,
+            timeout: silent ? 6000 : 10000,
+            maximumAge: silent ? 120000 : 0
+          }
+        );
+      });
+
+      if (coords.ok) {
+        if (!silent) {
+          const weatherEl = document.getElementById('weather-display');
+          if (weatherEl) weatherEl.textContent = 'Mengenali kecamatan & cuaca...';
+        }
+        const locationName = await resolveLocationName(coords.lat, coords.lon);
+        await _applyLocation(coords.lat, coords.lon, locationName, 'GPS', silent, false);
+        return;
+      }
+
+      console.warn('Geolocation unavailable, fallback to IP:', coords.errorCode, coords.message);
+      await _fallbackToIpDetect(silent, coords.errorCode === 1);
+      return;
+    }
+
+    await _fallbackToIpDetect(silent, false);
+  } finally {
+    if (!silent) _setWeatherLoading(false);
+    isDetectingLocation = false;
+  }
+}
+
+/** Dipanggil saat user klik pill cuaca di header / dashboard. Selalu refresh GPS baru. */
+function refreshLocationWeather() {
+  detectAndUpdateLocation(false);
+}
+
+/** Salin lokasi & cuaca terkini dari header ke form catatan jurnal yang sedang dibuka. */
 function applyLiveWeatherToEntry() {
   const locInput = document.getElementById('journal-location-input');
   const wxInput = document.getElementById('journal-weather-input');
-  if (liveWeatherString.includes('•')) {
+  if (liveWeatherString.includes('•') && !liveWeatherString.includes('Memuat') && !liveWeatherString.includes('Mendeteksi')) {
     const parts = liveWeatherString.split('•');
     if (locInput) locInput.value = parts[0].trim();
-    if (wxInput) wxInput.value = parts[1].trim();
+    if (wxInput) wxInput.value = parts.slice(1).join('•').trim();
+    playHapticSound('check');
+    showToast('✓ Lokasi & cuaca terkini disalin ke catatan');
   } else {
-    if (locInput) locInput.value = 'Jakarta, ID';
-    if (wxInput) wxInput.value = '28°C Berawan';
+    refreshLocationWeather();
+    return;
   }
   saveJournal();
 }
+
 
 // ─── SECTION 6: GUIDED PROMPT JOURNAL LOAD / SAVE ─────────────
 
@@ -4276,11 +4138,6 @@ document.addEventListener('keydown', (e) => {
 
   // ESC key handler: first closes any open modal or slide-over drawer, or returns to dashboard
   if (e.key === 'Escape') {
-    const weatherModal = document.getElementById('modal-weather-location');
-    if (weatherModal && !weatherModal.classList.contains('hidden')) {
-      closeWeatherModal();
-      return;
-    }
     const comicModal = document.getElementById('modal-comic');
     if (comicModal && !comicModal.classList.contains('hidden')) {
       closeComicModal();

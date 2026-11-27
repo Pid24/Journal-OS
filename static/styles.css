@@ -351,6 +351,19 @@ html, body {
   font-size: 0.85rem;
 }
 
+#dash-weather-inline {
+  transition: color 0.15s ease, opacity 0.15s ease;
+}
+
+#dash-weather-inline:hover {
+  color: var(--text-main);
+}
+
+#dash-weather-inline.loading {
+  opacity: 0.75;
+  cursor: wait !important;
+}
+
 /* Right: Subtle Status, Clock & Icon Actions */
 .header-right {
   display: flex;
@@ -6370,172 +6383,6 @@ html, body {
 
 .sos-text strong {
   color: var(--text-main);
-}
-
-/* ============================================================
-   WEATHER LOCATION MODAL STYLES
-   ============================================================ */
-.location-current-banner {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-}
-
-.loc-pin-icon {
-  font-size: 1.25rem;
-}
-
-.loc-current-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.loc-current-label {
-  font-size: 0.7rem;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 600;
-}
-
-.loc-current-val {
-  font-size: 0.95rem;
-  color: var(--text-main);
-}
-
-.btn-detect-gps-primary {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 10px 16px;
-  background: var(--accent-subtle);
-  border: 1px solid var(--accent-primary);
-  color: var(--accent-primary);
-  border-radius: var(--radius-md);
-  font-family: var(--font-sans);
-  font-size: 0.85rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.btn-detect-gps-primary:hover {
-  background: var(--accent-primary);
-  color: #ffffff;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.25);
-}
-
-.gps-detect-status {
-  font-size: 0.73rem;
-  color: var(--text-muted);
-  text-align: center;
-  margin-top: 6px;
-  min-height: 18px;
-}
-
-.modal-divider-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-  margin: 12px 0 14px;
-}
-
-.modal-divider-row::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: var(--border-light);
-  z-index: 1;
-}
-
-.modal-divider-row span {
-  position: relative;
-  z-index: 2;
-  background: var(--bg-surface);
-  padding: 0 12px;
-  font-size: 0.72rem;
-  color: var(--text-muted);
-}
-
-.city-preset-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-  gap: 8px;
-}
-
-.city-preset-chip {
-  padding: 7px 10px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  font-family: var(--font-sans);
-  font-size: 0.78rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.city-preset-chip:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-focus);
-  color: var(--text-main);
-  transform: translateY(-1px);
-}
-
-.city-preset-chip.active {
-  background: var(--accent-subtle);
-  border-color: var(--accent-primary);
-  color: var(--accent-primary);
-}
-
-#modal-weather-location .comic-modal-card {
-  max-width: 530px;
-  max-height: 88vh;
-}
-
-#modal-weather-location .comic-modal-body {
-  overflow-y: auto;
-  max-height: calc(88vh - 135px);
-  padding: 16px 20px;
-  scrollbar-width: thin;
-}
-
-.loc-section-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.73rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
-  margin-bottom: 8px;
-}
-
-.city-preset-grid.sub-grid {
-  grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
-  gap: 6px;
-}
-
-.city-preset-grid.sub-grid .city-preset-chip {
-  padding: 5px 8px;
-  font-size: 0.74rem;
 }
 
 /* ============================================================
