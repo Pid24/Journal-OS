@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=20261127_2">
+  <link rel="stylesheet" href="/static/styles.css?v=20261127_3">
 </head>
 <body>
 
@@ -167,6 +167,12 @@
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
         </span>
         <span class="nav-item-label">Tracker Komik</span>
+      </button>
+      <button type="button" class="nav-item" data-view="career" onclick="switchView('career')">
+        <span class="nav-item-icon">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+        </span>
+        <span class="nav-item-label">Roadmap Karier</span>
       </button>
       <button type="button" class="nav-item" data-view="health" onclick="switchView('health')">
         <span class="nav-item-icon">
@@ -727,6 +733,33 @@
 
     </div><!-- end #editor-view -->
     </div><!-- end #view-journal -->
+
+    <!-- ═══════════════ PAGE 2.5: ROADMAP KARIER & MASA DEPAN ═══════════════ -->
+    <div id="view-career" class="app-view hidden">
+      <div class="page-container career-page-container">
+        <!-- Page Header -->
+        <div class="page-header">
+          <div class="page-title-group">
+            <div class="page-title-row">
+              <span class="page-title-icon">🧭</span>
+              <div>
+                <h1 class="page-title">Roadmap Karier &amp; Masa Depan</h1>
+                <p class="page-subtitle">Kompas terarah menyamping: Fondasi (0–6 Bln) ➔ Titik Cabang + Pros/Cons (Thn 1–2) ➔ Akselerasi &amp; Visi (Thn 3–5)</p>
+              </div>
+            </div>
+          </div>
+          <div class="page-header-actions" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+            <span class="career-eval-pill" id="career-eval-pill">⏱️ Evaluasi Pivot: Mei 2027</span>
+            <span class="career-active-pill" id="career-active-branch-badge">🔥 Aktif: Fase 1 (Fondasi)</span>
+          </div>
+        </div>
+
+        <!-- Horizontal Flowchart & Career Roadmap Content (Rendered dynamically by JS) -->
+        <div id="career-roadmap-root" class="career-roadmap-root">
+          <!-- Populated by renderCareerRoadmap() -->
+        </div>
+      </div>
+    </div>
 
     <!-- ═══════════════ PAGE 3: ROADMAP KESEHATAN (HEALTH HUB) ═══════════════ -->
     <div id="view-health" class="app-view hidden">
@@ -1741,6 +1774,6 @@
   <button type="button" class="toast-action-btn" id="toast-action-btn" onclick="openBankTaskModal()">Lihat Bank</button>
 </div>
 
-<script src="/static/app.js?v=20261127_2" defer></script>
+<script src="/static/app.js?v=20261127_3" defer></script>
 </body>
 </html>

@@ -27,6 +27,7 @@ from database import (
     delete_journal_db,
     delete_pmo_relapse_db,
     get_all_ibadah_db,
+    get_career_roadmap_db,
     get_comics_db,
     get_health_roadmap_db,
     get_ibadah_db,
@@ -39,6 +40,7 @@ from database import (
     init_db,
     list_journals_db,
     log_pmo_relapse_db,
+    save_career_roadmap_db,
     save_comic_db,
     save_health_roadmap_db,
     save_ibadah_db,
@@ -47,6 +49,7 @@ from database import (
     save_tasks_db,
     save_wishlist_db,
     search_journals_db,
+    toggle_career_item_db,
     toggle_health_item_db,
     update_comic_chapter_db,
     update_pmo_clean_since_db,
@@ -693,6 +696,39 @@ async def toggle_roadmap_item(payload: Dict[str, Any] = Body(...)):
             except Exception:
                 pass
         return {"saved": ok, "item_id": item_id}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+# ---------------------------------------------------------------------------
+# Career & Life Roadmap API (SQLite Powered)
+# ---------------------------------------------------------------------------
+
+@app.get("/api/career-roadmap")
+async def get_career_roadmap():
+    try:
+        return get_career_roadmap_db()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/career-roadmap")
+async def save_career_roadmap(payload: Dict[str, Any] = Body(...)):
+    try:
+        saved = save_career_roadmap_db(payload)
+        return {"saved": True, "data": saved}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/career-roadmap/toggle")
+async def toggle_career_roadmap_item(payload: Dict[str, Any] = Body(...)):
+    item_id = payload.get("item_id")
+    if not item_id:
+        raise HTTPException(status_code=400, detail="item_id required")
+    try:
+        updated = toggle_career_item_db(item_id)
+        return {"saved": True, "item_id": item_id, "data": updated}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 

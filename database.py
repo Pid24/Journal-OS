@@ -1304,3 +1304,226 @@ def update_pmo_clean_since_db(clean_since_iso: str) -> None:
             INSERT OR REPLACE INTO app_settings (key, value, updated_at)
             VALUES ('pmo_clean_since', ?, ?)
         """, (clean_since_iso, now_iso))
+
+
+# ===========================================================================
+# CAREER & LIFE ROADMAP REPOSITORY
+# ===========================================================================
+
+DEFAULT_CAREER_ROADMAP: Dict[str, Any] = {
+    "active_branch": "fase1",
+    "eval_deadline": "Mei 2027",
+    "qa_apps_this_week": 0,
+    "qa_apps_target": 3,
+    "cpns_best_score": 0,
+    "cpns_target_score": 450,
+    "vision_3_5": [
+        {
+            "key": "career_fin",
+            "icon": "💼",
+            "title": "Karier & Finansial",
+            "text": "Punya pekerjaan tetap dengan income stabil dan terus bertumbuh (baik jalur ASN IT maupun Senior QA / Developer di swasta)."
+        },
+        {
+            "key": "lifestyle_mental",
+            "icon": "🕌",
+            "title": "Gaya Hidup & Mental",
+            "text": "Pola ibadah dan habit harian stabil, bebas siklus relapse PMO, dan tidak lagi hidup dalam kecemasan status nganggur."
+        },
+        {
+            "key": "personal_target",
+            "icon": "🚗",
+            "title": "Target Personal",
+            "text": "Dana darurat aman dan target konkret (Toyota 86 matic modif rapi ala Kanata) dieksekusi dengan hitungan finansial sehat."
+        }
+    ],
+    "phase1": {
+        "title": "Fase 1: Fondasi & Pembuktian",
+        "period": "0–6 Bulan (Des 2026 – Mei 2027)",
+        "focus": "Membangun daya tawar tanpa burnout sebelum titik evaluasi 6 bulan.",
+        "action_items": [
+            {
+                "id": "c_p1_toafl",
+                "category": "Portofolio QA",
+                "text": "Buat 1 dokumen Test Case & Bug Report dari proyek CBT TOAFL (Minggu 1–2)",
+                "done": False
+            },
+            {
+                "id": "c_p1_lamar",
+                "category": "Lamaran QA",
+                "text": "Lamar santai ke 2–3 lowongan Jr QA Manual per minggu setelah portofolio jadi",
+                "done": False
+            },
+            {
+                "id": "c_p1_cpns",
+                "category": "CPNS 2026/2027",
+                "text": "Belajar terukur 1–2 jam fokus setiap hari (manfaatkan les & Web CPNS buatanmu)",
+                "done": False
+            },
+            {
+                "id": "c_p1_to380",
+                "category": "Target SKD 1",
+                "text": "Tembus skor Try Out SKD tahap awal: 380–400",
+                "done": False
+            },
+            {
+                "id": "c_p1_to420",
+                "category": "Target SKD 2",
+                "text": "Naikkan skor Try Out SKD tahap matang: 420–450+",
+                "done": False
+            }
+        ],
+        "daily_anchors": [
+            "Pertahankan sholat 5 waktu penuh",
+            "Jaga streak bebas PMO di jam rawan (pagi & sore)",
+            "Lanjutkan latihan nyetir matic secara rutin"
+        ]
+    },
+    "branches": [
+        {
+            "id": "cabang_a",
+            "icon": "🏛️",
+            "badge": "Jalur Stabilitas",
+            "title": "Cabang A — Lulus CPNS",
+            "subtitle": "ASN IT / Pranata Komputer",
+            "steps": [
+                "Tahun 1: Fokus adaptasi di instansi (Pranata Komputer), selesaikan masa CPNS hingga 100% PNS, dan rapikan alur keuangan bulanan.",
+                "Tahun 2: Cashflow aman — sisihkan tabungan khusus aset/mobil dan tetap asah skill teknis (atau freelance ringan yang legal di luar jam kerja) supaya kemampuan IT tidak tumpul."
+            ],
+            "pros": [
+                "Keamanan kerja sangat tinggi (risiko PHK nyaris nol).",
+                "Penghasilan, tunjangan, & jaminan pensiun stabil tiap bulan.",
+                "Pengajuan kredit bank & aset jangka panjang jauh lebih mudah.",
+                "Jam kerja terstruktur sehingga lebih mudah menjaga ritme ibadah & keluarga."
+            ],
+            "cons": [
+                "Kenaikan gaji cenderung flat/terikat aturan (lebih lambat dibanding swasta).",
+                "Birokrasi & ritme instansi bisa terasa kaku atau lambat.",
+                "Skill teknis IT modern berisiko tumpul jika instansi minim proyek tech.",
+                "Aturan kepegawaian ketat membatasi proyek sampingan."
+            ]
+        },
+        {
+            "id": "cabang_b",
+            "icon": "🧪",
+            "badge": "Pertumbuhan Cepat",
+            "title": "Cabang B — Swasta QA",
+            "subtitle": "Junior Manual ➔ QA Automation",
+            "steps": [
+                "Tahun 1: Masuk sebagai Junior QA Manual. Kuasai alur kerja tim, test management, dan API testing pakai Postman sampai benar-benar matang.",
+                "Tahun 2: Naik kelas ke QA Automation (Postman Scripts, Playwright, atau Cypress). Nilai jual & gajimu akan melompat jauh."
+            ],
+            "pros": [
+                "Pintu masuk paling realistis untuk bangkit dari gap nganggur >1 tahun.",
+                "Persaingan pelamar lebih longgar dibanding posisi Developer murni.",
+                "Lompatan gaji saat naik ke QA Automation bisa melampaui gaji awal ASN.",
+                "Skill teknis industri terus terpakai & portofolio profesional terus bertumbuh."
+            ],
+            "cons": [
+                "Rentan masa probation, sistem kontrak, atau efisiensi/PHK perusahaan swasta.",
+                "Potensi lembur dan tekanan mental saat jadwal rilis aplikasi mepet.",
+                "Wajib konsisten belajar coding/automation di Tahun 2 agar karier tidak mentok di Manual."
+            ]
+        },
+        {
+            "id": "cabang_c",
+            "icon": "💻",
+            "badge": "Emergency Pivot (6 Bln)",
+            "title": "Cabang C — Pivot Developer",
+            "subtitle": "Jr Backend / Full-Stack Dev + Freelance",
+            "steps": [
+                "Jika dalam 6 bulan (s.d. Mei 2027) keduanya belum tembus: buka keran lamaran ke Junior Backend / Full-Stack Dev bermodal pengalaman 1,5 tahun (Next.js, Laravel, MySQL).",
+                "Ambil proyek freelance kecil untuk jaga cashflow & ritme kerja sambil evaluasi tes sebelumnya. Setelah dapat kerja tetap, tetap bisa geser ke QA atau ikut CPNS lagi dengan mental tenang."
+            ],
+            "pros": [
+                "Langsung memutus status nganggur & memutar cashflow secepat mungkin.",
+                "Memanfaatkan modal pengalaman 1,5 tahun yang sudah dimiliki (Next.js, Laravel, MySQL).",
+                "Menjaga mental tetap stabil sambil tetap membuka pintu ke QA atau CPNS berikutnya."
+            ],
+            "cons": [
+                "Persaingan pelamar level Junior Developer saat ini sangat padat (crowded).",
+                "Perlu pemanasan intensif lagi untuk live coding test, Git workflow, & logic backend.",
+                "Pendapatan awal freelance atau software house kecil bisa fluktuatif."
+            ]
+        }
+    ],
+    "phase3": {
+        "title": "Fase 3: Akselerasi & Realisasi",
+        "period": "Tahun 3 – Tahun 5",
+        "paths": [
+            {
+                "icon": "🚀",
+                "label": "Di Jalur Swasta",
+                "text": "Berada di level Mid–Senior (QA Automation / Software Engineer). Penghasilan kuat untuk membangun dana darurat, investasi, dan membeli Toyota 86 matic secara terencana."
+            },
+            {
+                "icon": "🏛️",
+                "label": "Di Jalur PNS",
+                "text": "Pangkat & tunjangan kinerja naik stabil. Fokus menjaga integritas kerja, membangun aset/tabungan jangka panjang, dan menikmati hasil kedisiplinan sejak fase awal."
+            }
+        ]
+    },
+    "matrix": [
+        {
+            "condition": "CPNS Lulus",
+            "branch": "Cabang A (ASN IT)",
+            "focus": "Adaptasi instansi, amankan status 100%, atur tabungan aset"
+        },
+        {
+            "condition": "CPNS Gagal, QA Masuk",
+            "branch": "Cabang B (Swasta QA)",
+            "focus": "Matangkan QA Manual (Thn 1) ➔ Upgrade ke QA Automation (Thn 2)"
+        },
+        {
+            "condition": "Keduanya Belum Tembus (6 Bln)",
+            "branch": "Cabang C (Pivot Dev)",
+            "focus": "Lamar Jr Web/Backend Dev + freelance demi cashflow cepat"
+        }
+    ],
+    "notes": ""
+}
+
+
+def get_career_roadmap_db() -> Dict[str, Any]:
+    """Retrieve career roadmap from app_settings, seeding default if missing."""
+    now_iso = datetime.now().isoformat()
+    with get_db() as con:
+        row = con.execute("SELECT value FROM app_settings WHERE key = 'career_roadmap'").fetchone()
+        if not row:
+            con.execute("""
+                INSERT OR REPLACE INTO app_settings (key, value, updated_at)
+                VALUES ('career_roadmap', ?, ?)
+            """, (_dump_val(DEFAULT_CAREER_ROADMAP), now_iso))
+            return json.loads(json.dumps(DEFAULT_CAREER_ROADMAP))
+
+        data = _load_val(row[0])
+        if not isinstance(data, dict) or not data.get("branches"):
+            return json.loads(json.dumps(DEFAULT_CAREER_ROADMAP))
+        # Ensure any top-level default keys exist
+        for k, v in DEFAULT_CAREER_ROADMAP.items():
+            if k not in data:
+                data[k] = json.loads(json.dumps(v))
+        return data
+
+
+def save_career_roadmap_db(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Save career roadmap atomically to app_settings."""
+    now_iso = datetime.now().isoformat()
+    with get_db() as con:
+        con.execute("""
+            INSERT OR REPLACE INTO app_settings (key, value, updated_at)
+            VALUES ('career_roadmap', ?, ?)
+        """, (_dump_val(payload), now_iso))
+    return payload
+
+
+def toggle_career_item_db(item_id: str) -> Dict[str, Any]:
+    """Toggle completion status of a Phase 1 action item in the career roadmap."""
+    data = get_career_roadmap_db()
+    phase1 = data.get("phase1", {})
+    for item in phase1.get("action_items", []):
+        if item.get("id") == item_id:
+            item["done"] = not bool(item.get("done"))
+            break
+    save_career_roadmap_db(data)
+    return data

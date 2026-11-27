@@ -341,7 +341,7 @@ function switchView(viewName, params = {}) {
   const app = document.getElementById('app');
 
   // Handle wide view layout for spacious hubs
-  if (viewName === 'health' || viewName === 'prayers' || viewName === 'wishlist' || viewName === 'bank' || viewName === 'comics') {
+  if (viewName === 'career' || viewName === 'health' || viewName === 'prayers' || viewName === 'wishlist' || viewName === 'bank' || viewName === 'comics') {
     if (app) app.classList.add('view-expanded');
   } else {
     if (app && isRightSidebarVisible) {
@@ -367,6 +367,9 @@ function switchView(viewName, params = {}) {
   } else if (viewName === 'comics') {
     initHeader();
     loadComics();
+  } else if (viewName === 'career') {
+    initHeader();
+    loadCareerRoadmap();
   } else if (viewName === 'health') {
     initHeader();
     loadHealthRoadmap();
@@ -4225,7 +4228,7 @@ document.addEventListener('keydown', (e) => {
       return;
     }
 
-    if (['health', 'prayers', 'wishlist', 'bank', 'comics'].includes(currentView)) {
+    if (['career', 'health', 'prayers', 'wishlist', 'bank', 'comics'].includes(currentView)) {
       switchView('dashboard');
       return;
     }
@@ -4565,6 +4568,450 @@ function deleteComic(comicId, title) {
       console.error('deleteComic error:', err);
       showToast('Gagal menghapus komik.');
     });
+}
+
+// ─── SECTION 13.6: CAREER & LIFE ROADMAP (HORIZONTAL FLOWCHART) ─
+
+let careerRoadmapData = null;
+let careerNotesTimer = null;
+
+const DEFAULT_CAREER_ROADMAP_FALLBACK = {
+  active_branch: 'fase1',
+  eval_deadline: 'Mei 2027',
+  qa_apps_this_week: 0,
+  qa_apps_target: 3,
+  cpns_best_score: 0,
+  cpns_target_score: 450,
+  vision_3_5: [
+    {
+      key: 'career_fin',
+      icon: '💼',
+      title: 'Karier & Finansial',
+      text: 'Punya pekerjaan tetap dengan income stabil dan terus bertumbuh (baik jalur ASN IT maupun Senior QA / Developer di swasta).'
+    },
+    {
+      key: 'lifestyle_mental',
+      icon: '🕌',
+      title: 'Gaya Hidup & Mental',
+      text: 'Pola ibadah dan habit harian stabil, bebas siklus relapse PMO, dan tidak lagi hidup dalam kecemasan status nganggur.'
+    },
+    {
+      key: 'personal_target',
+      icon: '🚗',
+      title: 'Target Personal',
+      text: 'Dana darurat aman dan target konkret (Toyota 86 matic modif rapi ala Kanata) dieksekusi dengan hitungan finansial sehat.'
+    }
+  ],
+  phase1: {
+    title: 'Fase 1: Fondasi & Pembuktian',
+    period: '0–6 Bulan (Des 2026 – Mei 2027)',
+    focus: 'Membangun daya tawar tanpa burnout sebelum titik evaluasi 6 bulan.',
+    action_items: [
+      { id: 'c_p1_toafl', category: 'Portofolio QA', text: 'Buat 1 dokumen Test Case & Bug Report dari proyek CBT TOAFL (Minggu 1–2)', done: false },
+      { id: 'c_p1_lamar', category: 'Lamaran QA', text: 'Lamar santai ke 2–3 lowongan Jr QA Manual per minggu setelah portofolio jadi', done: false },
+      { id: 'c_p1_cpns', category: 'CPNS 2026/2027', text: 'Belajar terukur 1–2 jam fokus setiap hari (manfaatkan les & Web CPNS buatanmu)', done: false },
+      { id: 'c_p1_to380', category: 'Target SKD 1', text: 'Tembus skor Try Out SKD tahap awal: 380–400', done: false },
+      { id: 'c_p1_to420', category: 'Target SKD 2', text: 'Naikkan skor Try Out SKD tahap matang: 420–450+', done: false }
+    ],
+    daily_anchors: [
+      'Pertahankan sholat 5 waktu penuh',
+      'Jaga streak bebas PMO di jam rawan (pagi & sore)',
+      'Lanjutkan latihan nyetir matic secara rutin'
+    ]
+  },
+  branches: [
+    {
+      id: 'cabang_a',
+      icon: '🏛️',
+      badge: 'Jalur Stabilitas',
+      title: 'Cabang A — Lulus CPNS',
+      subtitle: 'ASN IT / Pranata Komputer',
+      steps: [
+        'Tahun 1: Fokus adaptasi di instansi (Pranata Komputer), selesaikan masa CPNS hingga 100% PNS, dan rapikan alur keuangan bulanan.',
+        'Tahun 2: Cashflow aman — sisihkan tabungan khusus aset/mobil dan tetap asah skill teknis (atau freelance ringan yang legal di luar jam kerja) supaya kemampuan IT tidak tumpul.'
+      ],
+      pros: [
+        'Keamanan kerja sangat tinggi (risiko PHK nyaris nol).',
+        'Penghasilan, tunjangan, & jaminan pensiun stabil tiap bulan.',
+        'Pengajuan kredit bank & aset jangka panjang jauh lebih mudah.',
+        'Jam kerja terstruktur sehingga lebih mudah menjaga ritme ibadah & keluarga.'
+      ],
+      cons: [
+        'Kenaikan gaji cenderung flat/terikat aturan (lebih lambat dibanding swasta).',
+        'Birokrasi & ritme instansi bisa terasa kaku atau lambat.',
+        'Skill teknis IT modern berisiko tumpul jika instansi minim proyek tech.',
+        'Aturan kepegawaian ketat membatasi proyek sampingan.'
+      ]
+    },
+    {
+      id: 'cabang_b',
+      icon: '🧪',
+      badge: 'Pertumbuhan Cepat',
+      title: 'Cabang B — Swasta QA',
+      subtitle: 'Junior Manual ➔ QA Automation',
+      steps: [
+        'Tahun 1: Masuk sebagai Junior QA Manual. Kuasai alur kerja tim, test management, dan API testing pakai Postman sampai benar-benar matang.',
+        'Tahun 2: Naik kelas ke QA Automation (Postman Scripts, Playwright, atau Cypress). Nilai jual & gajimu akan melompat jauh.'
+      ],
+      pros: [
+        'Pintu masuk paling realistis untuk bangkit dari gap nganggur >1 tahun.',
+        'Persaingan pelamar lebih longgar dibanding posisi Developer murni.',
+        'Lompatan gaji saat naik ke QA Automation bisa melampaui gaji awal ASN.',
+        'Skill teknis industri terus terpakai & portofolio profesional terus bertumbuh.'
+      ],
+      cons: [
+        'Rentan masa probation, sistem kontrak, atau efisiensi/PHK perusahaan swasta.',
+        'Potensi lembur dan tekanan mental saat jadwal rilis aplikasi mepet.',
+        'Wajib konsisten belajar coding/automation di Tahun 2 agar karier tidak mentok di Manual.'
+      ]
+    },
+    {
+      id: 'cabang_c',
+      icon: '💻',
+      badge: 'Emergency Pivot (6 Bln)',
+      title: 'Cabang C — Pivot Developer',
+      subtitle: 'Jr Backend / Full-Stack Dev + Freelance',
+      steps: [
+        'Jika dalam 6 bulan (s.d. Mei 2027) keduanya belum tembus: buka keran lamaran ke Junior Backend / Full-Stack Dev bermodal pengalaman 1,5 tahun (Next.js, Laravel, MySQL).',
+        'Ambil proyek freelance kecil untuk jaga cashflow & ritme kerja sambil evaluasi tes sebelumnya. Setelah dapat kerja tetap, tetap bisa geser ke QA atau ikut CPNS lagi dengan mental tenang.'
+      ],
+      pros: [
+        'Langsung memutus status nganggur & memutar cashflow secepat mungkin.',
+        'Memanfaatkan modal pengalaman 1,5 tahun yang sudah dimiliki (Next.js, Laravel, MySQL).',
+        'Menjaga mental tetap stabil sambil tetap membuka pintu ke QA atau CPNS berikutnya.'
+      ],
+      cons: [
+        'Persaingan pelamar level Junior Developer saat ini sangat padat (crowded).',
+        'Perlu pemanasan intensif lagi untuk live coding test, Git workflow, & logic backend.',
+        'Pendapatan awal freelance atau software house kecil bisa fluktuatif.'
+      ]
+    }
+  ],
+  phase3: {
+    title: 'Fase 3: Akselerasi & Realisasi',
+    period: 'Tahun 3 – Tahun 5',
+    paths: [
+      {
+        icon: '🚀',
+        label: 'Di Jalur Swasta',
+        text: 'Berada di level Mid–Senior (QA Automation / Software Engineer). Penghasilan kuat untuk membangun dana darurat, investasi, dan membeli Toyota 86 matic secara terencana.'
+      },
+      {
+        icon: '🏛️',
+        label: 'Di Jalur PNS',
+        text: 'Pangkat & tunjangan kinerja naik stabil. Fokus menjaga integritas kerja, membangun aset/tabungan jangka panjang, dan menikmati hasil kedisiplinan sejak fase awal.'
+      }
+    ]
+  },
+  matrix: [
+    { condition: 'CPNS Lulus', branch: 'Cabang A (ASN IT)', focus: 'Adaptasi instansi, amankan status 100%, atur tabungan aset' },
+    { condition: 'CPNS Gagal, QA Masuk', branch: 'Cabang B (Swasta QA)', focus: 'Matangkan QA Manual (Thn 1) ➔ Upgrade ke QA Automation (Thn 2)' },
+    { condition: 'Keduanya Belum Tembus (6 Bln)', branch: 'Cabang C (Pivot Dev)', focus: 'Lamar Jr Web/Backend Dev + freelance demi cashflow cepat' }
+  ],
+  notes: ''
+};
+
+function loadCareerRoadmap() {
+  fetch(`${API_BASE}/api/career-roadmap`)
+    .then(r => {
+      if (!r.ok) throw new Error('Career API unavailable');
+      return r.json();
+    })
+    .then(data => {
+      careerRoadmapData = data;
+      try {
+        localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(data));
+      } catch (e) {}
+      renderCareerRoadmap();
+    })
+    .catch(() => {
+      try {
+        const cached = localStorage.getItem('journal_career_roadmap_cache');
+        careerRoadmapData = cached ? JSON.parse(cached) : JSON.parse(JSON.stringify(DEFAULT_CAREER_ROADMAP_FALLBACK));
+      } catch (e) {
+        careerRoadmapData = JSON.parse(JSON.stringify(DEFAULT_CAREER_ROADMAP_FALLBACK));
+      }
+      renderCareerRoadmap();
+    });
+}
+
+function saveCareerRoadmap() {
+  if (!careerRoadmapData) return;
+  try {
+    localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(careerRoadmapData));
+  } catch (e) {}
+
+  fetch(`${API_BASE}/api/career-roadmap`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(careerRoadmapData)
+  }).catch(err => console.warn('saveCareerRoadmap fallback to localStorage:', err));
+}
+
+function renderCareerRoadmap() {
+  const root = document.getElementById('career-roadmap-root');
+  if (!root || !careerRoadmapData) return;
+
+  const data = careerRoadmapData;
+  const phase1 = data.phase1 || {};
+  const branches = data.branches || [];
+  const phase3 = data.phase3 || {};
+  const vision = data.vision_3_5 || [];
+  const matrix = data.matrix || [];
+
+  // Header Pills
+  const evalPill = document.getElementById('career-eval-pill');
+  if (evalPill) evalPill.textContent = `⏱️ Evaluasi Pivot: ${data.eval_deadline || 'Mei 2027'}`;
+
+  const activeBadge = document.getElementById('career-active-branch-badge');
+  if (activeBadge) {
+    const activeMap = {
+      fase1: '🔥 Aktif: Fase 1 (Fondasi)',
+      cabang_a: '🏛️ Jalur Aktif: Cabang A (CPNS)',
+      cabang_b: '🧪 Jalur Aktif: Cabang B (Swasta QA)',
+      cabang_c: '💻 Jalur Aktif: Cabang C (Pivot Dev)'
+    };
+    activeBadge.textContent = activeMap[data.active_branch] || activeMap.fase1;
+  }
+
+  const p1Items = phase1.action_items || [];
+  const p1Done = p1Items.filter(i => i.done).length;
+  const p1Pct = p1Items.length > 0 ? Math.round((p1Done / p1Items.length) * 100) : 0;
+
+  root.innerHTML = `
+    <!-- HORIZONTAL 3-STAGE FLOWCHART -->
+    <div class="career-flow-scroll">
+      <div class="career-flow-grid">
+
+        <!-- STAGE 1: FASE 1 (FONDASI & PEMBUKTIAN) -->
+        <div class="career-stage-col ${data.active_branch === 'fase1' ? 'stage-active' : ''}">
+          <div class="career-stage-header">
+            <div class="career-stage-kicker">
+              <span class="career-stage-tag">TAHAP 1 • SEKARANG</span>
+              <span class="career-stage-period">${escapeHTML(phase1.period || '0–6 Bulan')}</span>
+            </div>
+            <h2 class="career-stage-title">🔥 ${escapeHTML(phase1.title || 'Fase 1: Fondasi & Pembuktian')}</h2>
+            <p class="career-stage-focus">${escapeHTML(phase1.focus || '')}</p>
+          </div>
+
+          <!-- Progress Bar -->
+          <div class="progress-box" style="margin: 0;">
+            <div class="progress-track">
+              <div class="progress-bar-fill" style="width: ${p1Pct}%"></div>
+            </div>
+            <span class="progress-label">${p1Done}/${p1Items.length} Misi Selesai</span>
+          </div>
+
+          <!-- Interactive Mini Trackers -->
+          <div class="career-mini-trackers">
+            <div class="career-tracker-box">
+              <span class="career-tracker-label">📩 Lamaran QA / Mgg</span>
+              <div class="career-tracker-ctrl">
+                <button type="button" class="btn-mini-step" onclick="adjustCareerQaApps(-1)">−</button>
+                <span class="career-tracker-val">${data.qa_apps_this_week || 0} / ${data.qa_apps_target || 3}</span>
+                <button type="button" class="btn-mini-step" onclick="adjustCareerQaApps(1)">+</button>
+              </div>
+            </div>
+            <div class="career-tracker-box">
+              <span class="career-tracker-label">📊 Skor TO Terbaik</span>
+              <div class="career-tracker-ctrl">
+                <input type="number" class="career-score-input" min="0" max="550" value="${data.cpns_best_score || 0}" onchange="updateCareerBestTo(this.value)" title="Isi skor Try Out SKD terbaikmu">
+                <span style="font-size: 0.72rem; color: var(--text-muted);">/ ${data.cpns_target_score || 450}+</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Checklist Misi Fase 1 -->
+          <div class="career-checklist">
+            ${p1Items.map(item => `
+              <div class="career-check-item ${item.done ? 'done' : ''}" onclick="toggleCareerItem('${item.id}')">
+                <div class="modern-checkbox ${item.done ? 'checked' : ''}" style="margin-top: 2px;"></div>
+                <div style="flex: 1; min-width: 0;">
+                  <span class="career-check-cat">${escapeHTML(item.category)}</span>
+                  <div class="career-check-text">${escapeHTML(item.text)}</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <!-- Daily Anchor Box -->
+          <div class="career-anchor-box">
+            <div class="career-anchor-title">⚓ Jangkar Harian (Syarat Mental)</div>
+            <ul class="career-anchor-list">
+              ${(phase1.daily_anchors || []).map(a => `<li>${escapeHTML(a)}</li>`).join('')}
+            </ul>
+          </div>
+        </div>
+
+        <div class="career-flow-arrow" aria-hidden="true">➜</div>
+
+        <!-- STAGE 2: FASE 2 (TITIK CABANG + PROS & CONS) -->
+        <div class="career-stage-col ${['cabang_a', 'cabang_b', 'cabang_c'].includes(data.active_branch) ? 'stage-active' : ''}">
+          <div class="career-stage-header">
+            <div class="career-stage-kicker">
+              <span class="career-stage-tag">TAHAP 2 • TITIK CABANG</span>
+              <span class="career-stage-period">Tahun 1 – Tahun 2</span>
+            </div>
+            <h2 class="career-stage-title">🔀 Pilih Jalur Sesuai Hasil Nyata</h2>
+            <p class="career-stage-focus">Pertimbangkan Pros &amp; Cons tiap cabang agar kamu tidak melangkah buta saat hasil CPNS &amp; swasta keluar.</p>
+          </div>
+
+          <div class="career-branches-stack">
+            ${branches.map(br => {
+              const isAct = data.active_branch === br.id;
+              return `
+                <div class="career-branch-card ${isAct ? 'active-branch' : ''}">
+                  <div class="career-branch-top">
+                    <div class="career-branch-title-wrap">
+                      <span class="career-branch-icon">${br.icon || '🔀'}</span>
+                      <div>
+                        <h3 class="career-branch-name">${escapeHTML(br.title)}</h3>
+                        <span class="career-branch-sub">${escapeHTML(br.subtitle)} • <em>${escapeHTML(br.badge)}</em></span>
+                      </div>
+                    </div>
+                    <button type="button" class="btn-branch-select ${isAct ? 'is-active' : ''}" onclick="selectCareerBranch('${br.id}')">
+                      ${isAct ? '✓ Jalur Aktif' : 'Pilih Jalur'}
+                    </button>
+                  </div>
+
+                  <ul class="career-branch-steps">
+                    ${(br.steps || []).map(s => `<li>${escapeHTML(s)}</li>`).join('')}
+                  </ul>
+
+                  <div class="career-pros-cons">
+                    <div class="career-pros-box">
+                      <div class="pros-cons-heading">✅ PROS (Kelebihan)</div>
+                      <ul class="pros-cons-list">
+                        ${(br.pros || []).map(p => `<li>${escapeHTML(p)}</li>`).join('')}
+                      </ul>
+                    </div>
+                    <div class="career-cons-box">
+                      <div class="pros-cons-heading">⚠️ CONS (Risiko)</div>
+                      <ul class="pros-cons-list">
+                        ${(br.cons || []).map(c => `<li>${escapeHTML(c)}</li>`).join('')}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="career-flow-arrow" aria-hidden="true">➜</div>
+
+        <!-- STAGE 3: FASE 3 & VISI 3-5 TAHUN -->
+        <div class="career-stage-col">
+          <div class="career-stage-header">
+            <div class="career-stage-kicker">
+              <span class="career-stage-tag">TAHAP 3 • NORTH STAR</span>
+              <span class="career-stage-period">${escapeHTML(phase3.period || 'Tahun 3 – Tahun 5')}</span>
+            </div>
+            <h2 class="career-stage-title">🚀 ${escapeHTML(phase3.title || 'Akselerasi & Realisasi Target')}</h2>
+            <p class="career-stage-focus">Puncak buah kedisiplinan dari Fase 1 dan ketepatan eksekusi Fase 2.</p>
+          </div>
+
+          <div class="career-phase3-list">
+            ${(phase3.paths || []).map(p => `
+              <div class="career-phase3-item">
+                <strong>${p.icon || '🎯'} ${escapeHTML(p.label)}</strong>
+                <span>${escapeHTML(p.text)}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="career-vision-box">
+            <div class="career-vision-title">🌟 Visi 3–5 Tahun ke Depan</div>
+            ${vision.map(v => `
+              <div class="career-vision-row">
+                <strong>${v.icon || '•'} ${escapeHTML(v.title)}:</strong> ${escapeHTML(v.text)}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- BOTTOM SECTION: QUICK MATRIX + PERSONAL NOTES -->
+    <div class="career-bottom-grid">
+      <div class="career-matrix-card">
+        <h3 class="career-section-heading">📊 Peta Cepat Jalur &amp; Cadangan</h3>
+        <table class="career-matrix-table">
+          <thead>
+            <tr>
+              <th>Kondisi Nyata</th>
+              <th>Jalur yang Diambil</th>
+              <th>Fokus Utama</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${matrix.map(m => `
+              <tr>
+                <td><strong>${escapeHTML(m.condition)}</strong></td>
+                <td>${escapeHTML(m.branch)}</td>
+                <td>${escapeHTML(m.focus)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="career-matrix-card">
+        <h3 class="career-section-heading">📝 Catatan Progres &amp; Evaluasi Karier</h3>
+        <textarea id="career-notes-input" class="career-notes-textarea" placeholder="Catat progres CBT TOAFL, feedback interview HR/User, atau evaluasi belajar SKD di sini (tersimpan otomatis)..." oninput="onCareerNotesInput(this.value)">${escapeHTML(data.notes || '')}</textarea>
+      </div>
+    </div>
+  `;
+}
+
+function toggleCareerItem(itemId) {
+  if (!careerRoadmapData || !careerRoadmapData.phase1) return;
+  const item = (careerRoadmapData.phase1.action_items || []).find(i => i.id === itemId);
+  if (!item) return;
+
+  item.done = !item.done;
+  playHapticSound(item.done ? 'check' : 'uncheck');
+  renderCareerRoadmap();
+  saveCareerRoadmap();
+  showToast(item.done ? '✓ Misi Fase 1 selesai!' : 'Misi dibuka kembali');
+}
+
+function selectCareerBranch(branchId) {
+  if (!careerRoadmapData) return;
+  careerRoadmapData.active_branch = careerRoadmapData.active_branch === branchId ? 'fase1' : branchId;
+  playHapticSound('check');
+  renderCareerRoadmap();
+  saveCareerRoadmap();
+  showToast(careerRoadmapData.active_branch === 'fase1'
+    ? 'Kembali fokus ke Fase 1 (Fondasi)'
+    : '✓ Jalur aktif diperbarui!');
+}
+
+function adjustCareerQaApps(delta) {
+  if (!careerRoadmapData) return;
+  const curr = parseInt(careerRoadmapData.qa_apps_this_week || 0, 10);
+  careerRoadmapData.qa_apps_this_week = Math.max(0, curr + delta);
+  playHapticSound(delta > 0 ? 'check' : 'uncheck');
+  renderCareerRoadmap();
+  saveCareerRoadmap();
+}
+
+function updateCareerBestTo(val) {
+  if (!careerRoadmapData) return;
+  const num = Math.max(0, Math.min(550, parseInt(val || 0, 10) || 0));
+  careerRoadmapData.cpns_best_score = num;
+  saveCareerRoadmap();
+  showToast(`✓ Skor TO terbaik disimpan: ${num}`);
+}
+
+function onCareerNotesInput(val) {
+  if (!careerRoadmapData) return;
+  careerRoadmapData.notes = val;
+  if (careerNotesTimer) clearTimeout(careerNotesTimer);
+  careerNotesTimer = setTimeout(() => {
+    saveCareerRoadmap();
+  }, 500);
 }
 
 // ─── SECTION 14: INITIALIZATION ───────────────────────────────
