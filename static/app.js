@@ -129,8 +129,13 @@ function hijriDate(d) {
 
 function isMeaningfullyEmpty(htmlStr) {
   if (!htmlStr) return true;
+  if (/<img\b|embed-card/i.test(htmlStr)) return false;
   const text = htmlStr.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
   return text.length === 0;
+}
+
+function isJournalView() {
+  return currentView === 'journal' || currentView === 'editor';
 }
 
 // ─── MICRO-INTERACTION AUDIO FEEDBACK (Zero-dependency Web Audio API) ──
@@ -310,9 +315,12 @@ function saveJournalImmediately() {
 
 function switchView(viewName, params = {}) {
   // If leaving journal editor, save immediately
-  if (currentView === 'journal' || currentView === 'editor') {
+  if (isJournalView()) {
     saveJournalImmediately();
   }
+
+  // Close mobile sidebar drawer on navigation
+  toggleMobileSidebar(false);
 
   // Normalize view name
   if (viewName === 'editor') viewName = 'journal';
@@ -406,8 +414,13 @@ function switchView(viewName, params = {}) {
   }
 }
 
-function showDashboard() {
-  switchView('dashboard');
+function toggleMobileSidebar(forceState) {
+  const sidebar = document.getElementById('left-col');
+  const backdrop = document.getElementById('left-drawer-backdrop');
+  if (!sidebar) return;
+  const isOpen = typeof forceState === 'boolean' ? forceState : !sidebar.classList.contains('mobile-open');
+  sidebar.classList.toggle('mobile-open', isOpen);
+  if (backdrop) backdrop.classList.toggle('hidden', !isOpen);
 }
 
 function showEditor(date) {
@@ -577,10 +590,16 @@ function loadDashboard() {
     .then(entries => {
       if (!entries || entries.length === 0) {
         latestJournalDate = null;
+        const ldDate = document.getElementById('dash-last-date-card');
         const ldTitle = document.getElementById('dash-last-title');
         const ldSnippet = document.getElementById('dash-last-snippet');
+        const ldTags = document.getElementById('dash-last-tags');
+        const ldMood = document.getElementById('dash-last-mood-badge');
+        if (ldDate) ldDate.textContent = 'Memori Terkini';
         if (ldTitle) ldTitle.textContent = 'Mulai Menulis Jurnal';
         if (ldSnippet) ldSnippet.textContent = 'Belum ada catatan jurnal. Klik tombol "Tulis Jurnal Hari Ini" untuk memulai!';
+        if (ldMood) ldMood.textContent = 'Catatan';
+        if (ldTags) ldTags.innerHTML = '';
         return;
       }
       const last = entries[0];
@@ -593,11 +612,13 @@ function loadDashboard() {
       if (ldDate) ldDate.textContent = `📅 ${formatFriendlyDate(last.date)}`;
       if (ldTitle) ldTitle.textContent = last.title || 'Catatan Tanpa Judul';
       if (ldSnippet) ldSnippet.textContent = last.snippet || '(Klik untuk membuka atau melanjutkan catatan ini)';
-      if (ldMood && last.mood) {
-        ldMood.textContent = '★'.repeat(last.mood) + '☆'.repeat(5 - last.mood);
+      if (ldMood) {
+        ldMood.textContent = last.mood ? '★'.repeat(last.mood) + '☆'.repeat(5 - last.mood) : 'Catatan';
       }
-      if (ldTags && Array.isArray(last.tags)) {
-        ldTags.innerHTML = last.tags.map(t => `<span class="badge" style="font-size:0.7rem;padding:2px 7px;background:var(--accent-subtle);color:var(--accent-primary);border-radius:6px;font-family:var(--font-mono);">#${escapeHTML(t)}</span>`).join('');
+      if (ldTags) {
+        ldTags.innerHTML = Array.isArray(last.tags) && last.tags.length > 0
+          ? last.tags.map(t => `<span class="badge" style="font-size:0.7rem;padding:2px 7px;background:var(--accent-subtle);color:var(--accent-primary);border-radius:6px;font-family:var(--font-mono);">#${escapeHTML(t)}</span>`).join('')
+          : '';
       }
     })
     .catch(() => {});
@@ -1071,16 +1092,15 @@ async function searchCustomCity() {
   closeWeatherModal();
 }
 
-function handleWeatherPillClick(e) {
-  openWeatherModal();
-}
-
 async function autoDetectLocationSilently() {
   const saved = localStorage.getItem('journal_user_location');
   if (saved) {
     try {
       const p = JSON.parse(saved);
-      if (p.userChosen && p.cityName !== 'Jakarta Timur') return;
+      if (p.userChosen && p.cityName !== 'Jakarta Timur') {
+        fetchWeather(p.lat, p.lon, p.cityName);
+        return;
+      }
     } catch (e) {}
   }
 
@@ -1115,6 +1135,9 @@ async function autoDetectLocationSilently() {
       }
     }
   } catch (e) {}
+
+  // 3. Ultimate Depok default if detection failed
+  fetchWeather(-6.4025, 106.7942, 'Depok');
 }
 
 function fetchWeather(lat, lon, cityName) {
@@ -1138,16 +1161,17 @@ function fetchWeather(lat, lon, cityName) {
     }
   }
 
-  // 2. Default to Depok if none saved, and trigger silent auto-detect
+  // 2. If no saved location yet, detect silently once instead of firing duplicate Depok request
   if (lat === undefined || lon === undefined || !cityName || (!isCustom && cityName === 'Jakarta Timur')) {
-    lat = -6.4025;
-    lon = 106.7942;
-    cityName = 'Depok';
-    setTimeout(autoDetectLocationSilently, 100);
+    autoDetectLocationSilently();
+    return;
   }
 
   fetch(`${API_BASE}/api/weather?lat=${lat}&lon=${lon}`)
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(data => {
       const temp = data.temp_c !== undefined ? `${data.temp_c}°C` : '28°C';
       const desc = data.weather_description || 'Cerah Berawan';
@@ -1177,10 +1201,6 @@ function fetchWeather(lat, lon, cityName) {
     });
 }
 
-function promptManualLocation() {
-  openWeatherModal();
-}
-
 function applyLiveWeatherToEntry() {
   const locInput = document.getElementById('journal-location-input');
   const wxInput = document.getElementById('journal-weather-input');
@@ -1198,10 +1218,16 @@ function applyLiveWeatherToEntry() {
 // ─── SECTION 6: GUIDED PROMPT JOURNAL LOAD / SAVE ─────────────
 
 function loadJournal(date) {
+  let pendingDraft = null;
+  try {
+    const rawDraft = localStorage.getItem('journal_draft_' + date);
+    if (rawDraft) pendingDraft = JSON.parse(rawDraft);
+  } catch (e) {}
+
   fetch(`${API_BASE}/api/journal/${date}`)
     .then(r => {
       if (r.status === 404) {
-        populateJournalForm({
+        return {
           title: '',
           location: '',
           weather: '',
@@ -1213,16 +1239,27 @@ function loadJournal(date) {
           reflection_better: '',
           tags: [],
           images: []
-        });
-        return null;
+        };
       }
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
     })
     .then(data => {
-      if (!data) return;
+      if (pendingDraft) {
+        populateJournalForm(pendingDraft);
+        showToast('📝 Draft lokal yang tertunda dipulihkan — menyinkronkan...');
+        if (currentDate === date) saveJournalImmediately();
+        return;
+      }
       populateJournalForm(data);
     })
-    .catch(err => console.error('loadJournal error:', err));
+    .catch(err => {
+      console.error('loadJournal error:', err);
+      if (pendingDraft) {
+        populateJournalForm(pendingDraft);
+        showToast('⚠️ Server offline — menampilkan draft lokal');
+      }
+    });
 }
 
 function populateJournalForm(data) {
@@ -1264,7 +1301,7 @@ function populateJournalForm(data) {
 }
 
 function saveJournal() {
-  if (currentView !== 'editor') return; // Don't save if not in editor
+  if (!isJournalView()) return; // Don't save if not in journal editor
 
   if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
   const syncText = document.querySelector('#sync-status .sync-text');
@@ -1275,6 +1312,9 @@ function saveJournal() {
 
     // If completely empty, do not save empty file
     if (isBlank) {
+      try {
+        localStorage.removeItem('journal_draft_' + currentDate);
+      } catch (e) {}
       if (syncText) syncText.textContent = 'Belum ada isi';
       return;
     }
@@ -1288,7 +1328,10 @@ function saveJournal() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     })
-      .then(r => r.json())
+      .then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then(() => {
         try {
           localStorage.removeItem('journal_draft_' + currentDate);
@@ -1440,10 +1483,11 @@ function clearSidebarSearch() {
 }
 
 function highlightMatch(text, query) {
-  if (!query || !text) return text || '';
-  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const safeText = escapeHTML(text || '');
+  if (!query) return safeText;
+  const escaped = escapeHTML(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const regex = new RegExp(`(${escaped})`, 'gi');
-  return text.replace(regex, '<span class="search-match">$1</span>');
+  return safeText.replace(regex, '<span class="search-match">$1</span>');
 }
 
 function renderArchiveList(entries, query = '') {
@@ -1456,7 +1500,7 @@ function renderArchiveList(entries, query = '') {
 
   if (!entries || entries.length === 0) {
     if (query) {
-      listEl.innerHTML = `<div class="search-no-results">Tidak ada catatan yang cocok dengan "<b>${query}</b>"</div>`;
+      listEl.innerHTML = `<div class="search-no-results">Tidak ada catatan yang cocok dengan "<b>${escapeHTML(query)}</b>"</div>`;
     } else {
       listEl.innerHTML = '<div class="onthisday-empty">Belum ada catatan lain</div>';
     }
@@ -1466,7 +1510,7 @@ function renderArchiveList(entries, query = '') {
   entries.forEach(entry => {
     const item = document.createElement('div');
     item.className = 'journal-entry-item';
-    if (entry.date === currentDate && currentView === 'editor') item.classList.add('active');
+    if (entry.date === currentDate && isJournalView()) item.classList.add('active');
     item.dataset.date = entry.date;
 
     const headerRow = document.createElement('div');
@@ -1487,7 +1531,7 @@ function renderArchiveList(entries, query = '') {
     const titleSpan = document.createElement('span');
     titleSpan.className = 'entry-title';
     const displayTitle = entry.title || entry.focus || 'Catatan Tanpa Judul';
-    titleSpan.innerHTML = query ? highlightMatch(displayTitle, query) : displayTitle;
+    titleSpan.innerHTML = highlightMatch(displayTitle, query);
 
     item.appendChild(headerRow);
     item.appendChild(titleSpan);
@@ -1496,14 +1540,14 @@ function renderArchiveList(entries, query = '') {
       const focusSpan = document.createElement('span');
       focusSpan.style.cssText = 'font-size:0.72rem;color:var(--text-secondary);margin-top:2px;display:block;';
       const focusText = `🎯 ${entry.focus}`;
-      focusSpan.innerHTML = query ? highlightMatch(focusText, query) : focusText;
+      focusSpan.innerHTML = highlightMatch(focusText, query);
       item.appendChild(focusSpan);
     }
 
     if (entry.snippet) {
       const snippetSpan = document.createElement('span');
       snippetSpan.className = 'entry-snippet';
-      snippetSpan.innerHTML = query ? highlightMatch(entry.snippet, query) : entry.snippet;
+      snippetSpan.innerHTML = highlightMatch(entry.snippet, query);
       item.appendChild(snippetSpan);
     }
 
@@ -1755,6 +1799,7 @@ function handlePhotoUpload(event) {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
   uploadAndInsertPhoto(file);
+  event.target.value = '';
 }
 
 function uploadAndInsertPhoto(file) {
@@ -1768,10 +1813,13 @@ function uploadAndInsertPhoto(file) {
     method: 'POST',
     body: formData
   })
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(data => {
       if (data.url) {
-        const html = `<figure class="journal-figure"><img src="${data.url}" class="journal-photo" alt="Photo" /><figcaption class="photo-caption" contenteditable="true">${file.name}</figcaption></figure><p><br></p>`;
+        const html = `<figure class="journal-figure"><img src="${escapeHTML(data.url)}" class="journal-photo" alt="Photo" /><figcaption class="photo-caption" contenteditable="true">${escapeHTML(file.name)}</figcaption></figure><p><br></p>`;
         const bodyEl = document.getElementById('journal-body');
         if (bodyEl) {
           bodyEl.focus();
@@ -1785,6 +1833,7 @@ function uploadAndInsertPhoto(file) {
     .catch(err => {
       console.error('Photo upload failed:', err);
       if (syncText) syncText.textContent = 'Gagal upload';
+      showToast('⚠️ Gagal mengunggah foto');
     });
 }
 
@@ -1804,17 +1853,21 @@ function embedUrl(url) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url })
   })
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(data => {
-      const domain = data.domain || new URL(url).hostname;
-      const title = data.title || url;
-      const description = data.description || '';
+      const safeUrl = escapeHTML(data.url || url);
+      const domain = escapeHTML(data.domain || new URL(url).hostname);
+      const title = escapeHTML(data.title || url);
+      const description = escapeHTML(data.description || '');
       const html = `
         <div class="embed-card" contenteditable="false">
           <div class="embed-domain"><span>🔗</span> <span>${domain}</span> <span>↗</span></div>
           <div class="embed-title">${title}</div>
           ${description ? `<div class="embed-desc">${description}</div>` : ''}
-          <a href="${url}" target="_blank" rel="noopener noreferrer" class="embed-link">${url}</a>
+          <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="embed-link">${safeUrl}</a>
         </div><p><br></p>`;
       const bodyEl = document.getElementById('journal-body');
       if (bodyEl) {
@@ -1826,6 +1879,7 @@ function embedUrl(url) {
     .catch(err => {
       console.error('embedUrl error:', err);
       if (syncText) syncText.textContent = 'Gagal link';
+      showToast('⚠️ Gagal memuat pratinjau link');
     });
 }
 
@@ -1963,6 +2017,8 @@ function renderIbadah() {
   }
   if (dashDzuhurBook) dashDzuhurBook.title = bookTitle;
   if (drawerDzuhurBook) drawerDzuhurBook.title = bookTitle;
+
+  if (currentView === 'career') updateCareerLifeSyncStrip();
 }
 
 function toggleIbadah(type, name) {
@@ -2012,7 +2068,6 @@ function saveIbadah() {
 
 let prayersData = {};
 let activePrayerKey = 'subuh';
-let isPrayerModalOpen = false;
 let isEditingCustomPrayer = false;
 
 const SHOLAT_ORDER = [
@@ -2025,21 +2080,13 @@ function loadPrayers() {
     .then(r => r.json())
     .then(data => {
       prayersData = data || {};
-      if (isPrayerModalOpen) renderPrayerModal();
+      if (currentView === 'prayers') renderPrayerModal();
     })
     .catch(err => console.error('loadPrayers error:', err));
 }
 
 function openPrayerGuideModal(sholatKey) {
   switchView('prayers', { sholatKey });
-}
-
-function closePrayerGuideModal() {
-  switchView('dashboard');
-}
-
-function handlePrayerModalBackdropClick(e) {
-  // Backwards-compatible no-op
 }
 
 function switchPrayerTab(sholatKey) {
@@ -2311,7 +2358,6 @@ function renderPrayerModal() {
 
 // ─── SECTION 9: TASK MANAGER & BANK TASK ──────────────────────
 
-let isBankModalOpen = false;
 let bankFilter = 'all'; // 'all' | 'today' | 'P0' | 'P1' | 'P2'
 let bankSearchQuery = '';
 let toastTimer = null;
@@ -2340,7 +2386,7 @@ function loadTasks() {
       renderTasks();
       updateBankTaskBadge();
       if (currentView === 'dashboard') loadDashboard();
-      if (isBankModalOpen) renderBankTasks();
+      if (currentView === 'bank') renderBankTasks();
     })
     .catch(err => {
       console.error('loadTasks error:', err);
@@ -2532,7 +2578,7 @@ function toggleTask(id) {
       updateBankTaskBadge();
       saveTasks();
       if (currentView === 'dashboard') loadDashboard();
-      if (isBankModalOpen) renderBankTasks();
+      if (currentView === 'bank') renderBankTasks();
     }, 380);
   } else {
     playHapticSound('uncheck');
@@ -2543,22 +2589,14 @@ function toggleTask(id) {
     updateBankTaskBadge();
     saveTasks();
     if (currentView === 'dashboard') loadDashboard();
-    if (isBankModalOpen) renderBankTasks();
+    if (currentView === 'bank') renderBankTasks();
   }
 }
 
-// ─── BANK TASK MODAL CONTROLLER ───────────────────────────────
+// ─── BANK TASK CONTROLLER ─────────────────────────────────────
 
 function openBankTaskModal() {
   switchView('bank');
-}
-
-function closeBankTaskModal() {
-  switchView('dashboard');
-}
-
-function handleBankModalBackdropClick(e) {
-  // Backwards-compatible no-op
 }
 
 function filterBankTasks(filterKey) {
@@ -3123,7 +3161,7 @@ function loadOnThisDay() {
         item.className = 'onthisday-item';
 
         const yearStr = entry.date ? entry.date.split('-')[0] : '';
-        const currentYear = new Date(currentDate).getFullYear();
+        const currentYear = new Date(currentDate + 'T12:00:00').getFullYear();
         const diff = currentYear - parseInt(yearStr, 10);
         const diffText = diff > 0 ? `${diff} Tahun Lalu` : yearStr;
 
@@ -3189,7 +3227,6 @@ function escapeHTML(str) {
 
 let healthRoadmapData = null;
 let activeHealthPhaseIndex = 0;
-let isHealthModalOpen = false;
 let currentHealthTab = 'roadmap';
 
 function switchHealthTab(tabName) {
@@ -3332,17 +3369,40 @@ function loadHealthRoadmap() {
       } else if (currentHealthTab === 'circadian') {
         renderCircadianProtocol();
       }
-      if (isHealthModalOpen) {
+      if (currentView === 'health') {
         renderHealthModal(activeHealthPhaseIndex);
+      }
+      if (currentView === 'career') {
+        renderCareerRoadmap();
       }
     })
     .catch(err => console.error('loadHealthRoadmap error:', err));
+}
+
+function getFormattedHealthWeightLabel(data) {
+  const startW = (data && data.starting_weight) || 104;
+  const targetW = (data && data.target_weight) || 70;
+  const targetRange = `${targetW}–75 kg`;
+  const currW = data && data.current_weight;
+  if (currW && Number(currW) !== Number(startW)) {
+    return `${currW} kg (dr ${startW}) ➔ ${targetRange}`;
+  }
+  return `${startW} kg ➔ ${targetRange}`;
 }
 
 function renderDashboardHealthCard() {
   const container = document.getElementById('dash-health-items-list');
   const phaseLabel = document.getElementById('dash-health-phase-label');
   const badgeCard = document.getElementById('dash-health-badge-card');
+  const dashWeightEl = document.getElementById('dash-health-weight-val');
+  const bannerWeightEl = document.getElementById('health-banner-weight-val');
+
+  if (healthRoadmapData) {
+    const weightText = getFormattedHealthWeightLabel(healthRoadmapData);
+    if (dashWeightEl) dashWeightEl.textContent = weightText;
+    if (bannerWeightEl) bannerWeightEl.textContent = weightText;
+  }
+
   if (!container || !healthRoadmapData || !healthRoadmapData.phases) return;
 
   const currentPhase = healthRoadmapData.phases.find(p => p.status === 'in_progress') || healthRoadmapData.phases[0];
@@ -3365,20 +3425,39 @@ function renderDashboardHealthCard() {
   `).join('');
 }
 
-// Health dashboard & sidebar are handled directly by renderDashboardHealthCard()
-function renderHealthDashboardWidget() {}
-function renderHealthSidebar() {}
+function editCurrentWeight() {
+  const existing = (healthRoadmapData && (healthRoadmapData.current_weight || healthRoadmapData.starting_weight)) || 103;
+  const input = window.prompt('Masukkan berat badan terkini (kg):', String(existing));
+  if (input === null) return;
+  const num = parseFloat(input.replace(',', '.'));
+  if (isNaN(num) || num < 30 || num > 300) {
+    showToast('⚠️ Masukkan berat badan yang valid (30–300 kg)');
+    return;
+  }
 
-function openHealthRoadmapModal(phaseIdx = 0) {
-  switchView('health', { phaseIdx });
-}
-
-function closeHealthRoadmapModal() {
-  switchView('dashboard');
-}
-
-function handleHealthModalBackdropClick(e) {
-  // Backwards-compatible no-op
+  fetch(`${API_BASE}/api/health-roadmap/weight`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ current_weight: num })
+  })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(res => {
+      if (res.data) {
+        healthRoadmapData = res.data;
+      } else if (healthRoadmapData) {
+        healthRoadmapData.current_weight = num;
+      }
+      renderDashboardHealthCard();
+      if (currentView === 'career') renderCareerRoadmap();
+      showToast(`✓ Berat badan terkini diperbarui: ${num} kg`);
+    })
+    .catch(err => {
+      console.error('editCurrentWeight error:', err);
+      showToast('⚠️ Gagal memperbarui berat badan');
+    });
 }
 
 function setActiveHealthPhase(idx) {
@@ -3481,8 +3560,11 @@ function toggleHealthActionItem(itemId, event) {
       }
     }
     renderDashboardHealthCard();
-    if (isHealthModalOpen) {
+    if (currentView === 'health') {
       renderHealthModal(activeHealthPhaseIndex);
+    }
+    if (currentView === 'career') {
+      renderCareerRoadmap();
     }
   }
 
@@ -3883,10 +3965,6 @@ function floatOrZero(val) {
   return isNaN(n) ? 0 : n;
 }
 
-function updatePmoDashboardWidget() {
-  updatePmoTimerTick();
-}
-
 // PMO Modals logic
 function openPmoRelapseModal() {
   const modal = document.getElementById('modal-pmo-relapse');
@@ -3937,7 +4015,10 @@ function submitPmoRelapseForm() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   })
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(res => {
       closePmoRelapseModal();
       playHapticSound('lock');
@@ -3956,7 +4037,10 @@ function deletePmoRelapse(id) {
   fetch(`${API_BASE}/api/pmo/relapse/${id}`, {
     method: 'DELETE'
   })
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(() => {
       showToast('✓ Catatan relapse dihapus.');
       loadPmoTracker();
@@ -4172,20 +4256,27 @@ document.addEventListener('keydown', (e) => {
   // Shortcut Cmd+S / Ctrl+S: Manual Instant Save
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
-    if (currentView === 'editor' || currentView === 'journal') {
+    if (isJournalView()) {
       saveJournalImmediately();
       showToast('✓ Catatan berhasil disimpan!');
     }
     return;
   }
 
-  // Shortcut Cmd+K / Ctrl+K: Focus Search Bar
+  // Shortcut Cmd+K / Ctrl+K: Focus Search Bar (opening journal archive drawer if needed)
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
+    if (!isJournalView()) {
+      switchView('journal');
+    }
+    toggleJournalArchiveDrawer(true);
+    switchSidebarSubTab('archive');
     const searchInput = document.getElementById('sidebar-search-input');
     if (searchInput) {
-      searchInput.focus();
-      searchInput.select();
+      setTimeout(() => {
+        searchInput.focus();
+        searchInput.select();
+      }, 40);
     }
     return;
   }
@@ -4222,6 +4313,11 @@ document.addEventListener('keydown', (e) => {
       toggleJournalArchiveDrawer(false);
       return;
     }
+    const leftCol = document.getElementById('left-col');
+    if (leftCol && leftCol.classList.contains('mobile-open')) {
+      toggleMobileSidebar(false);
+      return;
+    }
     const rightCol = document.getElementById('right-col');
     if (rightCol && rightCol.classList.contains('drawer-open')) {
       toggleRightSidebar(false);
@@ -4239,7 +4335,15 @@ document.addEventListener('keydown', (e) => {
 
 let comicsList = [];
 let currentComicTypeFilter = 'all';
+let currentComicStatusFilter = 'all';
 let comicSearchQuery = '';
+
+const COMIC_STATUS_LABELS = {
+  reading: '📖 Sedang Dibaca',
+  hiatus: '⏸️ Hiatus',
+  completed: '✅ Tamat',
+  planned: '📌 Rencana Baca'
+};
 
 function loadComics() {
   fetch(`${API_BASE}/api/comics`)
@@ -4297,6 +4401,11 @@ function setComicTypeFilter(type) {
   renderComics();
 }
 
+function setComicStatusFilter(status) {
+  currentComicStatusFilter = status || 'all';
+  renderComics();
+}
+
 function handleComicSearch(val) {
   comicSearchQuery = (val || '').trim().toLowerCase();
   const clearBtn = document.getElementById('comics-search-clear');
@@ -4316,17 +4425,20 @@ function clearComicSearch() {
 function renderComicCardHtml(c) {
   const typeLower = (c.type || 'manhwa').toLowerCase();
   const badgeClass = `comic-badge-${typeLower}`;
-  const flagIcon = typeLower === 'manhwa' ? '🇰🇷' : (typeLower === 'manhua' ? '🇨🇳' : (typeLower === 'manga' ? '🇯🇵' : '📚'));
+  const flagIcon = typeLower === 'manhwa' ? '🇰🇷' : (typeLower === 'manhua' ? '🇨🇳' : (typeLower === 'manga' ? '🇯🇵' : (typeLower === 'comic' ? '🇺🇸' : '📚')));
+  const statusKey = (c.status || 'reading').toLowerCase();
+  const statusLabel = COMIC_STATUS_LABELS[statusKey] || COMIC_STATUS_LABELS.reading;
+  const safeUrl = c.url && /^https?:\/\//i.test(c.url.trim()) ? c.url.trim() : '';
 
   return `
-    <div class="comic-card" id="comic-card-${c.id}">
+    <div class="comic-card" id="comic-card-${escapeHTML(c.id)}">
       <div class="comic-card-header">
         <span class="comic-badge ${badgeClass}">${flagIcon} ${escapeHTML(c.type || 'Manhwa')}</span>
         <div class="comic-card-actions">
-          <button type="button" class="btn-comic-action" onclick="openComicModal('${c.id}')" title="Edit Komik">
+          <button type="button" class="btn-comic-action" onclick="openComicModal('${escapeHTML(c.id)}')" title="Edit Komik">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
           </button>
-          <button type="button" class="btn-comic-action delete" onclick="deleteComic('${c.id}', '${escapeHTML(c.title.replace(/'/g, "\\'"))}')" title="Hapus Komik">
+          <button type="button" class="btn-comic-action delete" onclick="deleteComic('${escapeHTML(c.id)}', '${escapeHTML((c.title || '').replace(/'/g, "\\'"))}')" title="Hapus Komik">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
           </button>
         </div>
@@ -4336,13 +4448,21 @@ function renderComicCardHtml(c) {
         ${escapeHTML(c.title)}
       </div>
 
+      ${(statusKey !== 'reading' || safeUrl || c.notes) ? `
+        <div class="comic-meta-row">
+          ${statusKey !== 'reading' ? `<span class="comic-status-badge status-${escapeHTML(statusKey)}">${statusLabel}</span>` : ''}
+          ${safeUrl ? `<a href="${escapeHTML(safeUrl)}" target="_blank" rel="noopener noreferrer" class="comic-link-btn">🔗 Baca ↗</a>` : ''}
+        </div>
+        ${c.notes ? `<div class="comic-meta-notes">${escapeHTML(c.notes)}</div>` : ''}
+      ` : ''}
+
       <div class="comic-chapter-row">
         <div class="comic-stepper">
-          <button type="button" class="btn-stepper" onclick="changeComicChapter('${c.id}', -1)" title="Kurang 1 Chapter">-</button>
-          <div class="comic-chapter-display" id="comic-ch-num-${c.id}" onclick="promptSetComicChapter('${c.id}', ${c.last_chapter || 1})" title="Klik untuk ubah chapter langsung">
+          <button type="button" class="btn-stepper" onclick="changeComicChapter('${escapeHTML(c.id)}', -1)" title="Kurang 1 Chapter">-</button>
+          <div class="comic-chapter-display" id="comic-ch-num-${escapeHTML(c.id)}" onclick="promptSetComicChapter('${escapeHTML(c.id)}', ${c.last_chapter || 1})" title="Klik untuk ubah chapter langsung">
             Ch. ${c.last_chapter || 1}
           </div>
-          <button type="button" class="btn-stepper plus" onclick="changeComicChapter('${c.id}', 1)" title="Tambah 1 Chapter">+1 Ch</button>
+          <button type="button" class="btn-stepper plus" onclick="changeComicChapter('${escapeHTML(c.id)}', 1)" title="Tambah 1 Chapter">+1 Ch</button>
         </div>
       </div>
     </div>
@@ -4359,9 +4479,14 @@ function renderComics() {
     filtered = filtered.filter(c => (c.type || '').toLowerCase() === currentComicTypeFilter.toLowerCase());
   }
 
+  if (currentComicStatusFilter !== 'all') {
+    filtered = filtered.filter(c => (c.status || 'reading').toLowerCase() === currentComicStatusFilter.toLowerCase());
+  }
+
   if (comicSearchQuery) {
     filtered = filtered.filter(c =>
-      (c.title || '').toLowerCase().includes(comicSearchQuery)
+      (c.title || '').toLowerCase().includes(comicSearchQuery) ||
+      (c.notes || '').toLowerCase().includes(comicSearchQuery)
     );
   }
 
@@ -4376,8 +4501,8 @@ function renderComics() {
     return;
   }
 
-  // Sort: Type priority (Manhwa -> Manhua -> Manga) then Title A-Z
-  const typePriority = { manhwa: 1, manhua: 2, manga: 3 };
+  // Sort: Type priority (Manhwa -> Manhua -> Manga -> Comic) then Title A-Z
+  const typePriority = { manhwa: 1, manhua: 2, manga: 3, comic: 4 };
   filtered.sort((a, b) => {
     const tA = (a.type || '').toLowerCase();
     const tB = (b.type || '').toLowerCase();
@@ -4387,7 +4512,7 @@ function renderComics() {
     return (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base' });
   });
 
-  // Group by type for visual section headers (Option 2)
+  // Group by type for visual section headers
   const groups = {};
   filtered.forEach(c => {
     const rawType = (c.type || 'Manhwa').trim();
@@ -4396,18 +4521,19 @@ function renderComics() {
     groups[normType].push(c);
   });
 
-  const orderedTypeKeys = ['Manhwa', 'Manhua', 'Manga', ...Object.keys(groups).filter(k => !['Manhwa', 'Manhua', 'Manga'].includes(k))];
+  const orderedTypeKeys = ['Manhwa', 'Manhua', 'Manga', 'Comic', ...Object.keys(groups).filter(k => !['Manhwa', 'Manhua', 'Manga', 'Comic'].includes(k))];
 
   let sectionsHtml = '';
   orderedTypeKeys.forEach(typeKey => {
     const list = groups[typeKey];
     if (!list || list.length === 0) return;
 
-    const flag = typeKey.toLowerCase() === 'manhwa' ? '🇰🇷' : (typeKey.toLowerCase() === 'manhua' ? '🇨🇳' : (typeKey.toLowerCase() === 'manga' ? '🇯🇵' : '📚'));
-    const displayName = typeKey.toLowerCase() === 'manhwa' ? 'Manhwa (Korea)' : (typeKey.toLowerCase() === 'manhua' ? 'Manhua (China)' : (typeKey.toLowerCase() === 'manga' ? 'Manga (Jepang)' : typeKey));
+    const lowerKey = typeKey.toLowerCase();
+    const flag = lowerKey === 'manhwa' ? '🇰🇷' : (lowerKey === 'manhua' ? '🇨🇳' : (lowerKey === 'manga' ? '🇯🇵' : (lowerKey === 'comic' ? '🇺🇸' : '📚')));
+    const displayName = lowerKey === 'manhwa' ? 'Manhwa (Korea)' : (lowerKey === 'manhua' ? 'Manhua (China)' : (lowerKey === 'manga' ? 'Manga (Jepang)' : (lowerKey === 'comic' ? 'Western Comic' : typeKey)));
 
     sectionsHtml += `
-      <section class="comic-type-section" id="section-comic-${typeKey.toLowerCase()}">
+      <section class="comic-type-section" id="section-comic-${lowerKey}">
         <div class="comic-section-header">
           <div class="comic-section-title-wrap">
             <span class="comic-section-flag">${flag}</span>
@@ -4490,6 +4616,9 @@ function openComicModal(comicId = null) {
   const titleInput = document.getElementById('comic-form-title');
   const typeSelect = document.getElementById('comic-form-type');
   const chInput = document.getElementById('comic-form-chapter');
+  const statusSelect = document.getElementById('comic-form-status');
+  const urlInput = document.getElementById('comic-form-url');
+  const notesInput = document.getElementById('comic-form-notes');
 
   if (!modal) return;
 
@@ -4501,12 +4630,18 @@ function openComicModal(comicId = null) {
     if (titleInput) titleInput.value = c.title || '';
     if (typeSelect) typeSelect.value = c.type || 'Manhwa';
     if (chInput) chInput.value = c.last_chapter || 1;
+    if (statusSelect) statusSelect.value = c.status || 'reading';
+    if (urlInput) urlInput.value = c.url || '';
+    if (notesInput) notesInput.value = c.notes || '';
   } else {
     if (titleEl) titleEl.textContent = '➕ Tambah Komik Baru';
     if (idInput) idInput.value = '';
     if (titleInput) titleInput.value = '';
     if (typeSelect) typeSelect.value = 'Manhwa';
     if (chInput) chInput.value = '1';
+    if (statusSelect) statusSelect.value = 'reading';
+    if (urlInput) urlInput.value = '';
+    if (notesInput) notesInput.value = '';
   }
 
   modal.classList.remove('hidden');
@@ -4523,6 +4658,9 @@ function submitComicForm() {
   const title = document.getElementById('comic-form-title').value.trim();
   const type = document.getElementById('comic-form-type').value;
   const chapter = parseInt(document.getElementById('comic-form-chapter').value, 10) || 1;
+  const statusEl = document.getElementById('comic-form-status');
+  const urlEl = document.getElementById('comic-form-url');
+  const notesEl = document.getElementById('comic-form-notes');
 
   if (!title) {
     showToast('Judul komik tidak boleh kosong.');
@@ -4532,7 +4670,10 @@ function submitComicForm() {
   const payload = {
     title,
     type,
-    last_chapter: chapter
+    last_chapter: chapter,
+    status: statusEl ? statusEl.value : 'reading',
+    url: urlEl ? urlEl.value.trim() : '',
+    notes: notesEl ? notesEl.value.trim() : ''
   };
   if (id) payload.id = id;
 
@@ -4541,7 +4682,10 @@ function submitComicForm() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   })
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(res => {
       closeComicModal();
       showToast(id ? '✓ Data komik diperbarui!' : '✓ Komik baru ditambahkan!');
@@ -4559,7 +4703,10 @@ function deleteComic(comicId, title) {
   fetch(`${API_BASE}/api/comics/${comicId}`, {
     method: 'DELETE'
   })
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(res => {
       showToast('✓ Komik berhasil dihapus');
       loadComics();
@@ -4575,141 +4722,75 @@ function deleteComic(comicId, title) {
 let careerRoadmapData = null;
 let careerNotesTimer = null;
 
-const DEFAULT_CAREER_ROADMAP_FALLBACK = {
-  active_branch: 'fase1',
-  eval_deadline: 'Mei 2027',
-  qa_apps_this_week: 0,
-  qa_apps_target: 3,
-  cpns_best_score: 0,
-  cpns_target_score: 450,
-  vision_3_5: [
-    {
-      key: 'career_fin',
-      icon: '💼',
-      title: 'Karier & Finansial',
-      text: 'Punya pekerjaan tetap dengan income stabil dan terus bertumbuh (baik jalur ASN IT maupun Senior QA / Developer di swasta).'
-    },
-    {
-      key: 'lifestyle_mental',
-      icon: '🕌',
-      title: 'Gaya Hidup & Mental',
-      text: 'Pola ibadah dan habit harian stabil, bebas siklus relapse PMO, dan tidak lagi hidup dalam kecemasan status nganggur.'
-    },
-    {
-      key: 'personal_target',
-      icon: '🚗',
-      title: 'Target Personal',
-      text: 'Dana darurat aman dan target konkret (Toyota 86 matic modif rapi ala Kanata) dieksekusi dengan hitungan finansial sehat.'
+function buildCareerLifeSyncHtml() {
+  // 1. Health Roadmap Summary
+  let healthProgress = 'Memuat...';
+  let healthWeight = '104 kg ➔ 70–75 kg';
+  if (healthRoadmapData && Array.isArray(healthRoadmapData.phases)) {
+    const curPhase = healthRoadmapData.phases.find(p => p.status === 'in_progress') || healthRoadmapData.phases[0];
+    if (curPhase) {
+      const items = curPhase.action_items || [];
+      const done = items.filter(i => i.done).length;
+      healthProgress = `${done}/${items.length} Target ${curPhase.name.split(':')[0]}`;
     }
-  ],
-  phase1: {
-    title: 'Fase 1: Fondasi & Pembuktian',
-    period: '0–6 Bulan (Des 2026 – Mei 2027)',
-    focus: 'Membangun daya tawar tanpa burnout sebelum titik evaluasi 6 bulan.',
-    action_items: [
-      { id: 'c_p1_toafl', category: 'Portofolio QA', text: 'Buat 1 dokumen Test Case & Bug Report dari proyek CBT TOAFL (Minggu 1–2)', done: false },
-      { id: 'c_p1_lamar', category: 'Lamaran QA', text: 'Lamar santai ke 2–3 lowongan Jr QA Manual per minggu setelah portofolio jadi', done: false },
-      { id: 'c_p1_cpns', category: 'CPNS 2026/2027', text: 'Belajar terukur 1–2 jam fokus setiap hari (manfaatkan les & Web CPNS buatanmu)', done: false },
-      { id: 'c_p1_to380', category: 'Target SKD 1', text: 'Tembus skor Try Out SKD tahap awal: 380–400', done: false },
-      { id: 'c_p1_to420', category: 'Target SKD 2', text: 'Naikkan skor Try Out SKD tahap matang: 420–450+', done: false }
-    ],
-    daily_anchors: [
-      'Pertahankan sholat 5 waktu penuh',
-      'Jaga streak bebas PMO di jam rawan (pagi & sore)',
-      'Lanjutkan latihan nyetir matic secara rutin'
-    ]
-  },
-  branches: [
-    {
-      id: 'cabang_a',
-      icon: '🏛️',
-      badge: 'Jalur Stabilitas',
-      title: 'Cabang A — Lulus CPNS',
-      subtitle: 'ASN IT / Pranata Komputer',
-      steps: [
-        'Tahun 1: Fokus adaptasi di instansi (Pranata Komputer), selesaikan masa CPNS hingga 100% PNS, dan rapikan alur keuangan bulanan.',
-        'Tahun 2: Cashflow aman — sisihkan tabungan khusus aset/mobil dan tetap asah skill teknis (atau freelance ringan yang legal di luar jam kerja) supaya kemampuan IT tidak tumpul.'
-      ],
-      pros: [
-        'Keamanan kerja sangat tinggi (risiko PHK nyaris nol).',
-        'Penghasilan, tunjangan, & jaminan pensiun stabil tiap bulan.',
-        'Pengajuan kredit bank & aset jangka panjang jauh lebih mudah.',
-        'Jam kerja terstruktur sehingga lebih mudah menjaga ritme ibadah & keluarga.'
-      ],
-      cons: [
-        'Kenaikan gaji cenderung flat/terikat aturan (lebih lambat dibanding swasta).',
-        'Birokrasi & ritme instansi bisa terasa kaku atau lambat.',
-        'Skill teknis IT modern berisiko tumpul jika instansi minim proyek tech.',
-        'Aturan kepegawaian ketat membatasi proyek sampingan.'
-      ]
-    },
-    {
-      id: 'cabang_b',
-      icon: '🧪',
-      badge: 'Pertumbuhan Cepat',
-      title: 'Cabang B — Swasta QA',
-      subtitle: 'Junior Manual ➔ QA Automation',
-      steps: [
-        'Tahun 1: Masuk sebagai Junior QA Manual. Kuasai alur kerja tim, test management, dan API testing pakai Postman sampai benar-benar matang.',
-        'Tahun 2: Naik kelas ke QA Automation (Postman Scripts, Playwright, atau Cypress). Nilai jual & gajimu akan melompat jauh.'
-      ],
-      pros: [
-        'Pintu masuk paling realistis untuk bangkit dari gap nganggur >1 tahun.',
-        'Persaingan pelamar lebih longgar dibanding posisi Developer murni.',
-        'Lompatan gaji saat naik ke QA Automation bisa melampaui gaji awal ASN.',
-        'Skill teknis industri terus terpakai & portofolio profesional terus bertumbuh.'
-      ],
-      cons: [
-        'Rentan masa probation, sistem kontrak, atau efisiensi/PHK perusahaan swasta.',
-        'Potensi lembur dan tekanan mental saat jadwal rilis aplikasi mepet.',
-        'Wajib konsisten belajar coding/automation di Tahun 2 agar karier tidak mentok di Manual.'
-      ]
-    },
-    {
-      id: 'cabang_c',
-      icon: '💻',
-      badge: 'Emergency Pivot (6 Bln)',
-      title: 'Cabang C — Pivot Developer',
-      subtitle: 'Jr Backend / Full-Stack Dev + Freelance',
-      steps: [
-        'Jika dalam 6 bulan (s.d. Mei 2027) keduanya belum tembus: buka keran lamaran ke Junior Backend / Full-Stack Dev bermodal pengalaman 1,5 tahun (Next.js, Laravel, MySQL).',
-        'Ambil proyek freelance kecil untuk jaga cashflow & ritme kerja sambil evaluasi tes sebelumnya. Setelah dapat kerja tetap, tetap bisa geser ke QA atau ikut CPNS lagi dengan mental tenang.'
-      ],
-      pros: [
-        'Langsung memutus status nganggur & memutar cashflow secepat mungkin.',
-        'Memanfaatkan modal pengalaman 1,5 tahun yang sudah dimiliki (Next.js, Laravel, MySQL).',
-        'Menjaga mental tetap stabil sambil tetap membuka pintu ke QA atau CPNS berikutnya.'
-      ],
-      cons: [
-        'Persaingan pelamar level Junior Developer saat ini sangat padat (crowded).',
-        'Perlu pemanasan intensif lagi untuk live coding test, Git workflow, & logic backend.',
-        'Pendapatan awal freelance atau software house kecil bisa fluktuatif.'
-      ]
-    }
-  ],
-  phase3: {
-    title: 'Fase 3: Akselerasi & Realisasi',
-    period: 'Tahun 3 – Tahun 5',
-    paths: [
-      {
-        icon: '🚀',
-        label: 'Di Jalur Swasta',
-        text: 'Berada di level Mid–Senior (QA Automation / Software Engineer). Penghasilan kuat untuk membangun dana darurat, investasi, dan membeli Toyota 86 matic secara terencana.'
-      },
-      {
-        icon: '🏛️',
-        label: 'Di Jalur PNS',
-        text: 'Pangkat & tunjangan kinerja naik stabil. Fokus menjaga integritas kerja, membangun aset/tabungan jangka panjang, dan menikmati hasil kedisiplinan sejak fase awal.'
-      }
-    ]
-  },
-  matrix: [
-    { condition: 'CPNS Lulus', branch: 'Cabang A (ASN IT)', focus: 'Adaptasi instansi, amankan status 100%, atur tabungan aset' },
-    { condition: 'CPNS Gagal, QA Masuk', branch: 'Cabang B (Swasta QA)', focus: 'Matangkan QA Manual (Thn 1) ➔ Upgrade ke QA Automation (Thn 2)' },
-    { condition: 'Keduanya Belum Tembus (6 Bln)', branch: 'Cabang C (Pivot Dev)', focus: 'Lamar Jr Web/Backend Dev + freelance demi cashflow cepat' }
-  ],
-  notes: ''
-};
+    healthWeight = getFormattedHealthWeightLabel(healthRoadmapData);
+  }
+
+  // 2. No-PMO Live Summary
+  let pmoLabel = '0 Hari 0 Jam';
+  let pmoStage = 'Detoks Awal';
+  if (pmoData && pmoData.clean_since) {
+    const diffMs = Math.max(0, Date.now() - new Date(pmoData.clean_since).getTime());
+    const totalHours = diffMs / (1000 * 3600);
+    const days = Math.floor(totalHours / 24);
+    const hours = Math.floor(totalHours % 24);
+    pmoLabel = days > 0 ? `${days} Hari ${hours} Jam Bersih` : `${hours} Jam Bersih`;
+    pmoStage = days < 3 ? 'Fase Chaser Effect' : (days < 7 ? 'Detoks Awal' : (days < 14 ? 'Peak Testo' : (days < 30 ? 'Fokus Tajam' : 'Rewiring')));
+  }
+
+  // 3. Ibadah Summary Today
+  const wajibKeys = ['subuh', 'dzuhur', 'ashar', 'maghrib', 'isya'];
+  const wajibDone = wajibKeys.filter(k => ibadahState && ibadahState.sholat_wajib && ibadahState.sholat_wajib[k]).length;
+  const sunnahKeys = ['tahajud', 'dhuha', 'taubat', 'hajat'];
+  const sunnahDone = sunnahKeys.filter(k => ibadahState && ibadahState.sholat_sunnah && ibadahState.sholat_sunnah[k]).length;
+
+  return `
+    <div class="life-sync-card" onclick="switchView('health', { tab: 'roadmap' })" title="Buka Detail Roadmap Kesehatan">
+      <div class="life-sync-icon">🩺</div>
+      <div class="life-sync-info">
+        <span class="life-sync-kicker">Fondasi Kesehatan</span>
+        <span class="life-sync-val">${escapeHTML(healthProgress)}</span>
+        <span class="life-sync-sub">${escapeHTML(healthWeight)}</span>
+      </div>
+      <span class="life-sync-arrow">→</span>
+    </div>
+    <div class="life-sync-card" onclick="switchView('health', { tab: 'pmo' })" title="Buka Tracker Bebas PMO & SOS">
+      <div class="life-sync-icon">⚔️</div>
+      <div class="life-sync-info">
+        <span class="life-sync-kicker">Kontrol Diri (No-PMO)</span>
+        <span class="life-sync-val">${escapeHTML(pmoLabel)}</span>
+        <span class="life-sync-sub">${escapeHTML(pmoStage)}</span>
+      </div>
+      <span class="life-sync-arrow">→</span>
+    </div>
+    <div class="life-sync-card" onclick="switchView('prayers')" title="Buka Panduan Doa & Sholat">
+      <div class="life-sync-icon">🕌</div>
+      <div class="life-sync-info">
+        <span class="life-sync-kicker">Jangkar Ibadah (${escapeHTML(formatFriendlyDate(currentDate))})</span>
+        <span class="life-sync-val">${wajibDone}/5 Wajib • ${sunnahDone}/4 Sunnah</span>
+        <span class="life-sync-sub">Doa subuh/tahajud/dhuha siap</span>
+      </div>
+      <span class="life-sync-arrow">→</span>
+    </div>
+  `;
+}
+
+function updateCareerLifeSyncStrip() {
+  const strip = document.getElementById('career-life-sync-strip');
+  if (strip) {
+    strip.innerHTML = buildCareerLifeSyncHtml();
+  }
+}
 
 function loadCareerRoadmap() {
   fetch(`${API_BASE}/api/career-roadmap`)
@@ -4727,11 +4808,22 @@ function loadCareerRoadmap() {
     .catch(() => {
       try {
         const cached = localStorage.getItem('journal_career_roadmap_cache');
-        careerRoadmapData = cached ? JSON.parse(cached) : JSON.parse(JSON.stringify(DEFAULT_CAREER_ROADMAP_FALLBACK));
-      } catch (e) {
-        careerRoadmapData = JSON.parse(JSON.stringify(DEFAULT_CAREER_ROADMAP_FALLBACK));
+        if (cached) {
+          careerRoadmapData = JSON.parse(cached);
+          renderCareerRoadmap();
+          return;
+        }
+      } catch (e) {}
+      const root = document.getElementById('career-roadmap-root');
+      if (root) {
+        root.innerHTML = `
+          <div style="padding: 36px 20px; text-align: center; background: var(--bg-surface); border: 1px dashed var(--border-light); border-radius: var(--radius-lg); color: var(--text-secondary);">
+            <div style="font-size: 1.5rem; margin-bottom: 8px;">🧭</div>
+            <strong>Server backend sedang tidak aktif</strong>
+            <p style="font-size: 0.84rem; margin-top: 6px;">Jalankan server dengan <code>./start.sh</code> atau <code>python3 app.py</code> lalu muat ulang halaman.</p>
+          </div>
+        `;
       }
-      renderCareerRoadmap();
     });
 }
 
@@ -4745,7 +4837,15 @@ function saveCareerRoadmap() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(careerRoadmapData)
-  }).catch(err => console.warn('saveCareerRoadmap fallback to localStorage:', err));
+  })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .catch(err => {
+      console.warn('saveCareerRoadmap fallback to localStorage:', err);
+      showToast('⚠️ Tersimpan di lokal (gagal sinkron ke server)');
+    });
 }
 
 function renderCareerRoadmap() {
@@ -4779,6 +4879,11 @@ function renderCareerRoadmap() {
   const p1Pct = p1Items.length > 0 ? Math.round((p1Done / p1Items.length) * 100) : 0;
 
   root.innerHTML = `
+    <!-- INTEGRATED LIFE COMPASS STRIP (HEALTH + NO-PMO + IBADAH) -->
+    <div id="career-life-sync-strip" class="career-life-sync-strip">
+      ${buildCareerLifeSyncHtml()}
+    </div>
+
     <!-- HORIZONTAL 3-STAGE FLOWCHART -->
     <div class="career-flow-scroll">
       <div class="career-flow-grid">
@@ -4816,7 +4921,7 @@ function renderCareerRoadmap() {
               <span class="career-tracker-label">📊 Skor TO Terbaik</span>
               <div class="career-tracker-ctrl">
                 <input type="number" class="career-score-input" min="0" max="550" value="${data.cpns_best_score || 0}" onchange="updateCareerBestTo(this.value)" title="Isi skor Try Out SKD terbaikmu">
-                <span style="font-size: 0.72rem; color: var(--text-muted);">/ ${data.cpns_target_score || 450}+</span>
+                <span style="font-size: 0.72rem; color: var(--text-muted); white-space: nowrap;">/ ${data.cpns_target_score || 450}+</span>
               </div>
             </div>
           </div>
@@ -4824,7 +4929,7 @@ function renderCareerRoadmap() {
           <!-- Checklist Misi Fase 1 -->
           <div class="career-checklist">
             ${p1Items.map(item => `
-              <div class="career-check-item ${item.done ? 'done' : ''}" onclick="toggleCareerItem('${item.id}')">
+              <div class="career-check-item ${item.done ? 'done' : ''}" onclick="toggleCareerItem('${escapeHTML(item.id)}')">
                 <div class="modern-checkbox ${item.done ? 'checked' : ''}" style="margin-top: 2px;"></div>
                 <div style="flex: 1; min-width: 0;">
                   <span class="career-check-cat">${escapeHTML(item.category)}</span>
@@ -4869,7 +4974,7 @@ function renderCareerRoadmap() {
                         <span class="career-branch-sub">${escapeHTML(br.subtitle)} • <em>${escapeHTML(br.badge)}</em></span>
                       </div>
                     </div>
-                    <button type="button" class="btn-branch-select ${isAct ? 'is-active' : ''}" onclick="selectCareerBranch('${br.id}')">
+                    <button type="button" class="btn-branch-select ${isAct ? 'is-active' : ''}" onclick="selectCareerBranch('${escapeHTML(br.id)}')">
                       ${isAct ? '✓ Jalur Aktif' : 'Pilih Jalur'}
                     </button>
                   </div>
@@ -4973,8 +5078,31 @@ function toggleCareerItem(itemId) {
   item.done = !item.done;
   playHapticSound(item.done ? 'check' : 'uncheck');
   renderCareerRoadmap();
-  saveCareerRoadmap();
-  showToast(item.done ? '✓ Misi Fase 1 selesai!' : 'Misi dibuka kembali');
+  try {
+    localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(careerRoadmapData));
+  } catch (e) {}
+
+  fetch(`${API_BASE}/api/career-roadmap/toggle`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ item_id: itemId })
+  })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(res => {
+      if (res.data) {
+        careerRoadmapData = res.data;
+        try {
+          localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(res.data));
+        } catch (e) {}
+      }
+      showToast(item.done ? '✓ Misi Fase 1 selesai!' : 'Misi dibuka kembali');
+    })
+    .catch(() => {
+      saveCareerRoadmap();
+    });
 }
 
 function selectCareerBranch(branchId) {
@@ -5021,17 +5149,13 @@ document.addEventListener('DOMContentLoaded', () => {
   initAppLock();
   initClock();
   setInterval(updateClock, 1000);
-  initHeader();
   fetchWeather();
   loadJournalArchive();
-  loadIbadah(getTodayDate()); // load today's ibadah for dashboard widget
   loadPrayers();
   loadTasks();
   loadWishlist();
-  loadComics(); // load comics & update sidebar badge
+  loadComics();
   loadHealthRoadmap();
-  loadPmoTracker();
-  loadOnThisDay();
   setupEditorListeners();
-  switchView('dashboard'); // Start on dashboard
+  switchView('dashboard'); // Calls initHeader(), loadIbadah(), loadDashboard() -> loadPmoTracker()
 });

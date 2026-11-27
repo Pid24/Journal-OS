@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=20261127_3">
+  <link rel="stylesheet" href="/static/styles.css?v=20261127_4">
 </head>
 <body>
 
@@ -54,6 +54,9 @@
   <!-- HEADER -->
   <header id="app-header">
     <div class="header-left">
+      <button type="button" id="mobile-menu-btn" class="header-btn header-icon-btn mobile-only-btn" onclick="toggleMobileSidebar()" title="Menu Navigasi">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
       <div class="header-date-nav">
         <button type="button" class="btn-header-arrow" onclick="navigateDay(-1)" title="Hari Sebelumnya (Kemarin)">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
@@ -218,6 +221,7 @@
       </div>
     </div>
   </aside>
+  <div id="left-drawer-backdrop" class="left-drawer-backdrop hidden" onclick="toggleMobileSidebar(false)"></div>
 
   <!-- MAIN CENTER COLUMN -->
   <main id="main-col">
@@ -396,7 +400,7 @@
 
             <div class="dash-health-target-row">
               <span class="health-target-icon">⚖️</span>
-              <span class="health-target-text">Target Bobot: <strong>104 kg ➔ 70–75 kg</strong></span>
+              <span class="health-target-text">Target Bobot: <strong id="dash-health-weight-val">104 kg ➔ 70–75 kg</strong></span>
             </div>
 
             <div class="dash-pmo-row" onclick="switchView('health', { tab: 'pmo' })" title="Buka Tracker Bebas PMO & Pemulihan">
@@ -493,7 +497,7 @@
           </div>
 
           <!-- Drawer Navigation Tabs: Arsip vs Memori Hari Ini -->
-          <div class="drawer-subtabs-nav" style="display: flex; gap: 8px; padding: 0 16px 12px; border-bottom: 1px solid var(--border-color, rgba(255,255,255,0.08));">
+          <div class="drawer-subtabs-nav" style="display: flex; gap: 8px; padding: 0 16px 12px; border-bottom: 1px solid var(--border-light);">
             <button type="button" id="subtab-archive" class="btn-subtab active" onclick="switchSidebarSubTab('archive')" style="flex: 1; padding: 6px 10px; font-size: 12px; font-weight: 600; border-radius: 6px; cursor: pointer; border: none; background: var(--accent-subtle, rgba(59,130,246,0.15)); color: var(--accent-primary, #60a5fa); transition: all 0.2s;">
               📂 Semua Arsip
             </button>
@@ -522,7 +526,7 @@
 
           <!-- Subtab 2: On This Day View -->
           <div id="sidebar-sub-memori" class="hidden" style="display: flex; flex-direction: column; flex: 1; overflow-y: auto; padding: 12px 16px;">
-            <div class="onthisday-header-hint" style="font-size: 12px; color: var(--text-tertiary, #94a3b8); margin-bottom: 12px;">
+            <div class="onthisday-header-hint" style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
               Memori catatan di tanggal yang sama pada tahun-tahun sebelumnya:
             </div>
             <div id="onthisday-list" class="onthisday-entries-scroll">
@@ -671,9 +675,9 @@
                 <h3 class="block-card-title">Catatan Bebas / Brain Dump (Wild Card)</h3>
                 <p class="block-card-subtitle">Apa pun yang ada di pikiran, perasaan, atau kejadian menarik hari ini</p>
               </div>
-              <div class="block-card-stats-badge" style="margin-left: auto; font-size: 11px; color: var(--text-tertiary); background: var(--bg-hover); padding: 4px 10px; border-radius: 999px; font-weight: 500; display: flex; gap: 6px; align-items: center; border: 1px solid var(--border-color, rgba(255,255,255,0.08));">
+              <div class="block-card-stats-badge" style="margin-left: auto; font-size: 11px; color: var(--text-muted); background: var(--bg-hover); padding: 4px 10px; border-radius: 999px; font-weight: 500; display: flex; gap: 6px; align-items: center; border: 1px solid var(--border-light);">
                 <span>✍️</span>
-                <span><strong id="word-count" style="color: var(--text-primary);">0</strong> kata</span>
+                <span><strong id="word-count" style="color: var(--text-main);">0</strong> kata</span>
                 <span>•</span>
                 <span><span id="char-count">0</span> karakter</span>
               </div>
@@ -807,7 +811,10 @@
               <span class="metric-icon">⚖️</span>
               <div class="metric-info">
                 <span class="metric-label">Target Berat Badan</span>
-                <span class="metric-value">104 kg ➔ 70–75 kg</span>
+                <span class="metric-value" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span id="health-banner-weight-val">104 kg ➔ 70–75 kg</span>
+                  <button type="button" class="btn-inline-edit-weight" onclick="editCurrentWeight()" title="Perbarui berat badan terkini">✏️</button>
+                </span>
               </div>
             </div>
             <div class="health-metric-box">
@@ -1264,7 +1271,7 @@
               <div>
                 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                   <h1 class="page-title">Tracker Komik &amp; Bacaan</h1>
-                  <span class="comic-total-badge" id="comics-header-badge">56 Judul</span>
+                  <span class="comic-total-badge" id="comics-header-badge">0 Judul</span>
                 </div>
                 <p class="page-subtitle">Pantau progres chapter Manhwa, Manhua, &amp; Manga harian tanpa ribet unduh cover</p>
               </div>
@@ -1282,28 +1289,28 @@
           <div class="comic-stat-card active" id="stat-card-all" onclick="setComicTypeFilter('all')">
             <div class="stat-icon">📖</div>
             <div class="stat-info">
-              <span class="stat-num" id="stat-comic-all">56</span>
+              <span class="stat-num" id="stat-comic-all">0</span>
               <span class="stat-name">Semua Komik</span>
             </div>
           </div>
           <div class="comic-stat-card" id="stat-card-manhwa" onclick="setComicTypeFilter('Manhwa')">
             <div class="stat-icon">🇰🇷</div>
             <div class="stat-info">
-              <span class="stat-num" id="stat-comic-manhwa">51</span>
+              <span class="stat-num" id="stat-comic-manhwa">0</span>
               <span class="stat-name">Manhwa</span>
             </div>
           </div>
           <div class="comic-stat-card" id="stat-card-manhua" onclick="setComicTypeFilter('Manhua')">
             <div class="stat-icon">🇨🇳</div>
             <div class="stat-info">
-              <span class="stat-num" id="stat-comic-manhua">4</span>
+              <span class="stat-num" id="stat-comic-manhua">0</span>
               <span class="stat-name">Manhua</span>
             </div>
           </div>
           <div class="comic-stat-card" id="stat-card-manga" onclick="setComicTypeFilter('Manga')">
             <div class="stat-icon">🇯🇵</div>
             <div class="stat-info">
-              <span class="stat-num" id="stat-comic-manga">1</span>
+              <span class="stat-num" id="stat-comic-manga">0</span>
               <span class="stat-name">Manga</span>
             </div>
           </div>
@@ -1313,7 +1320,7 @@
         <div class="comics-toolbar">
           <div class="comics-search-wrap">
             <span class="comics-search-icon">🔍</span>
-            <input type="text" id="comics-search-input" class="comics-search-input" placeholder="Cari judul komik..." oninput="handleComicSearch(this.value)">
+            <input type="text" id="comics-search-input" class="comics-search-input" placeholder="Cari judul atau catatan komik..." oninput="handleComicSearch(this.value)">
             <button id="comics-search-clear" class="comics-search-clear hidden" onclick="clearComicSearch()">✕</button>
           </div>
 
@@ -1323,7 +1330,15 @@
               <button type="button" class="comic-type-btn" data-type="Manhwa" onclick="setComicTypeFilter('Manhwa')">🇰🇷 Manhwa</button>
               <button type="button" class="comic-type-btn" data-type="Manhua" onclick="setComicTypeFilter('Manhua')">🇨🇳 Manhua</button>
               <button type="button" class="comic-type-btn" data-type="Manga" onclick="setComicTypeFilter('Manga')">🇯🇵 Manga</button>
+              <button type="button" class="comic-type-btn" data-type="Comic" onclick="setComicTypeFilter('Comic')">🇺🇸 Comic</button>
             </div>
+            <select id="comics-status-filter" class="comics-status-select" onchange="setComicStatusFilter(this.value)" title="Filter berdasarkan status baca">
+              <option value="all">Semua Status</option>
+              <option value="reading">📖 Sedang Dibaca</option>
+              <option value="hiatus">⏸️ Hiatus</option>
+              <option value="completed">✅ Tamat</option>
+              <option value="planned">📌 Rencana Baca</option>
+            </select>
           </div>
         </div>
 
@@ -1482,11 +1497,11 @@
         <input type="hidden" id="comic-form-id" value="">
         <div class="comic-modal-body">
           <div class="modal-form-group">
-            <label class="modal-label">Judul Komik <span style="color:var(--accent-danger);">*</span></label>
+            <label class="modal-label">Judul Komik <span style="color:var(--danger);">*</span></label>
             <input type="text" id="comic-form-title" class="modern-input" placeholder="Contoh: Solo Leveling : Ragnarok" required autocomplete="off">
           </div>
           <div class="modal-form-row">
-            <div class="modal-form-group" style="flex: 1.2;">
+            <div class="modal-form-group" style="flex: 1.1;">
               <label class="modal-label">Tipe Komik</label>
               <select id="comic-form-type" class="modern-input">
                 <option value="Manhwa" selected>🇰🇷 Manhwa</option>
@@ -1495,10 +1510,29 @@
                 <option value="Comic">🇺🇸 Western Comic</option>
               </select>
             </div>
-            <div class="modal-form-group" style="flex: 0.8;">
+            <div class="modal-form-group" style="flex: 0.7;">
               <label class="modal-label">Chapter Terakhir</label>
               <input type="number" id="comic-form-chapter" class="modern-input" min="1" value="1" required>
             </div>
+          </div>
+          <div class="modal-form-row">
+            <div class="modal-form-group" style="flex: 1;">
+              <label class="modal-label">Status Baca</label>
+              <select id="comic-form-status" class="modern-input">
+                <option value="reading" selected>📖 Sedang Dibaca</option>
+                <option value="hiatus">⏸️ Hiatus</option>
+                <option value="completed">✅ Tamat</option>
+                <option value="planned">📌 Rencana Baca</option>
+              </select>
+            </div>
+            <div class="modal-form-group" style="flex: 1.4;">
+              <label class="modal-label">Link Baca (Opsional)</label>
+              <input type="url" id="comic-form-url" class="modern-input" placeholder="https://..." autocomplete="off">
+            </div>
+          </div>
+          <div class="modal-form-group">
+            <label class="modal-label">Catatan (Opsional)</label>
+            <input type="text" id="comic-form-notes" class="modern-input" placeholder="Arc favorit, jadwal rilis, atau kesan cerita..." autocomplete="off">
           </div>
         </div>
         <div class="comic-modal-footer">
@@ -1514,7 +1548,7 @@
     <div class="comic-modal-card" style="max-width: 480px;">
       <div class="comic-modal-header">
         <div class="comic-modal-title-wrap">
-          <h3 class="comic-modal-title" style="color: var(--accent-danger, #ef4444);">⚠️ Catat Relapse PMO</h3>
+          <h3 class="comic-modal-title" style="color: var(--danger, #ef4444);">⚠️ Catat Relapse PMO</h3>
           <p class="comic-modal-subtitle">Jujur pada diri sendiri. Relapse adalah data evaluasi, bukan vonis gagal.</p>
         </div>
         <button type="button" class="btn-modal-close" onclick="closePmoRelapseModal()" title="Tutup Modal">✕</button>
@@ -1522,11 +1556,11 @@
       <form id="form-pmo-relapse" onsubmit="event.preventDefault(); submitPmoRelapseForm();">
         <div class="comic-modal-body">
           <div class="modal-form-group">
-            <label class="modal-label">Tanggal &amp; Waktu Relapse <span style="color:var(--accent-danger);">*</span></label>
+            <label class="modal-label">Tanggal &amp; Waktu Relapse <span style="color:var(--danger);">*</span></label>
             <input type="datetime-local" id="pmo-form-datetime" class="modern-input" required>
           </div>
           <div class="modal-form-group">
-            <label class="modal-label">Pemicu Utama (Trigger) <span style="color:var(--accent-danger);">*</span></label>
+            <label class="modal-label">Pemicu Utama (Trigger) <span style="color:var(--danger);">*</span></label>
             <select id="pmo-form-trigger" class="modern-input" required>
               <option value="Bosan / Tidak ada aktivitas terarah">🥱 Bosan / Menganggur tanpa target jelas</option>
               <option value="Kelelahan fisik / Kurang tidur / Begadang">🌙 Kelelahan fisik / Kurang tidur / Begadang</option>
@@ -1549,7 +1583,7 @@
         </div>
         <div class="comic-modal-footer">
           <button type="button" class="btn-secondary" onclick="closePmoRelapseModal()">Batal</button>
-          <button type="submit" class="btn-primary" style="background: var(--accent-danger, #ef4444); border-color: var(--accent-danger, #ef4444);" id="btn-save-relapse">Simpan &amp; Reset Timer</button>
+          <button type="submit" class="btn-primary" style="background: var(--danger, #ef4444); border-color: var(--danger, #ef4444);" id="btn-save-relapse">Simpan &amp; Reset Timer</button>
         </div>
       </form>
     </div>
@@ -1625,7 +1659,7 @@
       <form id="form-pmo-reset" onsubmit="event.preventDefault(); submitPmoResetForm();">
         <div class="comic-modal-body">
           <div class="modal-form-group">
-            <label class="modal-label">Waktu Awal Bersih (Clean Since) <span style="color:var(--accent-danger);">*</span></label>
+            <label class="modal-label">Waktu Awal Bersih (Clean Since) <span style="color:var(--danger);">*</span></label>
             <input type="datetime-local" id="pmo-reset-input-datetime" class="modern-input" required>
           </div>
         </div>
@@ -1774,6 +1808,6 @@
   <button type="button" class="toast-action-btn" id="toast-action-btn" onclick="openBankTaskModal()">Lihat Bank</button>
 </div>
 
-<script src="/static/app.js?v=20261127_3" defer></script>
+<script src="/static/app.js?v=20261127_4" defer></script>
 </body>
 </html>

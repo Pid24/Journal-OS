@@ -1,21 +1,23 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
 import shutil
+import socket
 import tempfile
 import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import aiofiles
 import httpx
 import yaml
 from bs4 import BeautifulSoup
-from fastapi import Body, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import BackgroundTasks, Body, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -52,6 +54,7 @@ from database import (
     toggle_career_item_db,
     toggle_health_item_db,
     update_comic_chapter_db,
+    update_health_weight_db,
     update_pmo_clean_since_db,
     update_prayer_single_db,
 )
@@ -84,7 +87,11 @@ app = FastAPI(title="Journaling OS API", version="2.0.0 (SQLite)")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+    ],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -107,7 +114,6 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 # ---------------------------------------------------------------------------
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n?(.*)", re.DOTALL)
 ALLOWED_MEDIA_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"}
 MAX_UPLOAD_SIZE = 10 * 1024 * 1024  # 10 MB
 
@@ -120,14 +126,41 @@ def validate_date(date: str) -> None:
         )
 
 
-def strip_html(html_str: str) -> str:
-    """Strip HTML tags and collapse whitespace to return clean plain text."""
-    if not html_str:
-        return ""
-    clean = re.sub(r"<[^>]+>", " ", html_str)
-    clean = re.sub(r"&nbsp;", " ", clean)
-    clean = re.sub(r"\s+", " ", clean).strip()
-    return clean
+def _validate_public_http_url(url: str) -> str:
+    """Validate URL is http/https and does not resolve to private/local IP ranges."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(status_code=400, detail="Hanya URL http:// atau https:// yang valid yang diperbolehkan.")
+
+    hostname = parsed.hostname.lower()
+    if hostname in ("localhost", "ip6-localhost"):
+        raise HTTPException(status_code=400, detail="URL internal tidak dapat diakses.")
+
+    def _check_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> None:
+        if (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+            or ip_obj.is_unspecified
+        ):
+            raise HTTPException(status_code=400, detail="URL internal tidak dapat diakses.")
+
+    try:
+        ip_literal = ipaddress.ip_address(hostname)
+        _check_ip(ip_literal)
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
+            for _, _, _, _, sockaddr in infos:
+                _check_ip(ipaddress.ip_address(sockaddr[0]))
+        except HTTPException:
+            raise
+        except socket.gaierror:
+            raise HTTPException(status_code=422, detail="Domain URL tidak dapat ditemukan.")
+
+    return parsed.netloc or url
 
 
 # ---------------------------------------------------------------------------
@@ -164,22 +197,6 @@ def wmo_to_description(code: int) -> str:
 # ---------------------------------------------------------------------------
 # YAML frontmatter helpers
 # ---------------------------------------------------------------------------
-
-def parse_md(content: str) -> Dict[str, Any]:
-    """Parse markdown with YAML frontmatter. Returns dict with frontmatter keys + 'body'."""
-    match = FRONTMATTER_RE.match(content)
-    if match:
-        try:
-            front = yaml.safe_load(match.group(1)) or {}
-        except yaml.YAMLError:
-            front = {}
-        body = match.group(2)
-    else:
-        front = {}
-        body = content
-    front["body"] = body
-    return front
-
 
 def build_md(
     title: str,
@@ -224,16 +241,6 @@ def build_md(
 # ---------------------------------------------------------------------------
 # Generic async JSON helpers
 # ---------------------------------------------------------------------------
-
-async def read_json(path: Path) -> Any:
-    if not path.exists():
-        return {} if "ibadah" in str(path) else []
-    async with aiofiles.open(path, "r", encoding="utf-8") as f:
-        content = (await f.read()).strip()
-        if not content:
-            return {} if "ibadah" in str(path) else []
-        return json.loads(content)
-
 
 async def write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -364,7 +371,6 @@ async def save_journal(date: str, payload: JournalBody):
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
-    return {"saved": True, "updated_at": now}
 
 
 # ---------------------------------------------------------------------------
@@ -414,27 +420,30 @@ class EmbedRequest(BaseModel):
 
 @app.post("/api/embed")
 async def get_embed(payload: EmbedRequest):
-    """Fetch URL and extract OpenGraph metadata safely."""
+    """Fetch URL and extract OpenGraph metadata safely with SSRF checks."""
     url = payload.url.strip()
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        raise HTTPException(status_code=400, detail="Hanya URL http:// atau https:// yang diperbolehkan.")
+    domain = _validate_public_http_url(url)
 
-    hostname = (parsed.hostname or "").lower()
-    if (
-        hostname in ("localhost", "127.0.0.1", "0.0.0.0", "::1")
-        or hostname.startswith("192.168.")
-        or hostname.startswith("10.")
-        or hostname.startswith("172.")
-    ):
-        raise HTTPException(status_code=400, detail="URL internal tidak dapat diakses.")
-
-    domain = parsed.netloc or url
     try:
-        async with httpx.AsyncClient(timeout=8, follow_redirects=True) as client:
-            resp = await client.get(url, headers={"User-Agent": "Mozilla/5.0 (compatible; JournalingOS/1.0)"})
+        async with httpx.AsyncClient(timeout=8, follow_redirects=False) as client:
+            current_url = url
+            resp = None
+            for _ in range(4):
+                domain = _validate_public_http_url(current_url)
+                resp = await client.get(
+                    current_url,
+                    headers={"User-Agent": "Mozilla/5.0 (compatible; JournalingOS/1.0)"},
+                )
+                if resp.is_redirect and resp.headers.get("location"):
+                    current_url = urljoin(current_url, resp.headers["location"])
+                    continue
+                break
+            if resp is None:
+                raise ValueError("Tidak ada respons dari URL")
             resp.raise_for_status()
             html = resp.text
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"Gagal mengambil metadata URL: {exc}")
 
@@ -700,6 +709,26 @@ async def toggle_roadmap_item(payload: Dict[str, Any] = Body(...)):
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+@app.patch("/api/health-roadmap/weight")
+async def update_health_weight(payload: Dict[str, Any] = Body(...)):
+    raw_weight = payload.get("current_weight")
+    try:
+        weight_val = float(raw_weight)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Berat badan harus berupa angka valid.")
+    if weight_val < 30 or weight_val > 300:
+        raise HTTPException(status_code=400, detail="Rentang berat badan harus antara 30–300 kg.")
+    try:
+        updated = update_health_weight_db(weight_val)
+        try:
+            await write_json(HEALTH_FILE, updated)
+        except Exception:
+            pass
+        return {"saved": True, "current_weight": updated.get("current_weight"), "data": updated}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
 # ---------------------------------------------------------------------------
 # Career & Life Roadmap API (SQLite Powered)
 # ---------------------------------------------------------------------------
@@ -761,6 +790,8 @@ async def delete_pmo_relapse(relapse_id: str):
         if not ok:
             raise HTTPException(status_code=404, detail="Relapse record not found")
         return {"deleted": True, "id": relapse_id}
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -886,8 +917,16 @@ async def on_this_day(
 # Backup & Export API
 # ---------------------------------------------------------------------------
 
+def _cleanup_temp_file(path: Path) -> None:
+    try:
+        if path.exists():
+            path.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
 @app.get("/api/backup/export")
-async def export_backup():
+async def export_backup(background_tasks: BackgroundTasks):
     """Create a zip archive of all journals and data, returning as downloadable file."""
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     zip_filename = f"journal_os_backup_{timestamp}.zip"
@@ -905,6 +944,7 @@ async def export_backup():
                     arcname = full_path.relative_to(BASE_DIR)
                     zf.write(full_path, arcname)
 
+        background_tasks.add_task(_cleanup_temp_file, tmp_zip_path)
         return FileResponse(
             path=str(tmp_zip_path),
             filename=zip_filename,

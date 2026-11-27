@@ -59,6 +59,7 @@ def init_db():
                 focus TEXT DEFAULT '',
                 gratitude TEXT DEFAULT '[]',
                 body TEXT DEFAULT '',
+                plain_body TEXT DEFAULT '',
                 reflection_good TEXT DEFAULT '',
                 reflection_better TEXT DEFAULT '',
                 tags TEXT DEFAULT '[]',
@@ -68,6 +69,10 @@ def init_db():
                 created_at TEXT
             );
         """)
+        try:
+            con.execute("ALTER TABLE journals ADD COLUMN plain_body TEXT DEFAULT '';")
+        except Exception:
+            pass
 
         # 2. Journals FTS5 (Full-Text Search)
         con.execute("""
@@ -84,7 +89,7 @@ def init_db():
             );
         """)
 
-        # Triggers to keep journals_fts synchronized automatically
+        # Triggers to keep journals_fts synchronized automatically (using stripped plain_body)
         con.execute("DROP TRIGGER IF EXISTS journals_ai;")
         con.execute("""
             CREATE TRIGGER journals_ai AFTER INSERT ON journals BEGIN
@@ -95,7 +100,7 @@ def init_db():
                     new.title,
                     new.focus,
                     new.gratitude,
-                    new.body,
+                    new.plain_body,
                     new.tags,
                     new.reflection_good,
                     new.reflection_better
@@ -121,13 +126,30 @@ def init_db():
                     new.title,
                     new.focus,
                     new.gratitude,
-                    new.body,
+                    new.plain_body,
                     new.tags,
                     new.reflection_good,
                     new.reflection_better
                 );
             END;
         """)
+
+        # Backfill plain_body & synchronize journals_fts cleanly for existing records
+        rows_to_sync = con.execute("""
+            SELECT date, body FROM journals
+            WHERE plain_body IS NULL OR (plain_body = '' AND body != '')
+        """).fetchall()
+        for r in rows_to_sync:
+            con.execute("UPDATE journals SET plain_body = ? WHERE date = ?", (strip_html(r["body"] or ""), r["date"]))
+        if rows_to_sync:
+            con.execute("DELETE FROM journals_fts;")
+            con.execute("""
+                INSERT INTO journals_fts(
+                    date, title, focus, gratitude, plain_body, tags, reflection_good, reflection_better
+                )
+                SELECT date, title, focus, gratitude, plain_body, tags, reflection_good, reflection_better
+                FROM journals;
+            """)
 
         # 3. Ibadah Table
         con.execute("""
@@ -162,6 +184,7 @@ def init_db():
                 cost TEXT DEFAULT '',
                 image_url TEXT DEFAULT '',
                 acquired INTEGER DEFAULT 0,
+                acquired_at TEXT DEFAULT '',
                 notes TEXT DEFAULT '',
                 created_at TEXT,
                 sort_order INTEGER DEFAULT 0
@@ -169,6 +192,10 @@ def init_db():
         """)
         try:
             con.execute("ALTER TABLE wishlist ADD COLUMN image_url TEXT DEFAULT '';")
+        except Exception:
+            pass
+        try:
+            con.execute("ALTER TABLE wishlist ADD COLUMN acquired_at TEXT DEFAULT '';")
         except Exception:
             pass
 
@@ -251,7 +278,7 @@ def list_journals_db() -> List[Dict[str, Any]]:
     results = []
     with get_db() as con:
         rows = con.execute("""
-            SELECT date, title, focus, mood, tags, images, body
+            SELECT date, title, focus, mood, tags, images, body, gratitude, reflection_good, reflection_better
             FROM journals
             ORDER BY date DESC
         """).fetchall()
@@ -259,9 +286,17 @@ def list_journals_db() -> List[Dict[str, Any]]:
         for r in rows:
             raw_body = r["body"] or ""
             plain_body = strip_html(raw_body)
+            has_inline_media = "<img" in raw_body.lower() or "embed-card" in raw_body.lower()
             title = (r["title"] or "").strip()
             focus = (r["focus"] or "").strip()
             mood = r["mood"] or 0
+            refl_good = (r["reflection_good"] or "").strip()
+            refl_better = (r["reflection_better"] or "").strip()
+            try:
+                gratitude = json.loads(r["gratitude"] or "[]")
+            except Exception:
+                gratitude = []
+            has_gratitude = any(str(g or "").strip() for g in gratitude)
             try:
                 tags = json.loads(r["tags"] or "[]")
             except Exception:
@@ -272,19 +307,10 @@ def list_journals_db() -> List[Dict[str, Any]]:
                 images = []
 
             # Skip entries completely empty across all dimensions
-            if not title and not focus and not plain_body and not tags and not images and not mood:
+            if not title and not focus and not plain_body and not has_inline_media and not has_gratitude and not refl_good and not refl_better and not tags and not images and not mood:
                 continue
 
-            snippet = plain_body[:100] or focus
-            results.append({
-                "date": r["date"],
-                "title": title or focus or r["date"],
-                "snippet": snippet,
-                "mood": mood,
-                "focus": focus,
-                "tags": tags,
-                "images": images,
-            })
+            results.append(_journal_row_to_summary(r))
     return results
 
 
@@ -303,6 +329,10 @@ def get_journal_db(date: str) -> Optional[Dict[str, Any]]:
             gratitude = json.loads(row["gratitude"] or '["", "", ""]')
         except Exception:
             gratitude = ["", "", ""]
+        if not isinstance(gratitude, list):
+            gratitude = ["", "", ""]
+        while len(gratitude) < 3:
+            gratitude.append("")
 
         try:
             tags = json.loads(row["tags"] or "[]")
@@ -332,6 +362,30 @@ def get_journal_db(date: str) -> Optional[Dict[str, Any]]:
         }
 
 
+def _journal_row_to_summary(r: sqlite3.Row) -> Dict[str, Any]:
+    """Convert a journal query row into a list/search summary dictionary."""
+    raw_body = r["body"] or ""
+    plain_body = strip_html(raw_body)
+    try:
+        tags = json.loads(r["tags"] or "[]")
+    except Exception:
+        tags = []
+    try:
+        images = json.loads(r["images"] or "[]")
+    except Exception:
+        images = []
+
+    return {
+        "date": r["date"],
+        "title": r["title"] or r["focus"] or r["date"],
+        "snippet": plain_body[:120] or r["focus"] or "",
+        "mood": r["mood"] or 0,
+        "focus": r["focus"] or "",
+        "tags": tags,
+        "images": images,
+    }
+
+
 def save_journal_db(date: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     """Insert or update a journal entry. If completely blank, delete it."""
     title = (payload.get("title") or "").strip()
@@ -341,14 +395,22 @@ def save_journal_db(date: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     mood = int(payload.get("mood") or 0)
     body = payload.get("body") or ""
     plain = strip_html(body)
+    body_lower = body.lower()
+    has_inline_media = "<img" in body_lower or "embed-card" in body_lower
     refl_good = (payload.get("reflection_good") or "").strip()
     refl_better = (payload.get("reflection_better") or "").strip()
-    gratitude = [str(g).strip() for g in (payload.get("gratitude") or []) if str(g).strip()]
+
+    raw_grat = payload.get("gratitude") or []
+    gratitude = [str(g or "").strip() for g in raw_grat]
+    while len(gratitude) < 3:
+        gratitude.append("")
+    has_gratitude = any(gratitude)
+
     tags = payload.get("tags") or []
     images = payload.get("images") or []
 
     # If completely blank, delete record if exists
-    if not title and not focus and not plain and not gratitude and not refl_good and not refl_better and not tags and not images and not mood:
+    if not title and not focus and not plain and not has_inline_media and not has_gratitude and not refl_good and not refl_better and not tags and not images and not mood:
         delete_journal_db(date)
         return {"saved": False, "message": "Ignored empty journal"}
 
@@ -360,9 +422,9 @@ def save_journal_db(date: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         con.execute("""
             INSERT INTO journals (
                 date, title, location, weather, mood, focus,
-                gratitude, body, reflection_good, reflection_better,
+                gratitude, body, plain_body, reflection_good, reflection_better,
                 tags, images, word_count, updated_at, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(date) DO UPDATE SET
                 title = excluded.title,
                 location = excluded.location,
@@ -371,6 +433,7 @@ def save_journal_db(date: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 focus = excluded.focus,
                 gratitude = excluded.gratitude,
                 body = excluded.body,
+                plain_body = excluded.plain_body,
                 reflection_good = excluded.reflection_good,
                 reflection_better = excluded.reflection_better,
                 tags = excluded.tags,
@@ -386,6 +449,7 @@ def save_journal_db(date: str, payload: Dict[str, Any]) -> Dict[str, Any]:
             focus,
             json.dumps(gratitude, ensure_ascii=False),
             body,
+            plain,
             refl_good,
             refl_better,
             json.dumps(tags, ensure_ascii=False),
@@ -406,16 +470,16 @@ def delete_journal_db(date: str) -> bool:
 
 
 def search_journals_db(query_str: str) -> List[Dict[str, Any]]:
-    """Full-text search using FTS5 with LIKE fallback."""
+    """Full-text search using FTS5 primarily, with LIKE fallback for partial/date substrings."""
     q = query_str.strip()
     if not q:
         return []
 
-    results = []
+    results: List[Dict[str, Any]] = []
     seen_dates = set()
+    fts_failed = False
 
     with get_db() as con:
-        # Try FTS5 search first
         clean_q = re.sub(r'[^\w\s]', ' ', q).strip()
         tokens = [f'"{tok}"*' for tok in clean_q.split() if tok]
         if tokens:
@@ -431,72 +495,35 @@ def search_journals_db(query_str: str) -> List[Dict[str, Any]]:
 
                 for r in rows:
                     seen_dates.add(r["date"])
-                    raw_body = r["body"] or ""
-                    plain_body = strip_html(raw_body)
-                    try:
-                        tags = json.loads(r["tags"] or "[]")
-                    except Exception:
-                        tags = []
-                    try:
-                        images = json.loads(r["images"] or "[]")
-                    except Exception:
-                        images = []
-
-                    results.append({
-                        "date": r["date"],
-                        "title": r["title"] or r["focus"] or r["date"],
-                        "snippet": plain_body[:120] or r["focus"] or "",
-                        "mood": r["mood"] or 0,
-                        "focus": r["focus"] or "",
-                        "tags": tags,
-                        "images": images,
-                    })
+                    results.append(_journal_row_to_summary(r))
             except Exception:
-                # FTS syntax error, fall back to LIKE
-                pass
+                fts_failed = True
 
-        # Fallback / augment with LIKE search if needed
-        like_pattern = f"%{q.lower()}%"
-        like_rows = con.execute("""
-            SELECT date, title, focus, mood, tags, images, body
-            FROM journals
-            WHERE (
-                lower(date) LIKE ? OR
-                lower(title) LIKE ? OR
-                lower(focus) LIKE ? OR
-                lower(body) LIKE ? OR
-                lower(tags) LIKE ? OR
-                lower(gratitude) LIKE ? OR
-                lower(reflection_good) LIKE ? OR
-                lower(reflection_better) LIKE ?
-            )
-            ORDER BY date DESC
-        """, (like_pattern,) * 8).fetchall()
+        # Run LIKE fallback only when FTS didn't yield results, failed, or query looks like a date/punctuation substring
+        needs_like = fts_failed or not results or any(ch in q for ch in ("-", "/", "#", "@", "."))
+        if needs_like:
+            like_pattern = f"%{q.lower()}%"
+            like_rows = con.execute("""
+                SELECT date, title, focus, mood, tags, images, body
+                FROM journals
+                WHERE (
+                    lower(date) LIKE ? OR
+                    lower(title) LIKE ? OR
+                    lower(focus) LIKE ? OR
+                    lower(plain_body) LIKE ? OR
+                    lower(tags) LIKE ? OR
+                    lower(gratitude) LIKE ? OR
+                    lower(reflection_good) LIKE ? OR
+                    lower(reflection_better) LIKE ?
+                )
+                ORDER BY date DESC
+            """, (like_pattern,) * 8).fetchall()
 
-        for r in like_rows:
-            if r["date"] in seen_dates:
-                continue
-            seen_dates.add(r["date"])
-            raw_body = r["body"] or ""
-            plain_body = strip_html(raw_body)
-            try:
-                tags = json.loads(r["tags"] or "[]")
-            except Exception:
-                tags = []
-            try:
-                images = json.loads(r["images"] or "[]")
-            except Exception:
-                images = []
-
-            results.append({
-                "date": r["date"],
-                "title": r["title"] or r["focus"] or r["date"],
-                "snippet": plain_body[:120] or r["focus"] or "",
-                "mood": r["mood"] or 0,
-                "focus": r["focus"] or "",
-                "tags": tags,
-                "images": images,
-            })
+            for r in like_rows:
+                if r["date"] in seen_dates:
+                    continue
+                seen_dates.add(r["date"])
+                results.append(_journal_row_to_summary(r))
 
     return results
 
@@ -663,22 +690,27 @@ def get_tasks_db() -> List[Dict[str, Any]]:
 
 def save_tasks_db(tasks_list: List[Dict[str, Any]]) -> None:
     """Replace all tasks atomically with the updated list."""
+    if not isinstance(tasks_list, list):
+        raise ValueError("tasks_list must be a list")
     now_iso = datetime.now().isoformat()
+    rows = [
+        (
+            t.get("id") or f"task_{idx}_{datetime.now().timestamp()}",
+            t.get("text", ""),
+            t.get("priority", "P1"),
+            1 if t.get("completed") else 0,
+            t.get("completed_at"),
+            t.get("created_at") or now_iso,
+            idx,
+        )
+        for idx, t in enumerate(tasks_list)
+    ]
     with get_db() as con:
         con.execute("DELETE FROM tasks;")
-        for idx, t in enumerate(tasks_list):
-            con.execute("""
-                INSERT INTO tasks (id, text, priority, completed, completed_at, created_at, sort_order)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (
-                t.get("id") or f"task_{idx}_{datetime.now().timestamp()}",
-                t.get("text", ""),
-                t.get("priority", "P1"),
-                1 if t.get("completed") else 0,
-                t.get("completed_at"),
-                t.get("created_at") or now_iso,
-                idx
-            ))
+        con.executemany("""
+            INSERT INTO tasks (id, text, priority, completed, completed_at, created_at, sort_order)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, rows)
 
 
 # ===========================================================================
@@ -689,7 +721,7 @@ def get_wishlist_db() -> List[Dict[str, Any]]:
     """Retrieve all wishlist items."""
     with get_db() as con:
         rows = con.execute("""
-            SELECT id, name, category, target_link, cost, image_url, acquired, notes, created_at, sort_order
+            SELECT id, name, category, target_link, cost, image_url, acquired, acquired_at, notes, created_at, sort_order
             FROM wishlist
             ORDER BY acquired ASC, sort_order ASC, created_at DESC
         """).fetchall()
@@ -703,6 +735,7 @@ def get_wishlist_db() -> List[Dict[str, Any]]:
                 "cost": r["cost"] or "",
                 "image_url": r["image_url"] or "",
                 "acquired": bool(r["acquired"]),
+                "acquired_at": r["acquired_at"] or "",
                 "notes": r["notes"] or "",
                 "created_at": r["created_at"],
             }
@@ -712,25 +745,31 @@ def get_wishlist_db() -> List[Dict[str, Any]]:
 
 def save_wishlist_db(wishlist_list: List[Dict[str, Any]]) -> None:
     """Replace all wishlist items atomically."""
+    if not isinstance(wishlist_list, list):
+        raise ValueError("wishlist_list must be a list")
     now_iso = datetime.now().isoformat()
+    rows = [
+        (
+            w.get("id") or f"wish_{idx}_{datetime.now().timestamp()}",
+            w.get("name", ""),
+            w.get("category", ""),
+            w.get("target_link", ""),
+            w.get("cost", ""),
+            w.get("image_url", ""),
+            1 if w.get("acquired") else 0,
+            w.get("acquired_at") or "",
+            w.get("notes", ""),
+            w.get("created_at") or now_iso,
+            idx,
+        )
+        for idx, w in enumerate(wishlist_list)
+    ]
     with get_db() as con:
         con.execute("DELETE FROM wishlist;")
-        for idx, w in enumerate(wishlist_list):
-            con.execute("""
-                INSERT INTO wishlist (id, name, category, target_link, cost, image_url, acquired, notes, created_at, sort_order)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                w.get("id") or f"wish_{idx}_{datetime.now().timestamp()}",
-                w.get("name", ""),
-                w.get("category", ""),
-                w.get("target_link", ""),
-                w.get("cost", ""),
-                w.get("image_url", ""),
-                1 if w.get("acquired") else 0,
-                w.get("notes", ""),
-                w.get("created_at") or now_iso,
-                idx
-            ))
+        con.executemany("""
+            INSERT INTO wishlist (id, name, category, target_link, cost, image_url, acquired, acquired_at, notes, created_at, sort_order)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, rows)
 
 
 # ===========================================================================
@@ -918,6 +957,24 @@ def toggle_health_item_db(item_id: str) -> bool:
             ))
             return True
     return False
+
+
+def update_health_weight_db(current_weight: float) -> Dict[str, Any]:
+    """Update the user's current weight inside the health roadmap document."""
+    with get_db() as con:
+        row = con.execute("SELECT data FROM health_roadmap WHERE key = 'main'").fetchone()
+        data = json.loads(row["data"] or "{}") if row else {}
+        val = int(current_weight) if float(current_weight).is_integer() else round(float(current_weight), 1)
+        data["current_weight"] = val
+        now_iso = datetime.now().isoformat()
+        con.execute("""
+            INSERT INTO health_roadmap (key, data, updated_at)
+            VALUES ('main', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                data = excluded.data,
+                updated_at = excluded.updated_at;
+        """, (json.dumps(data, ensure_ascii=False), now_iso))
+        return data
 
 
 # ===========================================================================
