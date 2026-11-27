@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=20261127_4">
+  <link rel="stylesheet" href="/static/styles.css?v=20261127_5">
 </head>
 <body>
 
@@ -747,18 +747,21 @@
             <div class="page-title-row">
               <span class="page-title-icon">🧭</span>
               <div>
-                <h1 class="page-title">Roadmap Karier &amp; Masa Depan</h1>
-                <p class="page-subtitle">Kompas terarah menyamping: Fondasi (0–6 Bln) ➔ Titik Cabang + Pros/Cons (Thn 1–2) ➔ Akselerasi &amp; Visi (Thn 3–5)</p>
+                <h1 class="page-title">Mind Map &amp; Roadmap Karier</h1>
+                <p class="page-subtitle">Klik node di peta menyamping untuk melihat detail rencana, checklist, serta perbandingan Pros &amp; Cons tiap cabang</p>
               </div>
             </div>
           </div>
           <div class="page-header-actions" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
             <span class="career-eval-pill" id="career-eval-pill">⏱️ Evaluasi Pivot: Mei 2027</span>
             <span class="career-active-pill" id="career-active-branch-badge">🔥 Aktif: Fase 1 (Fondasi)</span>
+            <button type="button" class="btn-primary" onclick="openCareerBranchModal()" title="Tambah cabang jalur karier baru ke mind map">
+              <span>+ Tambah Cabang</span>
+            </button>
           </div>
         </div>
 
-        <!-- Horizontal Flowchart & Career Roadmap Content (Rendered dynamically by JS) -->
+        <!-- Interactive Horizontal Mind Map & Inspector (Rendered dynamically by JS) -->
         <div id="career-roadmap-root" class="career-roadmap-root">
           <!-- Populated by renderCareerRoadmap() -->
         </div>
@@ -1798,6 +1801,80 @@
     </div>
   </div>
 
+  <!-- MODAL: TAMBAH / EDIT CABANG MIND MAP KARIER -->
+  <div id="modal-career-branch" class="modal-backdrop hidden" onclick="if(event.target === this) closeCareerBranchModal()">
+    <div class="comic-modal-card" style="max-width: 560px;">
+      <div class="comic-modal-header">
+        <div class="comic-modal-title-wrap">
+          <h3 id="career-branch-modal-title" class="comic-modal-title">🔀 Tambah Cabang Karier Baru</h3>
+          <p class="comic-modal-subtitle">Cabang baru akan langsung tersambung ke diagram Mind Map beserta Pros &amp; Cons-nya</p>
+        </div>
+        <button type="button" class="btn-modal-close" onclick="closeCareerBranchModal()" title="Tutup Modal">✕</button>
+      </div>
+      <form id="form-career-branch" onsubmit="event.preventDefault(); submitCareerBranchForm();">
+        <input type="hidden" id="cb-form-id" value="">
+        <div class="comic-modal-body">
+          <div class="modal-form-row">
+            <div class="modal-form-group" style="width: 74px;">
+              <label class="modal-label">Ikon</label>
+              <input type="text" id="cb-form-icon" class="modern-input" value="🚀" maxlength="4" style="text-align:center;">
+            </div>
+            <div class="modal-form-group" style="flex: 1;">
+              <label class="modal-label">Judul Cabang <span style="color:var(--danger);">*</span></label>
+              <input type="text" id="cb-form-title" class="modern-input" placeholder="cth: Cabang D — Remote Frontend / Bisnis" required autocomplete="off">
+            </div>
+          </div>
+          <div class="modal-form-row">
+            <div class="modal-form-group" style="flex: 1;">
+              <label class="modal-label">Role / Subjudul</label>
+              <input type="text" id="cb-form-subtitle" class="modern-input" placeholder="cth: Remote Next.js Developer" autocomplete="off">
+            </div>
+            <div class="modal-form-group" style="flex: 1;">
+              <label class="modal-label">Badge Jalur</label>
+              <input type="text" id="cb-form-badge" class="modern-input" placeholder="cth: Jalur Alternatif / USD" autocomplete="off">
+            </div>
+          </div>
+          <div class="modal-form-row">
+            <div class="modal-form-group" style="flex: 1.2;">
+              <label class="modal-label">Kondisi Pemicu (Kapan Diambil?)</label>
+              <input type="text" id="cb-form-condition" class="modern-input" placeholder="cth: Dapat tawaran remote / buka opsi luar" autocomplete="off">
+            </div>
+            <div class="modal-form-group" style="flex: 1;">
+              <label class="modal-label">Muara di Fase 3</label>
+              <select id="cb-form-muara" class="modern-input">
+                <option value="muara_swasta">🚀 Jalur Swasta (Mid–Senior)</option>
+                <option value="muara_pns">🏛️ Jalur PNS / Stabilitas</option>
+                <option value="both">🔀 Keduanya (Jembatan Pivot)</option>
+              </select>
+            </div>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;">
+            <input type="checkbox" id="cb-form-pivot">
+            <span>Tandai sebagai jalur <strong>Pivot / Jembatan Sementara</strong> (garis putus-putus)</span>
+          </label>
+          <div class="modal-form-group">
+            <label class="modal-label">Langkah Eksekusi Tahun 1–2 (1 poin per baris)</label>
+            <textarea id="cb-form-steps" class="modern-input" rows="3" placeholder="Tahun 1: ...&#10;Tahun 2: ..."></textarea>
+          </div>
+          <div class="modal-form-row">
+            <div class="modal-form-group" style="flex: 1;">
+              <label class="modal-label" style="color:var(--success);">✅ Pros / Kelebihan (1 poin per baris)</label>
+              <textarea id="cb-form-pros" class="modern-input" rows="3" placeholder="Potensi income lebih tinggi&#10;Skill berkembang cepat"></textarea>
+            </div>
+            <div class="modal-form-group" style="flex: 1;">
+              <label class="modal-label" style="color:var(--warning);">⚠️ Cons / Risiko (1 poin per baris)</label>
+              <textarea id="cb-form-cons" class="modern-input" rows="3" placeholder="Persaingan global ketat&#10;Perlu adaptasi bahasa/jam kerja"></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="comic-modal-footer">
+          <button type="button" class="btn-secondary" onclick="closeCareerBranchModal()">Batal</button>
+          <button type="submit" class="btn-primary">Simpan Cabang</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
 </div><!-- end #app -->
 </div><!-- end #workspace-blur -->
 
@@ -1808,6 +1885,6 @@
   <button type="button" class="toast-action-btn" id="toast-action-btn" onclick="openBankTaskModal()">Lihat Bank</button>
 </div>
 
-<script src="/static/app.js?v=20261127_4" defer></script>
+<script src="/static/app.js?v=20261127_5" defer></script>
 </body>
 </html>

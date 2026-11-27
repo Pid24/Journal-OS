@@ -2017,8 +2017,6 @@ function renderIbadah() {
   }
   if (dashDzuhurBook) dashDzuhurBook.title = bookTitle;
   if (drawerDzuhurBook) drawerDzuhurBook.title = bookTitle;
-
-  if (currentView === 'career') updateCareerLifeSyncStrip();
 }
 
 function toggleIbadah(type, name) {
@@ -3372,9 +3370,6 @@ function loadHealthRoadmap() {
       if (currentView === 'health') {
         renderHealthModal(activeHealthPhaseIndex);
       }
-      if (currentView === 'career') {
-        renderCareerRoadmap();
-      }
     })
     .catch(err => console.error('loadHealthRoadmap error:', err));
 }
@@ -3451,7 +3446,6 @@ function editCurrentWeight() {
         healthRoadmapData.current_weight = num;
       }
       renderDashboardHealthCard();
-      if (currentView === 'career') renderCareerRoadmap();
       showToast(`✓ Berat badan terkini diperbarui: ${num} kg`);
     })
     .catch(err => {
@@ -3562,9 +3556,6 @@ function toggleHealthActionItem(itemId, event) {
     renderDashboardHealthCard();
     if (currentView === 'health') {
       renderHealthModal(activeHealthPhaseIndex);
-    }
-    if (currentView === 'career') {
-      renderCareerRoadmap();
     }
   }
 
@@ -4293,6 +4284,11 @@ document.addEventListener('keydown', (e) => {
       closeComicModal();
       return;
     }
+    const careerBranchModal = document.getElementById('modal-career-branch');
+    if (careerBranchModal && !careerBranchModal.classList.contains('hidden')) {
+      closeCareerBranchModal();
+      return;
+    }
     const relapseModal = document.getElementById('modal-pmo-relapse');
     if (relapseModal && !relapseModal.classList.contains('hidden')) {
       closePmoRelapseModal();
@@ -4717,80 +4713,12 @@ function deleteComic(comicId, title) {
     });
 }
 
-// ─── SECTION 13.6: CAREER & LIFE ROADMAP (HORIZONTAL FLOWCHART) ─
+// ─── SECTION 13.6: CAREER MIND MAP & ROADMAP (STYLE A) ─────────
 
 let careerRoadmapData = null;
 let careerNotesTimer = null;
-
-function buildCareerLifeSyncHtml() {
-  // 1. Health Roadmap Summary
-  let healthProgress = 'Memuat...';
-  let healthWeight = '104 kg ➔ 70–75 kg';
-  if (healthRoadmapData && Array.isArray(healthRoadmapData.phases)) {
-    const curPhase = healthRoadmapData.phases.find(p => p.status === 'in_progress') || healthRoadmapData.phases[0];
-    if (curPhase) {
-      const items = curPhase.action_items || [];
-      const done = items.filter(i => i.done).length;
-      healthProgress = `${done}/${items.length} Target ${curPhase.name.split(':')[0]}`;
-    }
-    healthWeight = getFormattedHealthWeightLabel(healthRoadmapData);
-  }
-
-  // 2. No-PMO Live Summary
-  let pmoLabel = '0 Hari 0 Jam';
-  let pmoStage = 'Detoks Awal';
-  if (pmoData && pmoData.clean_since) {
-    const diffMs = Math.max(0, Date.now() - new Date(pmoData.clean_since).getTime());
-    const totalHours = diffMs / (1000 * 3600);
-    const days = Math.floor(totalHours / 24);
-    const hours = Math.floor(totalHours % 24);
-    pmoLabel = days > 0 ? `${days} Hari ${hours} Jam Bersih` : `${hours} Jam Bersih`;
-    pmoStage = days < 3 ? 'Fase Chaser Effect' : (days < 7 ? 'Detoks Awal' : (days < 14 ? 'Peak Testo' : (days < 30 ? 'Fokus Tajam' : 'Rewiring')));
-  }
-
-  // 3. Ibadah Summary Today
-  const wajibKeys = ['subuh', 'dzuhur', 'ashar', 'maghrib', 'isya'];
-  const wajibDone = wajibKeys.filter(k => ibadahState && ibadahState.sholat_wajib && ibadahState.sholat_wajib[k]).length;
-  const sunnahKeys = ['tahajud', 'dhuha', 'taubat', 'hajat'];
-  const sunnahDone = sunnahKeys.filter(k => ibadahState && ibadahState.sholat_sunnah && ibadahState.sholat_sunnah[k]).length;
-
-  return `
-    <div class="life-sync-card" onclick="switchView('health', { tab: 'roadmap' })" title="Buka Detail Roadmap Kesehatan">
-      <div class="life-sync-icon">🩺</div>
-      <div class="life-sync-info">
-        <span class="life-sync-kicker">Fondasi Kesehatan</span>
-        <span class="life-sync-val">${escapeHTML(healthProgress)}</span>
-        <span class="life-sync-sub">${escapeHTML(healthWeight)}</span>
-      </div>
-      <span class="life-sync-arrow">→</span>
-    </div>
-    <div class="life-sync-card" onclick="switchView('health', { tab: 'pmo' })" title="Buka Tracker Bebas PMO & SOS">
-      <div class="life-sync-icon">⚔️</div>
-      <div class="life-sync-info">
-        <span class="life-sync-kicker">Kontrol Diri (No-PMO)</span>
-        <span class="life-sync-val">${escapeHTML(pmoLabel)}</span>
-        <span class="life-sync-sub">${escapeHTML(pmoStage)}</span>
-      </div>
-      <span class="life-sync-arrow">→</span>
-    </div>
-    <div class="life-sync-card" onclick="switchView('prayers')" title="Buka Panduan Doa & Sholat">
-      <div class="life-sync-icon">🕌</div>
-      <div class="life-sync-info">
-        <span class="life-sync-kicker">Jangkar Ibadah (${escapeHTML(formatFriendlyDate(currentDate))})</span>
-        <span class="life-sync-val">${wajibDone}/5 Wajib • ${sunnahDone}/4 Sunnah</span>
-        <span class="life-sync-sub">Doa subuh/tahajud/dhuha siap</span>
-      </div>
-      <span class="life-sync-arrow">→</span>
-    </div>
-  `;
-}
-
-function updateCareerLifeSyncStrip() {
-  const strip = document.getElementById('career-life-sync-strip');
-  if (strip) {
-    strip.innerHTML = buildCareerLifeSyncHtml();
-  }
-}
+let selectedMindmapNode = 'fase1';
+let careerResizeObserver = null;
 
 function loadCareerRoadmap() {
   fetch(`${API_BASE}/api/career-roadmap`)
@@ -4848,226 +4776,673 @@ function saveCareerRoadmap() {
     });
 }
 
-function renderCareerRoadmap() {
-  const root = document.getElementById('career-roadmap-root');
-  if (!root || !careerRoadmapData) return;
+function getCareerPathConnections(data) {
+  const branches = data.branches || [];
+  const p3Paths = (data.phase3 && data.phase3.paths) || [];
+  const p3Ids = p3Paths.map(p => p.id || (p.label && p.label.toLowerCase().includes('pns') ? 'muara_pns' : 'muara_swasta'));
+  const activeBrId = data.active_branch || 'fase1';
+  const activeBr = branches.find(b => b.id === activeBrId);
 
-  const data = careerRoadmapData;
+  const activeTargetMuaras = new Set();
+  if (activeBr) {
+    if (activeBr.target_muara === 'both') {
+      p3Ids.forEach(id => activeTargetMuaras.add(id));
+    } else if (activeBr.target_muara) {
+      activeTargetMuaras.add(activeBr.target_muara);
+    }
+  }
+
+  const edges = [];
+  branches.forEach(br => {
+    const isAct = activeBrId === br.id;
+    const isInsp = selectedMindmapNode === br.id || selectedMindmapNode === 'fase1';
+    edges.push({
+      from: 'fase1',
+      to: br.id,
+      isActive: isAct,
+      isInspected: isInsp,
+      isPivot: !!br.is_pivot,
+      isSecondary: false
+    });
+
+    const primaryTargets = br.target_muara === 'both' ? p3Ids : [br.target_muara || 'muara_swasta'];
+    primaryTargets.forEach(tId => {
+      if (!p3Ids.includes(tId)) return;
+      edges.push({
+        from: br.id,
+        to: tId,
+        isActive: isAct,
+        isInspected: selectedMindmapNode === br.id || selectedMindmapNode === tId,
+        isPivot: !!br.is_pivot,
+        isSecondary: false
+      });
+    });
+
+    if (br.secondary_muara && br.target_muara !== 'both' && p3Ids.includes(br.secondary_muara)) {
+      edges.push({
+        from: br.id,
+        to: br.secondary_muara,
+        isActive: false,
+        isInspected: selectedMindmapNode === br.id || selectedMindmapNode === br.secondary_muara,
+        isPivot: false,
+        isSecondary: true
+      });
+    }
+  });
+
+  p3Ids.forEach(mId => {
+    edges.push({
+      from: mId,
+      to: 'visi',
+      isActive: activeTargetMuaras.has(mId),
+      isInspected: selectedMindmapNode === mId || selectedMindmapNode === 'visi',
+      isPivot: false,
+      isSecondary: false
+    });
+  });
+
+  return { edges, activeTargetMuaras };
+}
+
+function renderCareerMindmapBoardHtml(data) {
   const phase1 = data.phase1 || {};
   const branches = data.branches || [];
-  const phase3 = data.phase3 || {};
+  const p3 = data.phase3 || {};
+  const p3Paths = p3.paths || [];
   const vision = data.vision_3_5 || [];
-  const matrix = data.matrix || [];
+  const p1Items = phase1.action_items || [];
+  const p1Done = p1Items.filter(i => i.done).length;
+  const p1Pct = p1Items.length > 0 ? Math.round((p1Done / p1Items.length) * 100) : 0;
 
-  // Header Pills
+  const { activeTargetMuaras } = getCareerPathConnections(data);
+  const activeBrId = data.active_branch || 'fase1';
+
+  return `
+    <div class="career-mindmap-wrap">
+      <div class="career-mindmap-hint-bar">
+        <span>🖱️ Klik node mana saja untuk melihat &amp; mengedit detailnya di panel bawah</span>
+        <div class="mm-legend">
+          <span class="mm-legend-item"><span class="mm-legend-line active"></span> Jalur Aktif</span>
+          <span class="mm-legend-item"><span class="mm-legend-line dashed"></span> Jalur Pivot / Jembatan</span>
+          <span class="mm-legend-item"><span class="mm-legend-line"></span> Opsi Jalur</span>
+        </div>
+      </div>
+
+      <div id="career-mindmap-board" class="career-mindmap-board">
+        <svg id="career-mindmap-svg" class="career-mindmap-svg" aria-hidden="true"></svg>
+
+        <div class="mindmap-columns">
+          <!-- KOLOM 1: START / FASE 1 -->
+          <div class="mm-col">
+            <div class="mm-col-label">1. Posisi Sekarang</div>
+            <button type="button"
+                    id="mm-node-fase1"
+                    class="mm-node ${selectedMindmapNode === 'fase1' ? 'is-inspected' : ''} ${activeBrId === 'fase1' ? 'is-active-path' : ''}"
+                    onclick="selectMindmapNode('fase1')">
+              <div class="mm-node-head">
+                <div class="mm-node-title-row">
+                  <span class="mm-node-icon">🔥</span>
+                  <span class="mm-node-title">${escapeHTML(phase1.title || 'Fase 1: Fondasi')}</span>
+                </div>
+              </div>
+              <div class="mm-node-sub">CBT TOAFL + Lamar QA + Belajar CPNS</div>
+              <div class="mm-node-pills">
+                <span class="mm-pill mm-pill-period">${escapeHTML(phase1.period || '0–6 Bln')}</span>
+                <span class="mm-pill mm-pill-period">TO: ${data.cpns_best_score || 0}/${data.cpns_target_score || 450}</span>
+              </div>
+              <div class="mm-node-progress">
+                <div class="mm-progress-bar">
+                  <div class="mm-progress-fill" style="width: ${p1Pct}%"></div>
+                </div>
+                <span class="mm-progress-text">${p1Done}/${p1Items.length}</span>
+              </div>
+            </button>
+          </div>
+
+          <!-- KOLOM 2: TITIK CABANG DINAMIS -->
+          <div class="mm-col">
+            <div class="mm-col-label">2. Titik Cabang (${branches.length} Opsi)</div>
+            ${branches.map(br => {
+              const isAct = activeBrId === br.id;
+              const isInsp = selectedMindmapNode === br.id;
+              const proCount = (br.pros || []).length;
+              const conCount = (br.cons || []).length;
+              return `
+                <button type="button"
+                        id="mm-node-${escapeHTML(br.id)}"
+                        class="mm-node ${isInsp ? 'is-inspected' : ''} ${isAct ? 'is-active-path' : ''} ${br.is_pivot ? 'is-pivot-node' : ''}"
+                        onclick="selectMindmapNode('${escapeHTML(br.id)}')">
+                  <div class="mm-node-head">
+                    <div class="mm-node-title-row">
+                      <span class="mm-node-icon">${br.icon || '🔀'}</span>
+                      <span class="mm-node-title">${escapeHTML(br.title)}</span>
+                    </div>
+                    ${isAct ? '<span class="mm-pill mm-pill-active">Aktif</span>' : ''}
+                  </div>
+                  <div class="mm-node-sub">${escapeHTML(br.subtitle || br.badge || '')}</div>
+                  <div class="mm-node-pills">
+                    ${br.is_pivot ? `<span class="mm-pill mm-pill-pivot">${escapeHTML(br.badge || 'Pivot')}</span>` : `<span class="mm-pill mm-pill-period">${escapeHTML(br.badge || 'Jalur')}</span>`}
+                    <span class="mm-pill mm-pill-pro">✅ ${proCount}</span>
+                    <span class="mm-pill mm-pill-con">⚠️ ${conCount}</span>
+                  </div>
+                </button>
+              `;
+            }).join('')}
+            <button type="button" class="mm-branch-add-node" onclick="openCareerBranchModal()">
+              <span>＋</span>
+              <span>Tambah Cabang Baru</span>
+            </button>
+          </div>
+
+          <!-- KOLOM 3: MUARA FASE 3 (THN 3-5) -->
+          <div class="mm-col">
+            <div class="mm-col-label">3. Muara (Thn 3–5)</div>
+            ${p3Paths.map(p => {
+              const pid = p.id || (p.label && p.label.toLowerCase().includes('pns') ? 'muara_pns' : 'muara_swasta');
+              const isAct = activeTargetMuaras.has(pid);
+              const isInsp = selectedMindmapNode === pid;
+              return `
+                <button type="button"
+                        id="mm-node-${escapeHTML(pid)}"
+                        class="mm-node ${isInsp ? 'is-inspected' : ''} ${isAct ? 'is-active-path' : ''}"
+                        onclick="selectMindmapNode('${escapeHTML(pid)}')">
+                  <div class="mm-node-head">
+                    <div class="mm-node-title-row">
+                      <span class="mm-node-icon">${p.icon || '🚀'}</span>
+                      <span class="mm-node-title">${escapeHTML(p.label)}</span>
+                    </div>
+                  </div>
+                  <div class="mm-node-sub">${escapeHTML(p.subtitle || (pid === 'muara_pns' ? 'Stabilitas & Pangkat' : 'Mid–Senior QA / Engineer'))}</div>
+                  <div class="mm-node-pills">
+                    <span class="mm-pill mm-pill-period">${escapeHTML(p3.period || 'Tahun 3–5')}</span>
+                  </div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- KOLOM 4: VISI AKHIR 3-5 TAHUN -->
+          <div class="mm-col">
+            <div class="mm-col-label">4. Visi Utama</div>
+            <button type="button"
+                    id="mm-node-visi"
+                    class="mm-node ${selectedMindmapNode === 'visi' ? 'is-inspected' : ''}"
+                    onclick="selectMindmapNode('visi')">
+              <div class="mm-node-head">
+                <div class="mm-node-title-row">
+                  <span class="mm-node-icon">🌟</span>
+                  <span class="mm-node-title">Visi 3–5 Tahun</span>
+                </div>
+              </div>
+              <div class="mm-node-sub">${vision.map(v => `${v.icon || ''} ${escapeHTML(v.title)}`).join(' • ')}</div>
+              <div class="mm-node-pills">
+                <span class="mm-pill mm-pill-pro">💼 Karier Stabil</span>
+                <span class="mm-pill mm-pill-period">🚗 Toyota 86</span>
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderCareerInspectorHtml(data) {
+  const branches = data.branches || [];
+  const phase1 = data.phase1 || {};
+  const p3 = data.phase3 || {};
+  const p3Paths = p3.paths || [];
+  const vision = data.vision_3_5 || [];
+  const activeBrId = data.active_branch || 'fase1';
+
+  // Case 1: Inspecting Fase 1
+  if (selectedMindmapNode === 'fase1') {
+    const p1Items = phase1.action_items || [];
+    const p1Done = p1Items.filter(i => i.done).length;
+    return `
+      <div class="career-inspector-top">
+        <div class="career-inspector-title-wrap">
+          <span class="career-inspector-icon">🔥</span>
+          <div>
+            <div class="career-inspector-kicker">TAHAP 1 • FONDASI &amp; PEMBUKTIAN (${escapeHTML(phase1.period || '0–6 Bulan')})</div>
+            <h2 class="career-inspector-title">${escapeHTML(phase1.title || 'Fase 1: Fondasi & Pembuktian')}</h2>
+            <p class="career-inspector-sub">${escapeHTML(phase1.focus || '')}</p>
+          </div>
+        </div>
+        <div class="career-inspector-actions">
+          <span class="mm-pill mm-pill-pro" style="font-size:0.74rem;padding:5px 10px;">${p1Done}/${p1Items.length} Misi Selesai</span>
+        </div>
+      </div>
+
+      <div class="career-mini-trackers">
+        <div class="career-tracker-box">
+          <span class="career-tracker-label">📩 Lamaran QA Minggu Ini</span>
+          <div class="career-tracker-ctrl">
+            <button type="button" class="btn-mini-step" onclick="adjustCareerQaApps(-1)">−</button>
+            <span class="career-tracker-val">${data.qa_apps_this_week || 0} / ${data.qa_apps_target || 3}</span>
+            <button type="button" class="btn-mini-step" onclick="adjustCareerQaApps(1)">+</button>
+          </div>
+        </div>
+        <div class="career-tracker-box">
+          <span class="career-tracker-label">📊 Skor Try Out SKD Terbaik</span>
+          <div class="career-tracker-ctrl">
+            <input type="number" class="career-score-input" min="0" max="550" value="${data.cpns_best_score || 0}" onchange="updateCareerBestTo(this.value)" title="Isi skor Try Out SKD terbaikmu">
+            <span style="font-size: 0.78rem; color: var(--text-muted); white-space: nowrap;">/ Target ${data.cpns_target_score || 450}+</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="career-checklist">
+        ${p1Items.map(item => `
+          <div class="career-check-item ${item.done ? 'done' : ''}" onclick="toggleCareerItem('${escapeHTML(item.id)}')">
+            <div class="modern-checkbox ${item.done ? 'checked' : ''}" style="margin-top: 2px;"></div>
+            <div style="flex: 1; min-width: 0;">
+              <span class="career-check-cat">${escapeHTML(item.category)}</span>
+              <div class="career-check-text">${escapeHTML(item.text)}</div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="career-anchor-box">
+        <div class="career-anchor-title">⚓ Jangkar Harian Penopang Konsistensi</div>
+        <ul class="career-anchor-list">
+          ${(phase1.daily_anchors || []).map(a => `<li>${escapeHTML(a)}</li>`).join('')}
+        </ul>
+      </div>
+    `;
+  }
+
+  // Case 2: Inspecting a Branch
+  const br = branches.find(b => b.id === selectedMindmapNode);
+  if (br) {
+    const isAct = activeBrId === br.id;
+    const muaraLabel = br.target_muara === 'muara_pns' ? '🏛️ Jalur PNS' : (br.target_muara === 'both' ? '🔀 PNS & Swasta' : '🚀 Jalur Swasta');
+    return `
+      <div class="career-inspector-top">
+        <div class="career-inspector-title-wrap">
+          <span class="career-inspector-icon">${br.icon || '🔀'}</span>
+          <div>
+            <div class="career-inspector-kicker">${escapeHTML(br.badge || 'Cabang Karier')} • Muara: ${muaraLabel}</div>
+            <h2 class="career-inspector-title">${escapeHTML(br.title)}</h2>
+            <p class="career-inspector-sub">${escapeHTML(br.subtitle || '')}${br.condition ? ` • Kondisi: <strong>${escapeHTML(br.condition)}</strong>` : ''}</p>
+          </div>
+        </div>
+        <div class="career-inspector-actions">
+          <button type="button" class="btn-branch-select ${isAct ? 'is-active' : ''}" onclick="selectCareerBranch('${escapeHTML(br.id)}')">
+            ${isAct ? '✓ Jalur Aktif Saat Ini' : 'Pilih Jadi Jalur Aktif'}
+          </button>
+          <button type="button" class="btn-secondary" style="padding:5px 10px;font-size:0.75rem;" onclick="openCareerBranchModal('${escapeHTML(br.id)}')">✏️ Edit</button>
+          ${branches.length > 1 ? `<button type="button" class="btn-secondary" style="padding:5px 10px;font-size:0.75rem;color:var(--danger);" onclick="deleteCareerBranch('${escapeHTML(br.id)}')">🗑️</button>` : ''}
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin-bottom:8px;">🗺️ Rencana Eksekusi (Tahun 1 – Tahun 2)</div>
+        <ul class="career-branch-steps">
+          ${(br.steps || []).map(s => `<li>${escapeHTML(s)}</li>`).join('') || '<li>Belum ada rincian langkah.</li>'}
+        </ul>
+      </div>
+
+      <div class="career-pros-cons">
+        <div class="career-pros-box">
+          <div class="pros-cons-heading">✅ PROS (Kelebihan Jalur Ini)</div>
+          <ul class="pros-cons-list">
+            ${(br.pros || []).map(p => `<li>${escapeHTML(p)}</li>`).join('') || '<li>Belum diisi</li>'}
+          </ul>
+        </div>
+        <div class="career-cons-box">
+          <div class="pros-cons-heading">⚠️ CONS (Risiko &amp; Tantangan)</div>
+          <ul class="pros-cons-list">
+            ${(br.cons || []).map(c => `<li>${escapeHTML(c)}</li>`).join('') || '<li>Belum diisi</li>'}
+          </ul>
+        </div>
+      </div>
+    `;
+  }
+
+  // Case 3: Inspecting Muara (Phase 3)
+  const muara = p3Paths.find(p => (p.id || (p.label && p.label.toLowerCase().includes('pns') ? 'muara_pns' : 'muara_swasta')) === selectedMindmapNode);
+  if (muara) {
+    const pid = muara.id || selectedMindmapNode;
+    const feedingBranches = branches.filter(b => b.target_muara === pid || b.target_muara === 'both' || b.secondary_muara === pid);
+    return `
+      <div class="career-inspector-top">
+        <div class="career-inspector-title-wrap">
+          <span class="career-inspector-icon">${muara.icon || '🚀'}</span>
+          <div>
+            <div class="career-inspector-kicker">FASE 3 • MUARA JALUR (${escapeHTML(p3.period || 'Tahun 3–5')})</div>
+            <h2 class="career-inspector-title">${escapeHTML(muara.label)}</h2>
+            <p class="career-inspector-sub">${escapeHTML(muara.subtitle || 'Akselerasi & Realisasi Target')}</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="career-vision-box">
+        <div class="career-vision-row">${escapeHTML(muara.text)}</div>
+      </div>
+
+      <div>
+        <div style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin-bottom:8px;">🔀 Cabang yang Mengarah ke Muara Ini</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${feedingBranches.map(fb => `
+            <button type="button" class="btn-secondary" style="font-size:0.78rem;padding:6px 12px;" onclick="selectMindmapNode('${escapeHTML(fb.id)}')">
+              ${fb.icon || '🔀'} ${escapeHTML(fb.title)}${fb.secondary_muara === pid && fb.target_muara !== pid ? ' (Pivot/Lanjutan)' : ''} →
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  // Case 4: Inspecting Visi 3-5 Tahun
+  return `
+    <div class="career-inspector-top">
+      <div class="career-inspector-title-wrap">
+        <span class="career-inspector-icon">🌟</span>
+        <div>
+          <div class="career-inspector-kicker">NORTH STAR • TUJUAN AKHIR</div>
+          <h2 class="career-inspector-title">Visi 3–5 Tahun ke Depan</h2>
+          <p class="career-inspector-sub">Muara dari semua jalur karier di mind map ini</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="career-vision-box">
+      ${vision.map(v => `
+        <div class="career-vision-row">
+          <strong>${v.icon || '•'} ${escapeHTML(v.title)}:</strong> ${escapeHTML(v.text)}
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function drawCareerMindmapLines() {
+  const board = document.getElementById('career-mindmap-board');
+  const svg = document.getElementById('career-mindmap-svg');
+  if (!board || !svg || !careerRoadmapData) return;
+
+  const boardRect = board.getBoundingClientRect();
+  if (boardRect.width === 0 || boardRect.height === 0) return;
+
+  svg.setAttribute('viewBox', `0 0 ${boardRect.width} ${boardRect.height}`);
+  svg.setAttribute('width', String(boardRect.width));
+  svg.setAttribute('height', String(boardRect.height));
+
+  const { edges } = getCareerPathConnections(careerRoadmapData);
+  const paths = [];
+  const dots = [];
+
+  edges.forEach(edge => {
+    const fromEl = document.getElementById(`mm-node-${edge.from}`);
+    const toEl = document.getElementById(`mm-node-${edge.to}`);
+    if (!fromEl || !toEl) return;
+
+    const r1 = fromEl.getBoundingClientRect();
+    const r2 = toEl.getBoundingClientRect();
+
+    const x1 = r1.right - boardRect.left;
+    const y1 = r1.top + r1.height / 2 - boardRect.top;
+    const x2 = r2.left - boardRect.left;
+    const y2 = r2.top + r2.height / 2 - boardRect.top;
+    const dx = Math.max(24, (x2 - x1) * 0.55);
+
+    const cls = [
+      'mm-edge',
+      edge.isActive ? 'is-active' : '',
+      !edge.isActive && edge.isInspected ? 'is-inspected' : '',
+      edge.isPivot ? 'is-pivot' : '',
+      edge.isSecondary ? 'is-secondary' : ''
+    ].filter(Boolean).join(' ');
+
+    paths.push(`<path class="${cls}" d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + dx).toFixed(1)} ${y1.toFixed(1)}, ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" />`);
+
+    const dotCls = [
+      'mm-port-dot',
+      edge.isActive ? 'is-active' : (!edge.isSecondary && edge.isInspected ? 'is-inspected' : '')
+    ].filter(Boolean).join(' ');
+    dots.push(`<circle class="${dotCls}" cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="3.5" />`);
+  });
+
+  svg.innerHTML = paths.join('') + dots.join('');
+}
+
+function attachCareerResizeObserver() {
+  const board = document.getElementById('career-mindmap-board');
+  if (!board || typeof ResizeObserver === 'undefined') return;
+  if (careerResizeObserver) {
+    careerResizeObserver.disconnect();
+  }
+  careerResizeObserver = new ResizeObserver(() => {
+    requestAnimationFrame(drawCareerMindmapLines);
+  });
+  careerResizeObserver.observe(board);
+}
+
+function updateCareerHeaderPills(data) {
   const evalPill = document.getElementById('career-eval-pill');
   if (evalPill) evalPill.textContent = `⏱️ Evaluasi Pivot: ${data.eval_deadline || 'Mei 2027'}`;
 
   const activeBadge = document.getElementById('career-active-branch-badge');
   if (activeBadge) {
-    const activeMap = {
-      fase1: '🔥 Aktif: Fase 1 (Fondasi)',
-      cabang_a: '🏛️ Jalur Aktif: Cabang A (CPNS)',
-      cabang_b: '🧪 Jalur Aktif: Cabang B (Swasta QA)',
-      cabang_c: '💻 Jalur Aktif: Cabang C (Pivot Dev)'
-    };
-    activeBadge.textContent = activeMap[data.active_branch] || activeMap.fase1;
+    const branches = data.branches || [];
+    const activeBr = branches.find(b => b.id === data.active_branch);
+    activeBadge.textContent = activeBr
+      ? `${activeBr.icon || '🔀'} Jalur Aktif: ${activeBr.title}`
+      : '🔥 Aktif: Fase 1 (Fondasi)';
+  }
+}
+
+function renderCareerRoadmap() {
+  const root = document.getElementById('career-roadmap-root');
+  if (!root || !careerRoadmapData) return;
+
+  const data = careerRoadmapData;
+  const branches = data.branches || [];
+
+  // Fallback selectedMindmapNode if branch was deleted
+  const validIds = new Set([
+    'fase1',
+    'visi',
+    ...branches.map(b => b.id),
+    ...((data.phase3 && data.phase3.paths) || []).map(p => p.id || (p.label && p.label.toLowerCase().includes('pns') ? 'muara_pns' : 'muara_swasta'))
+  ]);
+  if (!validIds.has(selectedMindmapNode)) {
+    selectedMindmapNode = 'fase1';
   }
 
-  const p1Items = phase1.action_items || [];
-  const p1Done = p1Items.filter(i => i.done).length;
-  const p1Pct = p1Items.length > 0 ? Math.round((p1Done / p1Items.length) * 100) : 0;
+  updateCareerHeaderPills(data);
 
   root.innerHTML = `
-    <!-- INTEGRATED LIFE COMPASS STRIP (HEALTH + NO-PMO + IBADAH) -->
-    <div id="career-life-sync-strip" class="career-life-sync-strip">
-      ${buildCareerLifeSyncHtml()}
-    </div>
+    ${renderCareerMindmapBoardHtml(data)}
 
-    <!-- HORIZONTAL 3-STAGE FLOWCHART -->
-    <div class="career-flow-scroll">
-      <div class="career-flow-grid">
-
-        <!-- STAGE 1: FASE 1 (FONDASI & PEMBUKTIAN) -->
-        <div class="career-stage-col ${data.active_branch === 'fase1' ? 'stage-active' : ''}">
-          <div class="career-stage-header">
-            <div class="career-stage-kicker">
-              <span class="career-stage-tag">TAHAP 1 • SEKARANG</span>
-              <span class="career-stage-period">${escapeHTML(phase1.period || '0–6 Bulan')}</span>
-            </div>
-            <h2 class="career-stage-title">🔥 ${escapeHTML(phase1.title || 'Fase 1: Fondasi & Pembuktian')}</h2>
-            <p class="career-stage-focus">${escapeHTML(phase1.focus || '')}</p>
-          </div>
-
-          <!-- Progress Bar -->
-          <div class="progress-box" style="margin: 0;">
-            <div class="progress-track">
-              <div class="progress-bar-fill" style="width: ${p1Pct}%"></div>
-            </div>
-            <span class="progress-label">${p1Done}/${p1Items.length} Misi Selesai</span>
-          </div>
-
-          <!-- Interactive Mini Trackers -->
-          <div class="career-mini-trackers">
-            <div class="career-tracker-box">
-              <span class="career-tracker-label">📩 Lamaran QA / Mgg</span>
-              <div class="career-tracker-ctrl">
-                <button type="button" class="btn-mini-step" onclick="adjustCareerQaApps(-1)">−</button>
-                <span class="career-tracker-val">${data.qa_apps_this_week || 0} / ${data.qa_apps_target || 3}</span>
-                <button type="button" class="btn-mini-step" onclick="adjustCareerQaApps(1)">+</button>
-              </div>
-            </div>
-            <div class="career-tracker-box">
-              <span class="career-tracker-label">📊 Skor TO Terbaik</span>
-              <div class="career-tracker-ctrl">
-                <input type="number" class="career-score-input" min="0" max="550" value="${data.cpns_best_score || 0}" onchange="updateCareerBestTo(this.value)" title="Isi skor Try Out SKD terbaikmu">
-                <span style="font-size: 0.72rem; color: var(--text-muted); white-space: nowrap;">/ ${data.cpns_target_score || 450}+</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Checklist Misi Fase 1 -->
-          <div class="career-checklist">
-            ${p1Items.map(item => `
-              <div class="career-check-item ${item.done ? 'done' : ''}" onclick="toggleCareerItem('${escapeHTML(item.id)}')">
-                <div class="modern-checkbox ${item.done ? 'checked' : ''}" style="margin-top: 2px;"></div>
-                <div style="flex: 1; min-width: 0;">
-                  <span class="career-check-cat">${escapeHTML(item.category)}</span>
-                  <div class="career-check-text">${escapeHTML(item.text)}</div>
-                </div>
-              </div>
-            `).join('')}
-          </div>
-
-          <!-- Daily Anchor Box -->
-          <div class="career-anchor-box">
-            <div class="career-anchor-title">⚓ Jangkar Harian (Syarat Mental)</div>
-            <ul class="career-anchor-list">
-              ${(phase1.daily_anchors || []).map(a => `<li>${escapeHTML(a)}</li>`).join('')}
-            </ul>
-          </div>
-        </div>
-
-        <div class="career-flow-arrow" aria-hidden="true">➜</div>
-
-        <!-- STAGE 2: FASE 2 (TITIK CABANG + PROS & CONS) -->
-        <div class="career-stage-col ${['cabang_a', 'cabang_b', 'cabang_c'].includes(data.active_branch) ? 'stage-active' : ''}">
-          <div class="career-stage-header">
-            <div class="career-stage-kicker">
-              <span class="career-stage-tag">TAHAP 2 • TITIK CABANG</span>
-              <span class="career-stage-period">Tahun 1 – Tahun 2</span>
-            </div>
-            <h2 class="career-stage-title">🔀 Pilih Jalur Sesuai Hasil Nyata</h2>
-            <p class="career-stage-focus">Pertimbangkan Pros &amp; Cons tiap cabang agar kamu tidak melangkah buta saat hasil CPNS &amp; swasta keluar.</p>
-          </div>
-
-          <div class="career-branches-stack">
-            ${branches.map(br => {
-              const isAct = data.active_branch === br.id;
-              return `
-                <div class="career-branch-card ${isAct ? 'active-branch' : ''}">
-                  <div class="career-branch-top">
-                    <div class="career-branch-title-wrap">
-                      <span class="career-branch-icon">${br.icon || '🔀'}</span>
-                      <div>
-                        <h3 class="career-branch-name">${escapeHTML(br.title)}</h3>
-                        <span class="career-branch-sub">${escapeHTML(br.subtitle)} • <em>${escapeHTML(br.badge)}</em></span>
-                      </div>
-                    </div>
-                    <button type="button" class="btn-branch-select ${isAct ? 'is-active' : ''}" onclick="selectCareerBranch('${escapeHTML(br.id)}')">
-                      ${isAct ? '✓ Jalur Aktif' : 'Pilih Jalur'}
-                    </button>
-                  </div>
-
-                  <ul class="career-branch-steps">
-                    ${(br.steps || []).map(s => `<li>${escapeHTML(s)}</li>`).join('')}
-                  </ul>
-
-                  <div class="career-pros-cons">
-                    <div class="career-pros-box">
-                      <div class="pros-cons-heading">✅ PROS (Kelebihan)</div>
-                      <ul class="pros-cons-list">
-                        ${(br.pros || []).map(p => `<li>${escapeHTML(p)}</li>`).join('')}
-                      </ul>
-                    </div>
-                    <div class="career-cons-box">
-                      <div class="pros-cons-heading">⚠️ CONS (Risiko)</div>
-                      <ul class="pros-cons-list">
-                        ${(br.cons || []).map(c => `<li>${escapeHTML(c)}</li>`).join('')}
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </div>
-
-        <div class="career-flow-arrow" aria-hidden="true">➜</div>
-
-        <!-- STAGE 3: FASE 3 & VISI 3-5 TAHUN -->
-        <div class="career-stage-col">
-          <div class="career-stage-header">
-            <div class="career-stage-kicker">
-              <span class="career-stage-tag">TAHAP 3 • NORTH STAR</span>
-              <span class="career-stage-period">${escapeHTML(phase3.period || 'Tahun 3 – Tahun 5')}</span>
-            </div>
-            <h2 class="career-stage-title">🚀 ${escapeHTML(phase3.title || 'Akselerasi & Realisasi Target')}</h2>
-            <p class="career-stage-focus">Puncak buah kedisiplinan dari Fase 1 dan ketepatan eksekusi Fase 2.</p>
-          </div>
-
-          <div class="career-phase3-list">
-            ${(phase3.paths || []).map(p => `
-              <div class="career-phase3-item">
-                <strong>${p.icon || '🎯'} ${escapeHTML(p.label)}</strong>
-                <span>${escapeHTML(p.text)}</span>
-              </div>
-            `).join('')}
-          </div>
-
-          <div class="career-vision-box">
-            <div class="career-vision-title">🌟 Visi 3–5 Tahun ke Depan</div>
-            ${vision.map(v => `
-              <div class="career-vision-row">
-                <strong>${v.icon || '•'} ${escapeHTML(v.title)}:</strong> ${escapeHTML(v.text)}
-              </div>
-            `).join('')}
-          </div>
-        </div>
-
-      </div>
-    </div>
-
-    <!-- BOTTOM SECTION: QUICK MATRIX + PERSONAL NOTES -->
     <div class="career-bottom-grid">
-      <div class="career-matrix-card">
-        <h3 class="career-section-heading">📊 Peta Cepat Jalur &amp; Cadangan</h3>
-        <table class="career-matrix-table">
-          <thead>
-            <tr>
-              <th>Kondisi Nyata</th>
-              <th>Jalur yang Diambil</th>
-              <th>Fokus Utama</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${matrix.map(m => `
-              <tr>
-                <td><strong>${escapeHTML(m.condition)}</strong></td>
-                <td>${escapeHTML(m.branch)}</td>
-                <td>${escapeHTML(m.focus)}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
+      <div id="career-inspector-panel" class="career-inspector-card">
+        ${renderCareerInspectorHtml(data)}
       </div>
 
-      <div class="career-matrix-card">
-        <h3 class="career-section-heading">📝 Catatan Progres &amp; Evaluasi Karier</h3>
-        <textarea id="career-notes-input" class="career-notes-textarea" placeholder="Catat progres CBT TOAFL, feedback interview HR/User, atau evaluasi belajar SKD di sini (tersimpan otomatis)..." oninput="onCareerNotesInput(this.value)">${escapeHTML(data.notes || '')}</textarea>
+      <div class="career-side-stack">
+        <div class="career-matrix-card">
+          <h3 class="career-section-heading">📊 Peta Cepat Kondisi ➔ Cabang</h3>
+          <div class="career-matrix-list">
+            ${branches.map(br => `
+              <button type="button"
+                      class="career-matrix-row-btn ${selectedMindmapNode === br.id ? 'is-selected' : ''}"
+                      onclick="selectMindmapNode('${escapeHTML(br.id)}')">
+                <span class="career-matrix-cond">${escapeHTML(br.condition || br.badge || 'Opsi')}</span>
+                <span class="career-matrix-branch">${br.icon || '🔀'} ${escapeHTML(br.title)}</span>
+                <span class="career-matrix-focus">${escapeHTML((br.steps && br.steps[0]) || br.subtitle || '')}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="career-matrix-card">
+          <h3 class="career-section-heading">📝 Catatan Progres &amp; Evaluasi Karier</h3>
+          <textarea id="career-notes-input" class="career-notes-textarea" placeholder="Catat progres CBT TOAFL, feedback interview HR/User, atau evaluasi belajar SKD di sini (tersimpan otomatis)..." oninput="onCareerNotesInput(this.value)">${escapeHTML(data.notes || '')}</textarea>
+        </div>
       </div>
     </div>
   `;
+
+  requestAnimationFrame(() => {
+    drawCareerMindmapLines();
+    attachCareerResizeObserver();
+  });
+}
+
+function selectMindmapNode(nodeId) {
+  selectedMindmapNode = nodeId;
+  if (!careerRoadmapData) return;
+
+  // Update node highlights in mind map without resetting scroll
+  document.querySelectorAll('#career-mindmap-board .mm-node').forEach(el => {
+    el.classList.toggle('is-inspected', el.id === `mm-node-${nodeId}`);
+  });
+
+  // Update Quick Matrix highlights
+  const branches = careerRoadmapData.branches || [];
+  document.querySelectorAll('.career-matrix-row-btn').forEach((btn, idx) => {
+    const br = branches[idx];
+    if (br) btn.classList.toggle('is-selected', br.id === nodeId);
+  });
+
+  // Update Inspector Panel only
+  const panel = document.getElementById('career-inspector-panel');
+  if (panel) {
+    panel.innerHTML = renderCareerInspectorHtml(careerRoadmapData);
+  }
+  drawCareerMindmapLines();
+}
+
+function openCareerBranchModal(branchId = null) {
+  const modal = document.getElementById('modal-career-branch');
+  if (!modal || !careerRoadmapData) return;
+
+  const titleHead = document.getElementById('career-branch-modal-title');
+  const idEl = document.getElementById('cb-form-id');
+  const iconEl = document.getElementById('cb-form-icon');
+  const titleEl = document.getElementById('cb-form-title');
+  const subEl = document.getElementById('cb-form-subtitle');
+  const badgeEl = document.getElementById('cb-form-badge');
+  const condEl = document.getElementById('cb-form-condition');
+  const muaraEl = document.getElementById('cb-form-muara');
+  const pivotEl = document.getElementById('cb-form-pivot');
+  const stepsEl = document.getElementById('cb-form-steps');
+  const prosEl = document.getElementById('cb-form-pros');
+  const consEl = document.getElementById('cb-form-cons');
+
+  const existing = branchId ? (careerRoadmapData.branches || []).find(b => b.id === branchId) : null;
+  if (existing) {
+    if (titleHead) titleHead.textContent = `✏️ Edit ${existing.title}`;
+    if (idEl) idEl.value = existing.id;
+    if (iconEl) iconEl.value = existing.icon || '🔀';
+    if (titleEl) titleEl.value = existing.title || '';
+    if (subEl) subEl.value = existing.subtitle || '';
+    if (badgeEl) badgeEl.value = existing.badge || '';
+    if (condEl) condEl.value = existing.condition || '';
+    if (muaraEl) muaraEl.value = existing.target_muara || 'muara_swasta';
+    if (pivotEl) pivotEl.checked = !!existing.is_pivot;
+    if (stepsEl) stepsEl.value = (existing.steps || []).join('\n');
+    if (prosEl) prosEl.value = (existing.pros || []).join('\n');
+    if (consEl) consEl.value = (existing.cons || []).join('\n');
+  } else {
+    const nextLetter = String.fromCharCode(65 + (careerRoadmapData.branches || []).length);
+    if (titleHead) titleHead.textContent = '🔀 Tambah Cabang Karier Baru';
+    if (idEl) idEl.value = '';
+    if (iconEl) iconEl.value = '🚀';
+    if (titleEl) titleEl.value = `Cabang ${nextLetter} — `;
+    if (subEl) subEl.value = '';
+    if (badgeEl) badgeEl.value = 'Jalur Alternatif';
+    if (condEl) condEl.value = '';
+    if (muaraEl) muaraEl.value = 'muara_swasta';
+    if (pivotEl) pivotEl.checked = false;
+    if (stepsEl) stepsEl.value = '';
+    if (prosEl) prosEl.value = '';
+    if (consEl) consEl.value = '';
+  }
+
+  modal.classList.remove('hidden');
+  if (titleEl) setTimeout(() => { titleEl.focus(); titleEl.setSelectionRange(titleEl.value.length, titleEl.value.length); }, 40);
+}
+
+function closeCareerBranchModal() {
+  const modal = document.getElementById('modal-career-branch');
+  if (modal) modal.classList.add('hidden');
+}
+
+function _linesToList(val) {
+  return String(val || '')
+    .split('\n')
+    .map(s => s.trim())
+    .filter(Boolean);
+}
+
+function submitCareerBranchForm() {
+  if (!careerRoadmapData) return;
+  const idVal = document.getElementById('cb-form-id').value.trim();
+  const titleVal = document.getElementById('cb-form-title').value.trim();
+  if (!titleVal) {
+    showToast('⚠️ Judul cabang harus diisi');
+    return;
+  }
+
+  const branchObj = {
+    id: idVal || `cabang_${generateId()}`,
+    icon: document.getElementById('cb-form-icon').value.trim() || '🔀',
+    title: titleVal,
+    subtitle: document.getElementById('cb-form-subtitle').value.trim(),
+    badge: document.getElementById('cb-form-badge').value.trim() || 'Jalur Opsi',
+    condition: document.getElementById('cb-form-condition').value.trim(),
+    target_muara: document.getElementById('cb-form-muara').value || 'muara_swasta',
+    is_pivot: !!document.getElementById('cb-form-pivot').checked,
+    steps: _linesToList(document.getElementById('cb-form-steps').value),
+    pros: _linesToList(document.getElementById('cb-form-pros').value),
+    cons: _linesToList(document.getElementById('cb-form-cons').value)
+  };
+
+  if (!Array.isArray(careerRoadmapData.branches)) {
+    careerRoadmapData.branches = [];
+  }
+
+  const idx = careerRoadmapData.branches.findIndex(b => b.id === branchObj.id);
+  if (idx >= 0) {
+    const existing = careerRoadmapData.branches[idx];
+    if (existing.secondary_muara && branchObj.target_muara !== 'both') {
+      branchObj.secondary_muara = existing.secondary_muara;
+    }
+    careerRoadmapData.branches[idx] = branchObj;
+    showToast(`✓ Cabang "${branchObj.title}" diperbarui!`);
+  } else {
+    careerRoadmapData.branches.push(branchObj);
+    showToast(`✓ Cabang baru "${branchObj.title}" ditambahkan ke Mind Map!`);
+  }
+
+  selectedMindmapNode = branchObj.id;
+  closeCareerBranchModal();
+  renderCareerRoadmap();
+  saveCareerRoadmap();
+}
+
+function deleteCareerBranch(branchId) {
+  if (!careerRoadmapData || !Array.isArray(careerRoadmapData.branches)) return;
+  if (careerRoadmapData.branches.length <= 1) {
+    showToast('⚠️ Sisakan minimal 1 cabang pada Mind Map');
+    return;
+  }
+  const br = careerRoadmapData.branches.find(b => b.id === branchId);
+  if (!br) return;
+  if (!window.confirm(`Hapus cabang "${br.title}" dari Mind Map?`)) return;
+
+  careerRoadmapData.branches = careerRoadmapData.branches.filter(b => b.id !== branchId);
+  if (careerRoadmapData.active_branch === branchId) {
+    careerRoadmapData.active_branch = 'fase1';
+  }
+  selectedMindmapNode = 'fase1';
+  renderCareerRoadmap();
+  saveCareerRoadmap();
+  showToast(`🗑️ Cabang "${br.title}" dihapus`);
 }
 
 function toggleCareerItem(itemId) {
@@ -5108,6 +5483,7 @@ function toggleCareerItem(itemId) {
 function selectCareerBranch(branchId) {
   if (!careerRoadmapData) return;
   careerRoadmapData.active_branch = careerRoadmapData.active_branch === branchId ? 'fase1' : branchId;
+  selectedMindmapNode = branchId;
   playHapticSound('check');
   renderCareerRoadmap();
   saveCareerRoadmap();
@@ -5129,6 +5505,9 @@ function updateCareerBestTo(val) {
   if (!careerRoadmapData) return;
   const num = Math.max(0, Math.min(550, parseInt(val || 0, 10) || 0));
   careerRoadmapData.cpns_best_score = num;
+  // Refresh Fase 1 node subtitle pill
+  const nodeEl = document.getElementById('mm-node-fase1');
+  if (nodeEl) renderCareerRoadmap();
   saveCareerRoadmap();
   showToast(`✓ Skor TO terbaik disimpan: ${num}`);
 }

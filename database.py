@@ -1443,6 +1443,9 @@ DEFAULT_CAREER_ROADMAP: Dict[str, Any] = {
             "badge": "Jalur Stabilitas",
             "title": "Cabang A — Lulus CPNS",
             "subtitle": "ASN IT / Pranata Komputer",
+            "condition": "CPNS Lulus",
+            "target_muara": "muara_pns",
+            "is_pivot": False,
             "steps": [
                 "Tahun 1: Fokus adaptasi di instansi (Pranata Komputer), selesaikan masa CPNS hingga 100% PNS, dan rapikan alur keuangan bulanan.",
                 "Tahun 2: Cashflow aman — sisihkan tabungan khusus aset/mobil dan tetap asah skill teknis (atau freelance ringan yang legal di luar jam kerja) supaya kemampuan IT tidak tumpul."
@@ -1466,6 +1469,9 @@ DEFAULT_CAREER_ROADMAP: Dict[str, Any] = {
             "badge": "Pertumbuhan Cepat",
             "title": "Cabang B — Swasta QA",
             "subtitle": "Junior Manual ➔ QA Automation",
+            "condition": "CPNS Gagal, QA Masuk",
+            "target_muara": "muara_swasta",
+            "is_pivot": False,
             "steps": [
                 "Tahun 1: Masuk sebagai Junior QA Manual. Kuasai alur kerja tim, test management, dan API testing pakai Postman sampai benar-benar matang.",
                 "Tahun 2: Naik kelas ke QA Automation (Postman Scripts, Playwright, atau Cypress). Nilai jual & gajimu akan melompat jauh."
@@ -1488,6 +1494,10 @@ DEFAULT_CAREER_ROADMAP: Dict[str, Any] = {
             "badge": "Emergency Pivot (6 Bln)",
             "title": "Cabang C — Pivot Developer",
             "subtitle": "Jr Backend / Full-Stack Dev + Freelance",
+            "condition": "Keduanya Belum Tembus (6 Bln)",
+            "target_muara": "muara_swasta",
+            "secondary_muara": "muara_pns",
+            "is_pivot": True,
             "steps": [
                 "Jika dalam 6 bulan (s.d. Mei 2027) keduanya belum tembus: buka keran lamaran ke Junior Backend / Full-Stack Dev bermodal pengalaman 1,5 tahun (Next.js, Laravel, MySQL).",
                 "Ambil proyek freelance kecil untuk jaga cashflow & ritme kerja sambil evaluasi tes sebelumnya. Setelah dapat kerja tetap, tetap bisa geser ke QA atau ikut CPNS lagi dengan mental tenang."
@@ -1509,14 +1519,18 @@ DEFAULT_CAREER_ROADMAP: Dict[str, Any] = {
         "period": "Tahun 3 – Tahun 5",
         "paths": [
             {
-                "icon": "🚀",
-                "label": "Di Jalur Swasta",
-                "text": "Berada di level Mid–Senior (QA Automation / Software Engineer). Penghasilan kuat untuk membangun dana darurat, investasi, dan membeli Toyota 86 matic secara terencana."
-            },
-            {
+                "id": "muara_pns",
                 "icon": "🏛️",
                 "label": "Di Jalur PNS",
+                "subtitle": "Stabilitas & Kenaikan Pangkat",
                 "text": "Pangkat & tunjangan kinerja naik stabil. Fokus menjaga integritas kerja, membangun aset/tabungan jangka panjang, dan menikmati hasil kedisiplinan sejak fase awal."
+            },
+            {
+                "id": "muara_swasta",
+                "icon": "🚀",
+                "label": "Di Jalur Swasta",
+                "subtitle": "Mid–Senior QA / Software Engineer",
+                "text": "Berada di level Mid–Senior (QA Automation / Software Engineer). Penghasilan kuat untuk membangun dana darurat, investasi, dan membeli Toyota 86 matic secara terencana."
             }
         ]
     },
@@ -1541,6 +1555,32 @@ DEFAULT_CAREER_ROADMAP: Dict[str, Any] = {
 }
 
 
+def _enrich_career_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Ensure mind-map metadata fields exist on stored career roadmap records."""
+    default_branches = {b["id"]: b for b in DEFAULT_CAREER_ROADMAP["branches"]}
+    for br in data.get("branches", []):
+        bid = br.get("id")
+        ref = default_branches.get(bid, {})
+        if "target_muara" not in br:
+            br["target_muara"] = ref.get("target_muara", "muara_swasta")
+        if "is_pivot" not in br:
+            br["is_pivot"] = ref.get("is_pivot", False)
+        if "condition" not in br:
+            br["condition"] = ref.get("condition", br.get("badge", ""))
+        if "secondary_muara" not in br and "secondary_muara" in ref:
+            br["secondary_muara"] = ref["secondary_muara"]
+
+    p3 = data.get("phase3")
+    if isinstance(p3, dict) and isinstance(p3.get("paths"), list):
+        for p in p3["paths"]:
+            label_lower = (p.get("label") or "").lower()
+            if "id" not in p:
+                p["id"] = "muara_pns" if "pns" in label_lower else "muara_swasta"
+            if "subtitle" not in p:
+                p["subtitle"] = "Stabilitas & Kenaikan Pangkat" if p["id"] == "muara_pns" else "Mid–Senior QA / Engineer"
+    return data
+
+
 def get_career_roadmap_db() -> Dict[str, Any]:
     """Retrieve career roadmap from app_settings, seeding default if missing."""
     now_iso = datetime.now().isoformat()
@@ -1560,7 +1600,7 @@ def get_career_roadmap_db() -> Dict[str, Any]:
         for k, v in DEFAULT_CAREER_ROADMAP.items():
             if k not in data:
                 data[k] = json.loads(json.dumps(v))
-        return data
+        return _enrich_career_defaults(data)
 
 
 def save_career_roadmap_db(payload: Dict[str, Any]) -> Dict[str, Any]:
