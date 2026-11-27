@@ -9,6 +9,7 @@ import contextlib
 import json
 import re
 import sqlite3
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -263,6 +264,19 @@ def init_db():
             );
         """)
         con.execute("CREATE INDEX IF NOT EXISTS idx_pmo_relapse_at ON pmo_relapses(relapse_at);")
+
+        # 11. Daily Comic Barter Upvote (BT) Logs Table (auto-purged on day rollover)
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS comic_bt_logs (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                normalized_name TEXT NOT NULL,
+                log_date TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+        """)
+        con.execute("CREATE INDEX IF NOT EXISTS idx_comic_bt_date ON comic_bt_logs(log_date);")
+        con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_comic_bt_date_norm ON comic_bt_logs(log_date, normalized_name);")
 
     # Seed default comics on init if table is empty
     seed_default_comics_if_empty()
@@ -1210,6 +1224,131 @@ def delete_comic_db(comic_id: str) -> bool:
     with get_db() as con:
         cur = con.execute("DELETE FROM comics WHERE id = ?", (comic_id,))
         return cur.rowcount > 0
+
+
+# ===========================================================================
+# COMIC BARTER UPVOTE (BT) DAILY LOG REPOSITORY
+# ===========================================================================
+
+def _bt_today_str(today_str: Optional[str] = None) -> str:
+    """Return validated YYYY-MM-DD local date string for BT daily logs."""
+    if not today_str:
+        return datetime.now().strftime("%Y-%m-%d")
+    try:
+        datetime.strptime(today_str, "%Y-%m-%d")
+    except ValueError as exc:
+        raise ValueError("Format tanggal harus YYYY-MM-DD") from exc
+    return today_str
+
+
+def _normalize_bt_name(raw_name: str) -> str:
+    """Normalize BT username for case-insensitive, '@'–agnostic matching."""
+    collapsed = re.sub(r"\s+", " ", str(raw_name or "").strip())
+    return collapsed.lstrip("@").strip().lower()
+
+
+def _row_to_bt_dict(row: sqlite3.Row) -> Dict[str, Any]:
+    """Serialize a comic_bt_logs SQLite row for JSON API output."""
+    created_at = str(row["created_at"] or "")
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "normalized_name": row["normalized_name"],
+        "log_date": row["log_date"],
+        "created_at": created_at,
+        "time": created_at[11:16] if len(created_at) >= 16 else "",
+    }
+
+
+def _fetch_today_bt_rows(con: sqlite3.Connection, target_date: str) -> List[Dict[str, Any]]:
+    """Return today's BT entries ordered newest-first."""
+    rows = con.execute(
+        """
+        SELECT id, name, normalized_name, log_date, created_at
+        FROM comic_bt_logs
+        WHERE log_date = ?
+        ORDER BY created_at DESC, rowid DESC
+        """,
+        (target_date,),
+    ).fetchall()
+    return [_row_to_bt_dict(r) for r in rows]
+
+
+def _purge_stale_bt_rows(con: sqlite3.Connection, target_date: str) -> None:
+    """Remove any BT log entries from previous days."""
+    con.execute("DELETE FROM comic_bt_logs WHERE log_date != ?", (target_date,))
+
+
+def get_comic_bt_db(today_str: Optional[str] = None) -> Dict[str, Any]:
+    """Retrieve today's BT partner list after wiping any prior-day records."""
+    target_date = _bt_today_str(today_str)
+    with get_db() as con:
+        _purge_stale_bt_rows(con, target_date)
+        items = _fetch_today_bt_rows(con, target_date)
+    return {"date": target_date, "items": items}
+
+
+def add_comic_bt_db(name: str, today_str: Optional[str] = None) -> Dict[str, Any]:
+    """Record a new BT partner for today, or report duplicate if already logged today."""
+    display_name = re.sub(r"\s+", " ", str(name or "").strip())[:120]
+    norm = _normalize_bt_name(display_name)
+    if not norm:
+        raise ValueError("Nama partner BT tidak boleh kosong")
+
+    target_date = _bt_today_str(today_str)
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    bt_id = f"bt_{uuid.uuid4().hex[:10]}"
+
+    with get_db() as con:
+        _purge_stale_bt_rows(con, target_date)
+        try:
+            con.execute(
+                """
+                INSERT INTO comic_bt_logs (id, name, normalized_name, log_date, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (bt_id, display_name, norm, target_date, now_iso),
+            )
+            items = _fetch_today_bt_rows(con, target_date)
+            added_item = next((x for x in items if x["id"] == bt_id), None)
+            return {
+                "added": True,
+                "duplicate": False,
+                "item": added_item,
+                "date": target_date,
+                "items": items,
+            }
+        except sqlite3.IntegrityError:
+            items = _fetch_today_bt_rows(con, target_date)
+            dup = next((x for x in items if x["normalized_name"] == norm), None)
+            return {
+                "added": False,
+                "duplicate": True,
+                "existing": dup,
+                "date": target_date,
+                "items": items,
+            }
+
+
+def delete_comic_bt_db(bt_id: str, today_str: Optional[str] = None) -> Dict[str, Any]:
+    """Delete a single BT log entry by ID for today."""
+    target_date = _bt_today_str(today_str)
+    with get_db() as con:
+        _purge_stale_bt_rows(con, target_date)
+        cur = con.execute(
+            "DELETE FROM comic_bt_logs WHERE id = ? AND log_date = ?",
+            (bt_id, target_date),
+        )
+        items = _fetch_today_bt_rows(con, target_date)
+    return {"deleted": cur.rowcount > 0, "date": target_date, "items": items}
+
+
+def clear_comic_bt_db(today_str: Optional[str] = None) -> Dict[str, Any]:
+    """Remove all BT log entries."""
+    target_date = _bt_today_str(today_str)
+    with get_db() as con:
+        con.execute("DELETE FROM comic_bt_logs")
+    return {"cleared": True, "date": target_date, "items": []}
 
 
 # ===========================================================================

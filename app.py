@@ -25,11 +25,15 @@ from pydantic import BaseModel
 
 from database import (
     DB_PATH,
+    add_comic_bt_db,
+    clear_comic_bt_db,
+    delete_comic_bt_db,
     delete_comic_db,
     delete_journal_db,
     delete_pmo_relapse_db,
     get_all_ibadah_db,
     get_career_roadmap_db,
+    get_comic_bt_db,
     get_comics_db,
     get_health_roadmap_db,
     get_ibadah_db,
@@ -615,6 +619,57 @@ async def delete_comic(comic_id: str):
         if not ok:
             raise HTTPException(status_code=404, detail="Komik tidak ditemukan")
         return {"deleted": True, "id": comic_id}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+# ---------------------------------------------------------------------------
+# Comic Barter Upvote (BT) Daily Log API
+# ---------------------------------------------------------------------------
+
+@app.get("/api/comic-bt")
+async def get_comic_bt(date: Optional[str] = Query(None)):
+    """Ambil daftar nama BT hari ini (otomatis menghapus catatan tanggal sebelumnya)."""
+    try:
+        return get_comic_bt_db(today_str=date)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/comic-bt")
+async def add_comic_bt(payload: Dict[str, Any] = Body(...)):
+    """Catat nama partner BT untuk hari ini, atau beri tanda duplicate jika sudah tercatat."""
+    name = str(payload.get("name") or "")
+    date_str = payload.get("date")
+    try:
+        return add_comic_bt_db(name, today_str=date_str)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.delete("/api/comic-bt")
+async def clear_comic_bt():
+    """Kosongkan seluruh daftar catatan BT hari ini."""
+    try:
+        return clear_comic_bt_db()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.delete("/api/comic-bt/{bt_id}")
+async def delete_comic_bt(bt_id: str):
+    """Hapus satu nama dari catatan BT hari ini."""
+    try:
+        res = delete_comic_bt_db(bt_id)
+        if not res["deleted"]:
+            raise HTTPException(status_code=404, detail="Catatan BT tidak ditemukan")
+        return res
     except HTTPException:
         raise
     except Exception as exc:

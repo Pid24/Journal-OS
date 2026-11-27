@@ -380,6 +380,12 @@ function switchView(viewName, params = {}) {
   } else if (viewName === 'comics') {
     initHeader();
     loadComics();
+    if (!comicBtDate || comicBtDate !== getTodayDate()) {
+      loadComicBt();
+    } else {
+      updateComicTabBadges();
+    }
+    switchComicTab(params.tab === 'bt' ? 'bt' : activeComicTab);
   } else if (viewName === 'career') {
     initHeader();
     loadCareerRoadmap();
@@ -661,12 +667,26 @@ function updateThemeButton(theme) {
 // ─── SECTION 4: MODERN DIGITAL CLOCK ──────────────────────────
 
 let clockFormat = localStorage.getItem('journal_clock_format') || '24h'; // '24h' | '12h'
+let lastClockDateStr = getTodayDate();
 
 function initClock() {
+  lastClockDateStr = getTodayDate();
   updateClock();
 }
 
 function updateClock() {
+  const nowDateStr = getTodayDate();
+  if (nowDateStr !== lastClockDateStr) {
+    lastClockDateStr = nowDateStr;
+    if (currentView !== 'journal') {
+      currentDate = nowDateStr;
+    }
+    initHeader();
+    if (typeof resetComicBtOnDayChange === 'function') {
+      resetComicBtOnDayChange(nowDateStr);
+    }
+  }
+
   const hoursEl = document.getElementById('clock-hours');
   const minutesEl = document.getElementById('clock-minutes');
   const secondsEl = document.getElementById('clock-seconds');
@@ -4225,6 +4245,9 @@ function updateComicStats() {
   const headerBadge = document.getElementById('comics-header-badge');
   if (headerBadge) headerBadge.textContent = `${total} Judul`;
 
+  const tabListCount = document.getElementById('comic-tab-list-count');
+  if (tabListCount) tabListCount.textContent = total;
+
   const statAll = document.getElementById('stat-comic-all');
   if (statAll) statAll.textContent = total;
 
@@ -4574,6 +4597,310 @@ function deleteComic(comicId, title) {
     .catch(err => {
       console.error('deleteComic error:', err);
       showToast('Gagal menghapus komik.');
+    });
+}
+
+// ─── SECTION 13.5B: COMIC BARTER UPVOTE (BT) DAILY LOG ─────────
+
+let activeComicTab = 'list'; // 'list' | 'bt'
+let comicBtList = [];
+let comicBtDate = '';
+let comicBtSearchQuery = '';
+let comicBtDuplicateId = null;
+let isSubmittingComicBt = false;
+
+function normalizeBtName(raw) {
+  return String(raw || '').trim().replace(/\s+/g, ' ').replace(/^@+/, '').trim().toLowerCase();
+}
+
+function switchComicTab(tab) {
+  activeComicTab = tab === 'bt' ? 'bt' : 'list';
+
+  const listBtn = document.getElementById('comic-tab-btn-list');
+  const btBtn = document.getElementById('comic-tab-btn-bt');
+  const listPane = document.getElementById('comics-tab-list');
+  const btPane = document.getElementById('comics-tab-bt');
+  const addTopBtn = document.getElementById('btn-add-comic-top');
+
+  if (listBtn) listBtn.classList.toggle('active', activeComicTab === 'list');
+  if (btBtn) btBtn.classList.toggle('active', activeComicTab === 'bt');
+  if (listPane) listPane.classList.toggle('hidden', activeComicTab !== 'list');
+  if (btPane) btPane.classList.toggle('hidden', activeComicTab !== 'bt');
+  if (addTopBtn) addTopBtn.classList.toggle('hidden', activeComicTab === 'bt');
+
+  if (activeComicTab === 'bt') {
+    if (!comicBtDate || comicBtDate !== getTodayDate()) {
+      loadComicBt();
+    } else {
+      updateComicTabBadges();
+      renderComicBt();
+    }
+    const inputEl = document.getElementById('comic-bt-input');
+    if (inputEl) setTimeout(() => inputEl.focus(), 40);
+  }
+}
+
+function updateComicTabBadges() {
+  const count = comicBtList.length;
+  const tabBadge = document.getElementById('comic-bt-count-badge');
+  if (tabBadge) tabBadge.textContent = count;
+
+  const totalLabel = document.getElementById('comic-bt-total-label');
+  if (totalLabel) totalLabel.textContent = `${count} Nama`;
+
+  const dateLabel = document.getElementById('comic-bt-date-label');
+  if (dateLabel) dateLabel.textContent = formatFriendlyDate(comicBtDate || getTodayDate());
+
+  const clearBtn = document.getElementById('bt-clear-all-btn');
+  if (clearBtn) clearBtn.disabled = count === 0;
+}
+
+function _applyComicBtState(data, dupItem = null) {
+  comicBtDate = (data && data.date) || getTodayDate();
+  comicBtList = Array.isArray(data && data.items) ? data.items : [];
+  comicBtDuplicateId = dupItem ? dupItem.id : null;
+  updateComicTabBadges();
+  updateComicBtFeedback(dupItem);
+  renderComicBt();
+}
+
+function loadComicBt() {
+  const today = getTodayDate();
+  return fetch(`${API_BASE}/api/comic-bt?date=${encodeURIComponent(today)}`)
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(data => _applyComicBtState(data))
+    .catch(err => console.error('loadComicBt error:', err));
+}
+
+function resetComicBtOnDayChange(newDate) {
+  comicBtList = [];
+  comicBtDate = newDate || getTodayDate();
+  comicBtDuplicateId = null;
+  updateComicTabBadges();
+  renderComicBt();
+  loadComicBt();
+}
+
+function onComicBtInput(val) {
+  comicBtSearchQuery = val;
+  comicBtDuplicateId = null;
+
+  const clearBtn = document.getElementById('comic-bt-input-clear');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !String(val || '').trim());
+
+  updateComicBtFeedback(null);
+  renderComicBt();
+}
+
+function clearComicBtInput() {
+  const inputEl = document.getElementById('comic-bt-input');
+  if (inputEl) {
+    inputEl.value = '';
+    inputEl.focus();
+  }
+  onComicBtInput('');
+}
+
+function updateComicBtFeedback(explicitDupItem = null) {
+  const fbEl = document.getElementById('comic-bt-feedback');
+  const submitBtn = document.getElementById('comic-bt-submit-btn');
+  if (!fbEl) return;
+
+  const norm = normalizeBtName(comicBtSearchQuery);
+  const dupItem = explicitDupItem || (norm
+    ? comicBtList.find(x => (x.normalized_name || normalizeBtName(x.name)) === norm)
+    : null);
+
+  fbEl.className = 'bt-feedback-bar';
+
+  if (dupItem) {
+    comicBtDuplicateId = dupItem.id;
+    fbEl.classList.add('bt-feedback-warning');
+    fbEl.innerHTML = `⚠️ <strong>${escapeHTML(dupItem.name)}</strong> sudah tercatat BT hari ini (${escapeHTML(dupItem.time || '-')}) — tidak perlu dobel!`;
+    if (submitBtn) {
+      submitBtn.textContent = 'Sudah BT!';
+      submitBtn.classList.add('is-dup');
+    }
+    return;
+  }
+
+  if (submitBtn) {
+    submitBtn.textContent = '+ Catat BT';
+    submitBtn.classList.remove('is-dup');
+  }
+
+  if (!norm) {
+    fbEl.classList.add('hidden');
+    fbEl.textContent = '';
+    return;
+  }
+
+  const partialMatches = comicBtList.filter(x =>
+    (x.normalized_name || normalizeBtName(x.name)).includes(norm)
+  ).length;
+
+  if (partialMatches > 0) {
+    fbEl.classList.add('bt-feedback-info');
+    fbEl.textContent = `🔍 ${partialMatches} nama mirip ditemukan — tekan Enter untuk catat sebagai nama baru.`;
+  } else {
+    fbEl.classList.add('bt-feedback-ok');
+    fbEl.innerHTML = `✓ <strong>${escapeHTML(comicBtSearchQuery.trim())}</strong> belum ada hari ini — tekan Enter untuk langsung catat.`;
+  }
+}
+
+function submitComicBt() {
+  if (isSubmittingComicBt) return;
+  const inputEl = document.getElementById('comic-bt-input');
+  const rawName = inputEl ? inputEl.value.trim() : comicBtSearchQuery.trim();
+  const norm = normalizeBtName(rawName);
+
+  if (!norm) {
+    showToast('Ketik nama partner BT terlebih dahulu.');
+    if (inputEl) inputEl.focus();
+    return;
+  }
+
+  isSubmittingComicBt = true;
+  const submitBtn = document.getElementById('comic-bt-submit-btn');
+  if (submitBtn) submitBtn.disabled = true;
+
+  return fetch(`${API_BASE}/api/comic-bt`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: rawName, date: getTodayDate() })
+  })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(res => {
+      if (res.duplicate) {
+        _applyComicBtState(res, res.existing || null);
+        playHapticSound('error');
+        showToast(`⚠️ "${(res.existing && res.existing.name) || rawName}" sudah BT hari ini!`);
+        if (inputEl) {
+          inputEl.focus();
+          if (typeof inputEl.select === 'function') inputEl.select();
+        }
+        return;
+      }
+
+      if (inputEl) {
+        inputEl.value = '';
+        inputEl.focus();
+      }
+      comicBtSearchQuery = '';
+      const clearBtn = document.getElementById('comic-bt-input-clear');
+      if (clearBtn) clearBtn.classList.add('hidden');
+
+      _applyComicBtState(res, null);
+      playHapticSound('check');
+      showToast(`✓ "${(res.item && res.item.name) || rawName}" dicatat ke BT hari ini`);
+    })
+    .catch(err => {
+      console.error('submitComicBt error:', err);
+      showToast('Gagal menyimpan catatan BT.');
+    })
+    .finally(() => {
+      isSubmittingComicBt = false;
+      if (submitBtn) submitBtn.disabled = false;
+    });
+}
+
+function renderComicBt() {
+  const wrap = document.getElementById('comic-bt-list-wrap');
+  if (!wrap) return;
+
+  const total = comicBtList.length;
+  if (total === 0) {
+    wrap.innerHTML = `
+      <div class="bt-empty-state">
+        <div class="bt-empty-icon">🤝</div>
+        <h3 class="bt-empty-title">Belum ada catatan BT hari ini</h3>
+        <p class="bt-empty-desc">Ketik atau paste nama di kotak atas untuk langsung cek duplikat &amp; catat barter upvote hari ini.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const normQuery = normalizeBtName(comicBtSearchQuery);
+  const indexed = comicBtList.map((item, idx) => ({ item, orderNum: total - idx }));
+  const visible = normQuery
+    ? indexed.filter(({ item }) => (item.normalized_name || normalizeBtName(item.name)).includes(normQuery))
+    : indexed;
+
+  if (visible.length === 0) {
+    wrap.innerHTML = `
+      <div class="bt-empty-state">
+        <div class="bt-empty-icon">🔍</div>
+        <h3 class="bt-empty-title">Belum ada yang cocok dengan "${escapeHTML(comicBtSearchQuery.trim())}"</h3>
+        <p class="bt-empty-desc">Tekan <strong>Enter</strong> atau klik <strong>+ Catat BT</strong> untuk langsung menambahkan ke daftar hari ini.</p>
+      </div>
+    `;
+    return;
+  }
+
+  wrap.innerHTML = visible.map(({ item, orderNum }) => {
+    const itemNorm = item.normalized_name || normalizeBtName(item.name);
+    const isExact = (comicBtDuplicateId && item.id === comicBtDuplicateId) || (normQuery && itemNorm === normQuery);
+    const timeLabel = item.time || (item.created_at ? String(item.created_at).slice(11, 16) : '');
+    const safeId = escapeHTML(item.id);
+    const safeName = escapeHTML(item.name);
+
+    return `
+      <div class="bt-row ${isExact ? 'bt-row-exact' : ''}" data-bt-id="${safeId}">
+        <div class="bt-row-main">
+          <span class="bt-row-num">#${orderNum}</span>
+          <span class="bt-row-name" title="${safeName}">${safeName}</span>
+        </div>
+        <div class="bt-row-meta">
+          ${timeLabel ? `<span class="bt-row-time">${escapeHTML(timeLabel)}</span>` : ''}
+          <button type="button" class="bt-row-del" onclick="deleteComicBt('${safeId}')" title="Hapus dari daftar hari ini" aria-label="Hapus ${safeName}">✕</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function deleteComicBt(btId) {
+  return fetch(`${API_BASE}/api/comic-bt/${encodeURIComponent(btId)}`, {
+    method: 'DELETE'
+  })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(res => {
+      _applyComicBtState(res);
+      showToast('✓ Nama dihapus dari catatan BT hari ini');
+    })
+    .catch(err => {
+      console.error('deleteComicBt error:', err);
+      showToast('Gagal menghapus catatan BT.');
+    });
+}
+
+function clearAllComicBt() {
+  if (comicBtList.length === 0) return;
+  if (!confirm(`Kosongkan seluruh (${comicBtList.length}) catatan BT hari ini?`)) return;
+
+  return fetch(`${API_BASE}/api/comic-bt`, {
+    method: 'DELETE'
+  })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(res => {
+      _applyComicBtState(res);
+      showToast('🧹 Catatan BT hari ini dikosongkan');
+    })
+    .catch(err => {
+      console.error('clearAllComicBt error:', err);
+      showToast('Gagal mengosongkan catatan BT.');
     });
 }
 
@@ -5665,6 +5992,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadTasks();
   loadWishlist();
   loadComics();
+  loadComicBt();
   loadHealthRoadmap();
   loadCareerRoadmap();
   setupEditorListeners();

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=20261128_1">
+  <link rel="stylesheet" href="/static/styles.css?v=20261128_2">
 </head>
 <body>
 
@@ -1315,73 +1315,132 @@
             </div>
           </div>
           <div class="page-header-actions">
-            <button type="button" class="btn-primary" onclick="openComicModal()" title="Tambah komik baru ke daftar">
+            <button type="button" id="btn-add-comic-top" class="btn-primary" onclick="openComicModal()" title="Tambah komik baru ke daftar">
               <span>➕ Tambah Komik</span>
             </button>
           </div>
         </div>
 
-        <!-- Quick Summary Stats Bar -->
-        <div class="comics-stats-banner">
-          <div class="comic-stat-card active" id="stat-card-all" onclick="setComicTypeFilter('all')">
-            <div class="stat-icon">📖</div>
-            <div class="stat-info">
-              <span class="stat-num" id="stat-comic-all">0</span>
-              <span class="stat-name">Semua Komik</span>
+        <!-- Sub-Tab Switcher: Daftar Komik vs Barter Upvote (BT) -->
+        <div class="health-subnav-bar comics-subnav-bar">
+          <button type="button" class="health-subnav-btn active" id="comic-tab-btn-list" onclick="switchComicTab('list')">
+            <span>📚 Daftar Komik</span>
+            <span class="subnav-pill-tag" id="comic-tab-list-count">0</span>
+          </button>
+          <button type="button" class="health-subnav-btn" id="comic-tab-btn-bt" onclick="switchComicTab('bt')">
+            <span>🤝 Barter Upvote (BT)</span>
+            <span class="subnav-pill-tag bt-count-tag" id="comic-bt-count-badge">0</span>
+          </button>
+        </div>
+
+        <!-- TAB PANE 1: DAFTAR KOMIK -->
+        <div id="comics-tab-list" class="comics-tab-pane">
+          <!-- Quick Summary Stats Bar -->
+          <div class="comics-stats-banner">
+            <div class="comic-stat-card active" id="stat-card-all" onclick="setComicTypeFilter('all')">
+              <div class="stat-icon">📖</div>
+              <div class="stat-info">
+                <span class="stat-num" id="stat-comic-all">0</span>
+                <span class="stat-name">Semua Komik</span>
+              </div>
+            </div>
+            <div class="comic-stat-card" id="stat-card-manhwa" onclick="setComicTypeFilter('Manhwa')">
+              <div class="stat-icon">🇰🇷</div>
+              <div class="stat-info">
+                <span class="stat-num" id="stat-comic-manhwa">0</span>
+                <span class="stat-name">Manhwa</span>
+              </div>
+            </div>
+            <div class="comic-stat-card" id="stat-card-manhua" onclick="setComicTypeFilter('Manhua')">
+              <div class="stat-icon">🇨🇳</div>
+              <div class="stat-info">
+                <span class="stat-num" id="stat-comic-manhua">0</span>
+                <span class="stat-name">Manhua</span>
+              </div>
+            </div>
+            <div class="comic-stat-card" id="stat-card-manga" onclick="setComicTypeFilter('Manga')">
+              <div class="stat-icon">🇯🇵</div>
+              <div class="stat-info">
+                <span class="stat-num" id="stat-comic-manga">0</span>
+                <span class="stat-name">Manga</span>
+              </div>
             </div>
           </div>
-          <div class="comic-stat-card" id="stat-card-manhwa" onclick="setComicTypeFilter('Manhwa')">
-            <div class="stat-icon">🇰🇷</div>
-            <div class="stat-info">
-              <span class="stat-num" id="stat-comic-manhwa">0</span>
-              <span class="stat-name">Manhwa</span>
+
+          <!-- Toolbar: Search & Filters -->
+          <div class="comics-toolbar">
+            <div class="comics-search-wrap">
+              <span class="comics-search-icon">🔍</span>
+              <input type="text" id="comics-search-input" class="comics-search-input" placeholder="Cari judul atau catatan komik..." oninput="handleComicSearch(this.value)">
+              <button id="comics-search-clear" class="comics-search-clear hidden" onclick="clearComicSearch()">✕</button>
+            </div>
+
+            <div class="comics-filter-group">
+              <div class="comics-type-pills">
+                <button type="button" class="comic-type-btn active" data-type="all" onclick="setComicTypeFilter('all')">Semua</button>
+                <button type="button" class="comic-type-btn" data-type="Manhwa" onclick="setComicTypeFilter('Manhwa')">🇰🇷 Manhwa</button>
+                <button type="button" class="comic-type-btn" data-type="Manhua" onclick="setComicTypeFilter('Manhua')">🇨🇳 Manhua</button>
+                <button type="button" class="comic-type-btn" data-type="Manga" onclick="setComicTypeFilter('Manga')">🇯🇵 Manga</button>
+                <button type="button" class="comic-type-btn" data-type="Comic" onclick="setComicTypeFilter('Comic')">🇺🇸 Comic</button>
+              </div>
+              <select id="comics-status-filter" class="comics-status-select" onchange="setComicStatusFilter(this.value)" title="Filter berdasarkan status baca">
+                <option value="all">Semua Status</option>
+                <option value="reading">📖 Sedang Dibaca</option>
+                <option value="hiatus">⏸️ Hiatus</option>
+                <option value="completed">✅ Tamat</option>
+                <option value="planned">📌 Rencana Baca</option>
+              </select>
             </div>
           </div>
-          <div class="comic-stat-card" id="stat-card-manhua" onclick="setComicTypeFilter('Manhua')">
-            <div class="stat-icon">🇨🇳</div>
-            <div class="stat-info">
-              <span class="stat-num" id="stat-comic-manhua">0</span>
-              <span class="stat-name">Manhua</span>
-            </div>
-          </div>
-          <div class="comic-stat-card" id="stat-card-manga" onclick="setComicTypeFilter('Manga')">
-            <div class="stat-icon">🇯🇵</div>
-            <div class="stat-info">
-              <span class="stat-num" id="stat-comic-manga">0</span>
-              <span class="stat-name">Manga</span>
-            </div>
+
+          <!-- Comics Items Sections Container -->
+          <div id="comics-grid-container" class="comics-sections-wrap">
+            <!-- Populated by JS -->
           </div>
         </div>
 
-        <!-- Toolbar: Search & Filters -->
-        <div class="comics-toolbar">
-          <div class="comics-search-wrap">
-            <span class="comics-search-icon">🔍</span>
-            <input type="text" id="comics-search-input" class="comics-search-input" placeholder="Cari judul atau catatan komik..." oninput="handleComicSearch(this.value)">
-            <button id="comics-search-clear" class="comics-search-clear hidden" onclick="clearComicSearch()">✕</button>
-          </div>
-
-          <div class="comics-filter-group">
-            <div class="comics-type-pills">
-              <button type="button" class="comic-type-btn active" data-type="all" onclick="setComicTypeFilter('all')">Semua</button>
-              <button type="button" class="comic-type-btn" data-type="Manhwa" onclick="setComicTypeFilter('Manhwa')">🇰🇷 Manhwa</button>
-              <button type="button" class="comic-type-btn" data-type="Manhua" onclick="setComicTypeFilter('Manhua')">🇨🇳 Manhua</button>
-              <button type="button" class="comic-type-btn" data-type="Manga" onclick="setComicTypeFilter('Manga')">🇯🇵 Manga</button>
-              <button type="button" class="comic-type-btn" data-type="Comic" onclick="setComicTypeFilter('Comic')">🇺🇸 Comic</button>
+        <!-- TAB PANE 2: CATATAN BT HARIAN -->
+        <div id="comics-tab-bt" class="comics-tab-pane hidden">
+          <div class="bt-hero-bar">
+            <div class="bt-hero-info">
+              <div class="bt-hero-title-row">
+                <h2 class="bt-hero-title">🤝 Daftar Sudah BT Hari Ini</h2>
+                <span class="bt-date-pill" id="comic-bt-date-label">Hari Ini</span>
+                <span class="bt-total-pill" id="comic-bt-total-label">0 Nama</span>
+              </div>
+              <p class="bt-hero-subtitle">Ketik nama untuk cek duplikat atau langsung catat — otomatis reset bersih jadi 0 setiap ganti hari.</p>
             </div>
-            <select id="comics-status-filter" class="comics-status-select" onchange="setComicStatusFilter(this.value)" title="Filter berdasarkan status baca">
-              <option value="all">Semua Status</option>
-              <option value="reading">📖 Sedang Dibaca</option>
-              <option value="hiatus">⏸️ Hiatus</option>
-              <option value="completed">✅ Tamat</option>
-              <option value="planned">📌 Rencana Baca</option>
-            </select>
+            <button type="button" class="btn-secondary bt-clear-btn" id="bt-clear-all-btn" onclick="clearAllComicBt()" disabled>
+              🧹 Kosongkan Semua
+            </button>
           </div>
-        </div>
 
-        <!-- Comics Items Sections Container -->
-        <div id="comics-grid-container" class="comics-sections-wrap">
-          <!-- Populated by JS -->
+          <div class="bt-input-card">
+            <form id="comic-bt-form" class="bt-input-form" onsubmit="event.preventDefault(); submitComicBt();">
+              <div class="comics-search-wrap bt-input-wrap">
+                <span class="comics-search-icon">🔍</span>
+                <input
+                  type="text"
+                  id="comic-bt-input"
+                  class="comics-search-input bt-input-field"
+                  placeholder="Ketik atau paste nama / @username untuk cek & catat BT (lalu tekan Enter)..."
+                  autocomplete="off"
+                  spellcheck="false"
+                  maxlength="120"
+                  oninput="onComicBtInput(this.value)"
+                >
+                <button type="button" id="comic-bt-input-clear" class="comics-search-clear hidden" onclick="clearComicBtInput()" title="Bersihkan ketikan">✕</button>
+              </div>
+              <button type="submit" id="comic-bt-submit-btn" class="btn-primary bt-submit-btn">
+                + Catat BT
+              </button>
+            </form>
+            <div id="comic-bt-feedback" class="bt-feedback-bar hidden" role="status"></div>
+          </div>
+
+          <div id="comic-bt-list-wrap" class="bt-list-container">
+            <!-- Populated by JS -->
+          </div>
         </div>
       </div>
     </div>
@@ -1829,6 +1888,6 @@
   <button type="button" class="toast-action-btn" id="toast-action-btn" onclick="openBankTaskModal()">Lihat Bank</button>
 </div>
 
-<script src="/static/app.js?v=20261128_1" defer></script>
+<script src="/static/app.js?v=20261128_2" defer></script>
 </body>
 </html>
