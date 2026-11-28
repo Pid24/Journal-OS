@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import ipaddress
-import json
+import math
 import os
 import re
 import shutil
 import socket
+import sqlite3
 import tempfile
+import uuid
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -65,6 +68,9 @@ from database import (
     update_pmo_clean_since_db,
     update_prayer_single_db,
     upsert_schedule_block_db,
+    validate_yyyy_mm_dd,
+    wib_now,
+    wib_today_str,
 )
 
 # ---------------------------------------------------------------------------
@@ -115,24 +121,45 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 # Helpers: Regex, Date validation, HTML stripping
 # ---------------------------------------------------------------------------
 
-DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-ALLOWED_MEDIA_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"}
+ALLOWED_MEDIA_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 MAX_UPLOAD_SIZE = 10 * 1024 * 1024  # 10 MB
+MAX_EMBED_BYTES = 2 * 1024 * 1024   # 2 MB
 
 
 def validate_date(date: str) -> None:
-    if not DATE_RE.match(date):
-        raise HTTPException(
-            status_code=400,
-            detail="Format tanggal tidak valid. Format harus YYYY-MM-DD.",
-        )
+    try:
+        validate_yyyy_mm_dd(date, "Format tanggal")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _validate_public_http_url(url: str) -> str:
-    """Validate URL is http/https and does not resolve to private/local IP ranges."""
+def _parse_optional_bool(raw: Any) -> Optional[bool]:
+    """Parse optional boolean field cleanly without bool('false') -> True pitfall."""
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)):
+        return bool(raw)
+    if isinstance(raw, str):
+        low = raw.strip().lower()
+        if low in ("true", "1", "yes"):
+            return True
+        if low in ("false", "0", "no"):
+            return False
+    raise HTTPException(status_code=400, detail="Nilai completed harus boolean (true/false)")
+
+
+async def _validate_public_http_url(url: str) -> str:
+    """Validate URL is public http/https and resolves only to global routable IPs."""
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise HTTPException(status_code=400, detail="Hanya URL http:// atau https:// yang valid yang diperbolehkan.")
+
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Port URL tidak valid.") from exc
 
     hostname = parsed.hostname.lower()
     if hostname in ("localhost", "ip6-localhost"):
@@ -146,23 +173,24 @@ def _validate_public_http_url(url: str) -> str:
             or ip_obj.is_multicast
             or ip_obj.is_reserved
             or ip_obj.is_unspecified
+            or not ip_obj.is_global
         ):
-            raise HTTPException(status_code=400, detail="URL internal tidak dapat diakses.")
+            raise HTTPException(status_code=400, detail="URL internal atau CGNAT tidak dapat diakses.")
 
     try:
         ip_literal = ipaddress.ip_address(hostname)
         _check_ip(ip_literal)
     except ValueError:
         try:
-            infos = socket.getaddrinfo(hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
+            infos = await asyncio.to_thread(socket.getaddrinfo, hostname, port)
             for _, _, _, _, sockaddr in infos:
                 _check_ip(ipaddress.ip_address(sockaddr[0]))
         except HTTPException:
             raise
-        except socket.gaierror:
-            raise HTTPException(status_code=422, detail="Domain URL tidak dapat ditemukan.")
+        except socket.gaierror as exc:
+            raise HTTPException(status_code=422, detail="Domain URL tidak dapat ditemukan.") from exc
 
-    return parsed.netloc or url
+    return parsed.hostname or url
 
 
 # ---------------------------------------------------------------------------
@@ -318,7 +346,7 @@ async def save_journal(date: str, payload: JournalBody):
         # If empty entry was ignored/deleted in SQLite, clean up markdown file too
         if not res.get("saved"):
             if path.exists():
-                trash_path = TRASH_DIR / f"{date}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
+                trash_path = TRASH_DIR / f"{date}_{wib_now().strftime('%Y%m%d_%H%M%S')}.md"
                 try:
                     shutil.move(str(path), str(trash_path))
                 except Exception:
@@ -326,13 +354,13 @@ async def save_journal(date: str, payload: JournalBody):
             return res
 
         # Dual-write: Keep local .md file in sync for external markdown editors (Obsidian, etc.)
-        now_str = res.get("updated_at") or datetime.now().strftime("%H:%M:%S")
+        now_str = res.get("updated_at") or wib_now().strftime("%H:%M:%S")
         md_content = build_md(
             title=payload.title,
             location=payload.location,
             weather=payload.weather,
             updated_at=now_str,
-            body=payload.body,
+            body=res.get("body") if res.get("body") is not None else payload.body,
             mood=payload.mood or 0,
             focus=payload.focus,
             gratitude=payload.gratitude,
@@ -341,7 +369,7 @@ async def save_journal(date: str, payload: JournalBody):
             tags=payload.tags or [],
             images=payload.images or [],
         )
-        temp_path = path.with_suffix(f".tmp.{datetime.now().strftime('%f')}")
+        temp_path = path.with_suffix(f".tmp.{uuid.uuid4().hex[:8]}")
         try:
             async with aiofiles.open(temp_path, "w", encoding="utf-8") as f:
                 await f.write(md_content)
@@ -353,6 +381,27 @@ async def save_journal(date: str, payload: JournalBody):
         return res
     except HTTPException:
         raise
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.delete("/api/journal/{date}")
+async def delete_journal(date: str):
+    """Move markdown journal to trash (if present) and delete journal row from SQLite."""
+    validate_date(date)
+    try:
+        deleted = delete_journal_db(date)
+        path = JOURNALS_DIR / f"{date}.md"
+        if path.exists():
+            TRASH_DIR.mkdir(parents=True, exist_ok=True)
+            trash_path = TRASH_DIR / f"{date}_{wib_now().strftime('%Y%m%d_%H%M%S')}.md"
+            try:
+                shutil.move(str(path), str(trash_path))
+            except Exception:
+                path.unlink(missing_ok=True)
+        return {"deleted": bool(deleted), "date": date}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -374,8 +423,8 @@ async def upload_media(file: UploadFile = File(...)):
             detail=f"Tipe file '{ext}' tidak diizinkan. Hanya gambar ({', '.join(sorted(ALLOWED_MEDIA_EXTS))}).",
         )
 
-    safe_stem = re.sub(r"[^a-zA-Z0-9_\-]", "_", Path(raw_name).stem)
-    safe_filename = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{safe_stem[:25]}{ext}"
+    safe_stem = re.sub(r"[^a-zA-Z0-9_\-]", "_", Path(raw_name).stem) or "img"
+    safe_filename = f"{wib_now().strftime('%Y%m%d_%H%M%S')}_{safe_stem[:20]}_{uuid.uuid4().hex[:6]}{ext}"
     dest = MEDIA_DIR / safe_filename
 
     total_bytes = 0
@@ -384,12 +433,13 @@ async def upload_media(file: UploadFile = File(...)):
             while chunk := await file.read(1024 * 256):
                 total_bytes += len(chunk)
                 if total_bytes > MAX_UPLOAD_SIZE:
-                    dest.unlink(missing_ok=True)
                     raise HTTPException(status_code=400, detail="Ukuran file melebihi batas 10MB.")
                 await f.write(chunk)
     except HTTPException:
+        dest.unlink(missing_ok=True)
         raise
     except Exception as exc:
+        dest.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=str(exc))
     return {"url": f"/media/{safe_filename}"}
 
@@ -406,14 +456,14 @@ class EmbedRequest(BaseModel):
 async def get_embed(payload: EmbedRequest):
     """Fetch URL and extract OpenGraph metadata safely with SSRF checks."""
     url = payload.url.strip()
-    domain = _validate_public_http_url(url)
 
     try:
+        domain = await _validate_public_http_url(url)
         async with httpx.AsyncClient(timeout=8, follow_redirects=False) as client:
             current_url = url
             resp = None
             for _ in range(4):
-                domain = _validate_public_http_url(current_url)
+                domain = await _validate_public_http_url(current_url)
                 resp = await client.get(
                     current_url,
                     headers={"User-Agent": "Mozilla/5.0 (compatible; JournalingOS/1.0)"},
@@ -424,7 +474,14 @@ async def get_embed(payload: EmbedRequest):
                 break
             if resp is None:
                 raise ValueError("Tidak ada respons dari URL")
+            if resp.is_redirect:
+                raise HTTPException(status_code=422, detail="Terlalu banyak redirect pada URL")
             resp.raise_for_status()
+            ctype = (resp.headers.get("content-type") or "").lower()
+            if ctype and "html" not in ctype and "text/" not in ctype:
+                raise HTTPException(status_code=422, detail="URL bukan halaman HTML yang dapat dipratinjau")
+            if len(resp.content) > MAX_EMBED_BYTES:
+                raise HTTPException(status_code=422, detail="Ukuran halaman melebihi batas pratinjau 2MB")
             html = resp.text
     except HTTPException:
         raise
@@ -437,17 +494,18 @@ async def get_embed(payload: EmbedRequest):
         def og(prop: str) -> str:
             tag = soup.find("meta", property=f"og:{prop}") or soup.find("meta", attrs={"name": f"og:{prop}"})
             if tag and tag.get("content"):
-                return tag["content"]
+                return str(tag["content"]).strip()
             return ""
 
-        title = og("title") or (soup.title.string.strip() if soup.title else "")
+        title = og("title") or (soup.title.get_text(strip=True) if soup.title else "")
         description = og("description")
-        image_url = og("image")
+        raw_img = og("image")
+        image_url = raw_img if re.match(r"^https?://", raw_img, re.IGNORECASE) else ""
 
         if not description:
             meta_desc = soup.find("meta", attrs={"name": "description"})
             if meta_desc and meta_desc.get("content"):
-                description = meta_desc["content"]
+                description = str(meta_desc["content"]).strip()
 
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Parse error: {exc}")
@@ -480,6 +538,8 @@ async def save_ibadah(date: str, payload: Dict[str, Any] = Body(...)):
     try:
         save_ibadah_db(date, payload)
         return {"saved": True}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -501,6 +561,8 @@ async def save_tasks(payload: List[Dict[str, Any]] = Body(...)):
     try:
         save_tasks_db(payload)
         return {"saved": True}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -522,6 +584,8 @@ async def save_wishlist(payload: List[Dict[str, Any]] = Body(...)):
     try:
         save_wishlist_db(payload)
         return {"saved": True}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -565,6 +629,8 @@ async def update_comic_chapter(
         if not updated:
             raise HTTPException(status_code=404, detail="Komik tidak ditemukan")
         return {"saved": True, "comic": updated}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except HTTPException:
         raise
     except Exception as exc:
@@ -622,13 +688,15 @@ async def clear_comic_bt():
 
 
 @app.delete("/api/comic-bt/{bt_id}")
-async def delete_comic_bt(bt_id: str):
+async def delete_comic_bt(bt_id: str, date: Optional[str] = Query(None)):
     """Hapus satu nama dari catatan BT hari ini."""
     try:
-        res = delete_comic_bt_db(bt_id)
+        res = delete_comic_bt_db(bt_id, today_str=date)
         if not res["deleted"]:
             raise HTTPException(status_code=404, detail="Catatan BT tidak ditemukan")
         return res
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except HTTPException:
         raise
     except Exception as exc:
@@ -655,6 +723,8 @@ async def save_prayers(payload: Dict[str, Any] = Body(...)):
     try:
         save_prayers_db(payload)
         return {"saved": True}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -664,6 +734,8 @@ async def update_prayer(sholat_key: str, payload: Dict[str, Any] = Body(...)):
     try:
         update_prayer_single_db(sholat_key, payload)
         return {"saved": True, "sholat_key": sholat_key}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -685,6 +757,8 @@ async def save_health_roadmap(payload: Dict[str, Any] = Body(...)):
     try:
         save_health_roadmap_db(payload)
         return {"saved": True}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -696,7 +770,11 @@ async def toggle_roadmap_item(payload: Dict[str, Any] = Body(...)):
         raise HTTPException(status_code=400, detail="item_id required")
     try:
         ok = toggle_health_item_db(item_id)
-        return {"saved": ok, "item_id": item_id}
+        if not ok:
+            raise HTTPException(status_code=404, detail="Item roadmap tidak ditemukan")
+        return {"saved": True, "item_id": item_id}
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -708,7 +786,7 @@ async def update_health_weight(payload: Dict[str, Any] = Body(...)):
         weight_val = float(raw_weight)
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="Berat badan harus berupa angka valid.")
-    if weight_val < 30 or weight_val > 300:
+    if not math.isfinite(weight_val) or weight_val < 30 or weight_val > 300:
         raise HTTPException(status_code=400, detail="Rentang berat badan harus antara 30–300 kg.")
     try:
         updated = update_health_weight_db(weight_val)
@@ -734,6 +812,8 @@ async def save_career_roadmap(payload: Dict[str, Any] = Body(...)):
     try:
         saved = save_career_roadmap_db(payload)
         return {"saved": True, "data": saved}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -746,21 +826,18 @@ async def toggle_career_daily_target(payload: Dict[str, Any] = Body(...)):
 
     raw_date = str(payload.get("date") or "").strip()
     if raw_date:
-        try:
-            datetime.strptime(raw_date, "%Y-%m-%d")
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format tanggal harus YYYY-MM-DD")
+        validate_date(raw_date)
         date_str = raw_date
     else:
-        date_str = datetime.now().strftime("%Y-%m-%d")
+        date_str = wib_today_str()
 
-    completed_flag = payload.get("completed")
-    if completed_flag is not None:
-        completed_flag = bool(completed_flag)
+    completed_flag = _parse_optional_bool(payload.get("completed"))
 
     try:
         updated = toggle_career_daily_target_db(target_id, date_str, completed=completed_flag)
         return {"saved": True, "target_id": target_id, "date": date_str, "data": updated}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -809,10 +886,13 @@ async def toggle_schedule_completion(payload: Dict[str, Any] = Body(...)):
     block_id = str(payload.get("block_id") or "").strip()
     if not block_id:
         raise HTTPException(status_code=400, detail="block_id wajib diisi")
-    date_str = str(payload.get("date") or "").strip() or datetime.now().strftime("%Y-%m-%d")
-    completed_flag = payload.get("completed")
-    if completed_flag is not None:
-        completed_flag = bool(completed_flag)
+    raw_date = str(payload.get("date") or "").strip()
+    if raw_date:
+        validate_date(raw_date)
+        date_str = raw_date
+    else:
+        date_str = wib_today_str()
+    completed_flag = _parse_optional_bool(payload.get("completed"))
     try:
         return toggle_schedule_completion_db(block_id, date_str, completed=completed_flag)
     except ValueError as ve:
@@ -848,6 +928,8 @@ async def log_pmo_relapse(payload: Dict[str, Any] = Body(...)):
     try:
         new_record = log_pmo_relapse_db(payload)
         return {"saved": True, "record": new_record}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -873,6 +955,8 @@ async def reset_pmo_clean_since(payload: Dict[str, Any] = Body(...)):
     try:
         update_pmo_clean_since_db(clean_since)
         return {"saved": True, "clean_since": clean_since}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -883,8 +967,8 @@ async def reset_pmo_clean_since(payload: Dict[str, Any] = Body(...)):
 
 @app.get("/api/weather")
 async def get_weather(
-    lat: float = Query(..., alias="lat"),
-    lon: float = Query(..., alias="lon"),
+    lat: float = Query(..., alias="lat", ge=-90.0, le=90.0),
+    lon: float = Query(..., alias="lon", ge=-180.0, le=180.0),
 ):
     url = "https://api.open-meteo.com/v1/forecast"
     params = {
@@ -1071,10 +1155,12 @@ def _extract_nominatim_id(data: Dict[str, Any]) -> Optional[Dict[str, str]]:
             or ""
         )
 
-    # 2. Cari kecamatan: prioritaskan field yang menyebut "Kecamatan"/"Kec." secara eksplisit
-    dist_keys = ("city_district", "municipality", "suburb", "district", "town", "quarter", "village")
+    # 2. Cari kecamatan: prioritaskan field yang menyebut "Kecamatan"/"Kec." secara eksplisit;
+    # fallback hanya ke level admin distrik (bukan quarter/village kampung seperti 'Markan')
+    explicit_keys = ("city_district", "municipality", "suburb", "district", "town", "quarter", "village")
+    admin_dist_keys = ("city_district", "municipality", "suburb", "district")
     kec = ""
-    for key in dist_keys:
+    for key in explicit_keys:
         val = str(addr.get(key) or "").strip()
         if re.match(r"^(Kecamatan|Kec\.)\s+", val, flags=re.IGNORECASE):
             cand = _clean_id_admin_name(val)
@@ -1083,7 +1169,7 @@ def _extract_nominatim_id(data: Dict[str, Any]) -> Optional[Dict[str, str]]:
                 break
 
     if not kec:
-        for key in dist_keys:
+        for key in admin_dist_keys:
             cand = _clean_id_admin_name(addr.get(key))
             if not cand:
                 continue
@@ -1158,6 +1244,54 @@ async def reverse_geocode(
     return {"kecamatan": "", "city": "", "location_name": "", "source": "none"}
 
 
+@app.get("/api/search-location")
+async def search_location(q: str = Query(..., min_length=2, max_length=80)):
+    """Search Indonesian districts/cities via Nominatim for manual weather pin override."""
+    query = q.strip()
+    if len(query) < 2:
+        return []
+    try:
+        async with httpx.AsyncClient(timeout=6) as client:
+            resp = await client.get(
+                "https://nominatim.openstreetmap.org/search",
+                params={
+                    "q": query,
+                    "countrycodes": "id",
+                    "format": "jsonv2",
+                    "addressdetails": 1,
+                    "accept-language": "id",
+                    "limit": 6,
+                },
+                headers={
+                    "User-Agent": "JournalOS/1.0 (local personal journal)",
+                    "Accept-Language": "id,en;q=0.8",
+                },
+            )
+            if resp.status_code != 200:
+                return []
+            items = resp.json()
+            results = []
+            seen = set()
+            for it in items if isinstance(items, list) else []:
+                parsed = _extract_nominatim_id(it)
+                loc_name = (parsed or {}).get("location_name") or _clean_id_admin_name(it.get("name"))
+                if not loc_name:
+                    continue
+                key = loc_name.lower()
+                if key in seen:
+                    continue
+                seen.add(key)
+                results.append({
+                    "location_name": loc_name,
+                    "lat": float(it["lat"]),
+                    "lon": float(it["lon"]),
+                    "display_name": str(it.get("display_name") or loc_name),
+                })
+            return results
+    except Exception:
+        return []
+
+
 # ---------------------------------------------------------------------------
 # On This Day API (Strictly Previous Years Only, SQLite SQL Query)
 # ---------------------------------------------------------------------------
@@ -1169,9 +1303,11 @@ async def on_this_day(
     current_year: Optional[int] = Query(None),
 ):
     """Return journal entries whose date matches MM/DD strictly from previous years."""
-    now_year = current_year or datetime.now().year
+    now_year = current_year if current_year is not None else wib_now().year
     try:
         return get_on_this_day_db(month, day, now_year)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -1188,32 +1324,51 @@ def _cleanup_temp_file(path: Path) -> None:
         pass
 
 
-@app.get("/api/backup/export")
-async def export_backup(background_tasks: BackgroundTasks):
-    """Create a zip archive of all journals and data, returning as downloadable file."""
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    zip_filename = f"journal_os_backup_{timestamp}.zip"
-    
-    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp_zip:
-        tmp_zip_path = Path(tmp_zip.name)
-
+def _build_clean_backup_zip_sync(tmp_zip_path: Path, data_dir: Path, base_dir: Path, db_path: Path) -> None:
+    """Create crash-consistent SQLite backup + media/journal archive synchronously."""
     legacy_json_files = {"ibadah.json", "tasks.json", "wishlist.json", "prayers.json", "health_roadmap.json"}
-    try:
+    db_files_skip = {db_path.name, f"{db_path.name}-wal", f"{db_path.name}-shm"}
+
+    with tempfile.TemporaryDirectory() as snap_dir:
+        snap_db_path = Path(snap_dir) / db_path.name
+        if db_path.exists():
+            src_con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            dst_con = sqlite3.connect(str(snap_db_path))
+            try:
+                src_con.backup(dst_con)
+            finally:
+                dst_con.close()
+                src_con.close()
+
         with zipfile.ZipFile(tmp_zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for root, dirs, files in os.walk(DATA_DIR):
-                # Exclude legacy pre-SQLite snapshot directories from clean backup archives
+            if snap_db_path.exists():
+                zf.write(snap_db_path, Path("data") / db_path.name)
+
+            for root, dirs, files in os.walk(data_dir):
                 dirs[:] = [d for d in dirs if not d.startswith("backup_pre_sqlite_")]
-                rel_dir = Path(root).relative_to(DATA_DIR)
+                rel_dir = Path(root).relative_to(data_dir)
                 is_data_root = rel_dir == Path(".")
                 for file in files:
                     full_path = Path(root) / file
                     if file.startswith(".tmp") or file.endswith(".tmp") or ".tmp." in file:
                         continue
-                    if is_data_root and file in legacy_json_files:
+                    if is_data_root and (file in legacy_json_files or file in db_files_skip):
                         continue
-                    arcname = full_path.relative_to(BASE_DIR)
+                    arcname = full_path.relative_to(base_dir)
                     zf.write(full_path, arcname)
 
+
+@app.get("/api/backup/export")
+async def export_backup(background_tasks: BackgroundTasks):
+    """Create a zip archive with consistent SQLite online backup, journals, and media."""
+    timestamp = wib_now().strftime("%Y%m%d_%H%M%S")
+    zip_filename = f"journal_os_backup_{timestamp}.zip"
+
+    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp_zip:
+        tmp_zip_path = Path(tmp_zip.name)
+
+    try:
+        await asyncio.to_thread(_build_clean_backup_zip_sync, tmp_zip_path, DATA_DIR, BASE_DIR, DB_PATH)
         background_tasks.add_task(_cleanup_temp_file, tmp_zip_path)
         return FileResponse(
             path=str(tmp_zip_path),

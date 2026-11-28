@@ -880,6 +880,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 8px 16px;
   background: var(--bg-surface);
@@ -1772,7 +1773,7 @@ html, body {
   width: 100%;
   height: 42px;
   background: var(--accent-primary);
-  color: #18181B;
+  color: #ffffff;
   font-weight: 600;
   font-size: 0.88rem;
   border: none;
@@ -2588,6 +2589,8 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 8px 16px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-light);
@@ -4590,7 +4593,7 @@ html, body {
 
 .health-step-btn.active .health-step-pill-badge {
   background: var(--accent-primary);
-  color: #18181B;
+  color: #ffffff;
 }
 
 /* Page Body */
@@ -5199,10 +5202,26 @@ html, body {
     transform: translateX(0);
   }
   #app-header {
-    padding: 0 12px;
-    gap: 8px;
+    padding: 0 10px;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  #app-header::-webkit-scrollbar {
+    display: none;
   }
   .header-center {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .weather-pill {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sync-pill,
+  #digital-clock {
     display: none;
   }
   .header-btn span:last-child {
@@ -5210,6 +5229,16 @@ html, body {
   }
   .header-btn {
     padding: 0 8px;
+  }
+  .header-btn.header-icon-btn {
+    padding: 0;
+    flex-shrink: 0;
+  }
+  .comic-modal-body .modal-form-row,
+  .wishlist-input-row,
+  .dash-task-quick-add,
+  .health-subnav-bar {
+    flex-wrap: wrap;
   }
   .clock-seconds-wrap,
   .header-hijri,
@@ -5954,7 +5983,7 @@ html, body {
 .bt-submit-btn.is-dup {
   background: var(--warning);
   border-color: var(--warning);
-  color: #ffffff;
+  color: #0F172A !important;
 }
 
 .bt-feedback-bar {
@@ -7235,9 +7264,9 @@ html, body {
   width: 28px;
   height: 28px;
   border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-muted);
+  border: 1px solid var(--border-light);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -7247,14 +7276,16 @@ html, body {
 }
 
 .btn-check-icon:hover {
-  background: var(--bg-surface);
-  border-color: var(--border-light);
+  background: var(--bg-hover);
+  border-color: var(--border-focus);
   color: var(--text-main);
 }
 
-.btn-check-icon.danger:hover {
+.btn-check-icon.danger:hover,
+.btn-check-icon.is-danger:hover {
   color: var(--danger);
-  border-color: rgba(239, 68, 68, 0.35);
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.08);
 }
 
 /* Branch Steps & Pros/Cons inside Inspector */
@@ -7477,7 +7508,7 @@ html, body {
   padding: 4px 9px;
   border-radius: var(--radius-full);
   background: var(--accent-primary);
-  color: var(--text-inverse);
+  color: #ffffff;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -7643,7 +7674,7 @@ html, body {
 .sch-cal-day.is-selected {
   background: var(--accent-primary);
   border-color: var(--accent-primary);
-  color: var(--text-inverse);
+  color: #ffffff;
 }
 
 .sch-dot {
@@ -7670,7 +7701,7 @@ html, body {
 }
 
 .sch-cal-day.is-selected .sch-dot:not(.heat-none) {
-  background: var(--text-inverse);
+  background: #ffffff;
 }
 
 .sch-cal-legend {
@@ -7891,7 +7922,7 @@ html, body {
   padding: 2px 7px;
   border-radius: var(--radius-full);
   background: var(--accent-primary);
-  color: var(--text-inverse);
+  color: #ffffff;
 }
 
 .sch-sync-pill {
@@ -8086,7 +8117,127 @@ html, body {
 .sch-day-chip.active {
   background: var(--accent-primary);
   border-color: var(--accent-primary);
-  color: var(--text-inverse);
+  color: #ffffff;
+}
+
+.sch-week-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.sch-week-slot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.sch-week-act-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.68rem;
+  padding: 1px 4px;
+  border-radius: 4px;
+  line-height: 1.2;
+}
+
+.sch-week-act-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
+.sch-week-act-btn.is-danger:hover {
+  color: var(--danger);
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.is-danger-pill:hover,
+.is-danger-outline:hover {
+  color: var(--danger) !important;
+  border-color: rgba(239, 68, 68, 0.45) !important;
+  background: rgba(239, 68, 68, 0.08) !important;
+}
+
+.loc-status-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.loc-status-main {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-main);
+  margin-bottom: 4px;
+}
+
+.loc-status-meta {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.loc-action-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.loc-search-row {
+  display: flex;
+  gap: 8px;
+}
+
+.loc-search-row .modern-input {
+  flex: 1;
+}
+
+.loc-search-results {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.loc-result-item {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: all 0.15s ease;
+}
+
+.loc-result-item:hover {
+  border-color: var(--accent-primary);
+  background: var(--bg-hover);
+}
+
+.loc-result-name {
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.loc-result-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @media (max-width: 1050px) {
@@ -8101,5 +8252,22 @@ html, body {
 @media (max-width: 600px) {
   .sch-weekly-grid {
     grid-template-columns: 1fr;
+  }
+  .loc-action-grid {
+    grid-template-columns: 1fr;
+  }
+  .pmo-timer-container {
+    gap: 6px;
+    padding: 14px 8px;
+  }
+  .pmo-timer-unit {
+    min-width: 48px;
+  }
+  .pmo-timer-num {
+    font-size: 1.7rem;
+  }
+  .pmo-timer-colon {
+    font-size: 1.35rem;
+    margin-bottom: 12px;
   }
 }

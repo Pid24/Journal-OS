@@ -11,7 +11,7 @@ let currentDate = getTodayDate(); // YYYY-MM-DD
 let currentView = 'dashboard'; // 'dashboard' | 'editor'
 let saveDebounceTimer = null;
 let panicMode = false;
-const LOCATION_CACHE_TTL_MS = 30 * 60 * 1000; // 30 menit
+const LOCATION_CACHE_TTL_MS = 10 * 60 * 1000; // 10 menit (auto-refresh saat pindah daerah)
 let isDetectingLocation = false;
 let liveWeatherString = (() => {
   const saved = localStorage.getItem('journal_user_location');
@@ -296,22 +296,31 @@ function saveJournalImmediately() {
     clearTimeout(saveDebounceTimer);
     saveDebounceTimer = null;
   }
+  const targetDate = currentDate;
   const { isBlank, payload } = collectJournalPayload();
-  if (isBlank) return;
 
-  try {
-    localStorage.setItem('journal_draft_' + currentDate, JSON.stringify(payload));
-  } catch (e) {}
+  if (isBlank) {
+    try {
+      localStorage.removeItem('journal_draft_' + targetDate);
+    } catch (e) {}
+  } else {
+    try {
+      localStorage.setItem('journal_draft_' + targetDate, JSON.stringify(payload));
+    } catch (e) {}
+  }
 
-  fetch(`${API_BASE}/api/journal/${currentDate}`, {
+  return fetch(`${API_BASE}/api/journal/${targetDate}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   })
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(() => {
       try {
-        localStorage.removeItem('journal_draft_' + currentDate);
+        localStorage.removeItem('journal_draft_' + targetDate);
       } catch (e) {}
       loadJournalArchive();
     })
@@ -319,17 +328,25 @@ function saveJournalImmediately() {
 }
 
 function switchView(viewName, params = {}) {
-  // If leaving journal editor, save immediately
+  // If leaving journal editor, save current entry to its own date first
   if (isJournalView()) {
     saveJournalImmediately();
   }
 
-  // Close mobile sidebar drawer on navigation
+  // Close drawers on navigation so they do not cover destination view
   toggleMobileSidebar(false);
+  if (typeof toggleRightSidebar === 'function' && isRightSidebarVisible) {
+    toggleRightSidebar(false);
+  }
 
   // Normalize view name
   if (viewName === 'editor') viewName = 'journal';
   currentView = viewName;
+
+  // Reset pending prayer edit state across navigations
+  if (typeof isEditingCustomPrayer !== 'undefined' && isEditingCustomPrayer && typeof toggleEditDoaKhusus === 'function') {
+    toggleEditDoaKhusus(false);
+  }
 
   // Hide all view panels
   const allViews = document.querySelectorAll('.app-view');
@@ -356,10 +373,8 @@ function switchView(viewName, params = {}) {
   // Handle wide view layout for spacious hubs
   if (viewName === 'schedule' || viewName === 'career' || viewName === 'health' || viewName === 'prayers' || viewName === 'wishlist' || viewName === 'bank' || viewName === 'comics') {
     if (app) app.classList.add('view-expanded');
-  } else {
-    if (app && isRightSidebarVisible) {
-      app.classList.remove('view-expanded');
-    }
+  } else if (app) {
+    app.classList.remove('view-expanded');
   }
 
   // View-specific initialization
@@ -387,11 +402,6 @@ function switchView(viewName, params = {}) {
   } else if (viewName === 'comics') {
     initHeader();
     loadComics();
-    if (!comicBtDate || comicBtDate !== getTodayDate()) {
-      loadComicBt();
-    } else {
-      updateComicTabBadges();
-    }
     switchComicTab(params.tab === 'bt' ? 'bt' : activeComicTab);
   } else if (viewName === 'career') {
     initHeader();
@@ -555,11 +565,13 @@ function onHeaderDatePillClick() {
   if (currentView !== 'journal') return;
   const picker = document.getElementById('header-date-input');
   if (picker) {
-    if (typeof picker.showPicker === 'function') {
-      picker.showPicker();
-    } else {
-      picker.focus();
-    }
+    try {
+      if (typeof picker.showPicker === 'function') {
+        picker.showPicker();
+        return;
+      }
+    } catch (e) {}
+    picker.focus();
   }
 }
 
@@ -633,7 +645,8 @@ function loadDashboard() {
       if (ldTitle) ldTitle.textContent = last.title || 'Catatan Tanpa Judul';
       if (ldSnippet) ldSnippet.textContent = last.snippet || '(Klik untuk membuka atau melanjutkan catatan ini)';
       if (ldMood) {
-        ldMood.textContent = last.mood ? '★'.repeat(last.mood) + '☆'.repeat(5 - last.mood) : 'Catatan';
+        const clampedMood = Math.max(0, Math.min(5, Math.round(last.mood || 0)));
+        ldMood.textContent = clampedMood ? '★'.repeat(clampedMood) + '☆'.repeat(5 - clampedMood) : 'Catatan';
       }
       if (ldTags) {
         ldTags.innerHTML = Array.isArray(last.tags) && last.tags.length > 0
@@ -688,6 +701,8 @@ function updateClock() {
     lastClockDateStr = nowDateStr;
     if (currentView !== 'journal') {
       currentDate = nowDateStr;
+      loadIbadah(nowDateStr);
+      if (currentView === 'dashboard') loadDashboard();
     }
     initHeader();
     if (typeof resetComicBtOnDayChange === 'function') {
@@ -880,24 +895,34 @@ function findNearestPresetCity(lat, lon) {
   if (nearest && Math.sqrt(minDist) < 0.6) {
     return nearest.name;
   }
-  return nearest ? nearest.name : 'Depok';
+  return 'Indonesia';
 }
 
-// ─── LOCATION & WEATHER (1-CLICK GPS AUTO-DETECT) ───────────────
+// ─── LOCATION & WEATHER (DIAGNOSTIC + 1-CLICK + MANUAL OVERRIDE) ─
 
-/** Ambil cache lokasi jika masih valid (versi 2 dan belum kedaluwarsa). */
-function _getValidLocationCache() {
+let lastDetectedIpLocation = null;
+
+function _getLocationMetaRaw() {
   const saved = localStorage.getItem('journal_user_location');
   if (!saved) return null;
   try {
     const p = JSON.parse(saved);
     if (p && p.v === 2 && p.cityName && p.lat !== undefined && p.lon !== undefined) {
-      const ttl = p.source === 'GPS' ? LOCATION_CACHE_TTL_MS : 5 * 60 * 1000;
-      if (Date.now() - (p.updatedAt || 0) < ttl) {
-        return p;
-      }
+      return p;
     }
   } catch (e) {}
+  return null;
+}
+
+/** Ambil cache lokasi jika masih valid (Manual selalu berlaku; GPS 10 menit; Jaringan 5 menit). */
+function _getValidLocationCache() {
+  const p = _getLocationMetaRaw();
+  if (!p) return null;
+  if (p.source === 'Manual') return p;
+  const ttl = p.source === 'GPS' ? LOCATION_CACHE_TTL_MS : 5 * 60 * 1000;
+  if (Date.now() - (p.updatedAt || 0) < ttl) {
+    return p;
+  }
   return null;
 }
 
@@ -917,19 +942,15 @@ function _setWeatherLoading(isLoading) {
   }
 }
 
-/**
- * Resolve kecamatan + kota dari koordinat via backend proxy (/api/reverse-geocode).
- * Format return (Opsi A): "Tanah Sareal, Bogor" atau fallback preset terdekat.
- */
+/** Resolve kecamatan + kota dari koordinat via backend proxy (/api/reverse-geocode). */
 async function resolveLocationName(lat, lon) {
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 7000);
   try {
-    const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 7000);
     const res = await fetch(
       `${API_BASE}/api/reverse-geocode?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
       { signal: ctrl.signal }
     );
-    clearTimeout(tid);
     if (res.ok) {
       const data = await res.json();
       if (data && data.location_name) {
@@ -938,14 +959,17 @@ async function resolveLocationName(lat, lon) {
     }
   } catch (e) {
     console.warn('Backend reverse-geocode failed:', e);
+  } finally {
+    clearTimeout(tid);
   }
 
   return findNearestPresetCity(lat, lon) || 'Bogor';
 }
 
-/** Sinkronkan lokasi & cuaca ke form jurnal jika sedang membuka entri hari ini. */
+/** Sinkronkan lokasi & cuaca ke form jurnal hanya jika sedang di editor hari ini atau dipaksa user. */
 function _syncWeatherToTodayEntry(locationName, weatherDesc, forceOverwrite = false) {
   if (currentDate !== getTodayDate()) return;
+  if (!forceOverwrite && !isJournalView()) return;
   const locInput = document.getElementById('journal-location-input');
   const wxInput = document.getElementById('journal-weather-input');
   const emptyOrLegacyLoc = (val) => !val || /^(Jakarta|Jakarta Timur|Depok|Bogor),\s*ID$/i.test(val.trim());
@@ -955,19 +979,16 @@ function _syncWeatherToTodayEntry(locationName, weatherDesc, forceOverwrite = fa
     locInput.value = locationName;
     changed = true;
   }
-  if (wxInput && weatherDesc && (forceOverwrite || !wxInput.value || wxInput.value.includes('Berawan'))) {
+  if (wxInput && weatherDesc && (forceOverwrite || !wxInput.value.trim())) {
     wxInput.value = weatherDesc;
     changed = true;
   }
-  if (forceOverwrite && changed) {
+  if (forceOverwrite && changed && isJournalView()) {
     saveJournal();
   }
 }
 
-/**
- * Ambil data cuaca terkini dari /api/weather untuk koordinat tertentu & perbarui UI.
- * Format (Opsi A): "Tanah Sareal, Bogor • 29°C — Gerimis Sedang"
- */
+/** Ambil data cuaca terkini dari /api/weather untuk koordinat tertentu & perbarui UI. */
 function fetchWeather(lat, lon, locationName, forceEntrySync = false) {
   const weatherEl = document.getElementById('weather-display');
 
@@ -989,44 +1010,52 @@ function fetchWeather(lat, lon, locationName, forceEntrySync = false) {
       return r.json();
     })
     .then(data => {
-      const temp = data.temp_c !== undefined ? `${data.temp_c}°C` : '28°C';
-      const desc = data.weather_description || 'Cerah Berawan';
+      const temp = data.temp_c !== undefined ? `${data.temp_c}°C` : '-';
+      const desc = data.weather_description || 'Cerah';
       const wxText = `${temp} — ${desc}`;
       liveWeatherString = `${displayLoc} • ${wxText}`;
 
       if (weatherEl) weatherEl.textContent = liveWeatherString;
       _syncWeatherToTodayEntry(displayLoc, wxText, forceEntrySync);
+      return true;
     })
     .catch(err => {
       console.warn('Weather fetch error:', err);
-      const fallbackWx = '28°C — Cerah Berawan';
-      liveWeatherString = `${displayLoc} • ${fallbackWx}`;
+      liveWeatherString = `${displayLoc} • Cuaca tidak tersedia`;
       if (weatherEl) weatherEl.textContent = liveWeatherString;
+      return false;
     });
 }
 
-/**
- * Simpan koordinat & nama wilayah ke cache, ambil cuaca terbaru, dan tampilkan notifikasi.
- */
+/** Simpan koordinat & nama wilayah ke cache, ambil cuaca terbaru, dan tampilkan notifikasi jujur. */
 async function _applyLocation(lat, lon, locationName, source, silent = false, permissionDenied = false) {
-  const cleanName = String(locationName || 'Bogor').replace(/,\s*ID$/i, '').trim();
-  localStorage.setItem('journal_user_location', JSON.stringify({
-    lat,
-    lon,
-    cityName: cleanName,
-    source,
-    updatedAt: Date.now(),
-    v: 2
-  }));
+  const cleanName = String(locationName || 'Indonesia').replace(/,\s*ID$/i, '').trim();
+  try {
+    localStorage.setItem('journal_user_location', JSON.stringify({
+      lat,
+      lon,
+      cityName: cleanName,
+      source,
+      updatedAt: Date.now(),
+      v: 2
+    }));
+  } catch (e) {}
 
-  await fetchWeather(lat, lon, cleanName, !silent);
+  const weatherOk = await fetchWeather(lat, lon, cleanName, !silent);
+  _renderLocationModalStatus();
 
   if (!silent) {
+    if (!weatherOk) {
+      showToast(`⚠️ Lokasi diubah ke ${cleanName}, tapi gagal memuat suhu cuaca.`);
+      return;
+    }
     playHapticSound('check');
     if (permissionDenied) {
       showToast(`⚠️ Izin GPS ditolak — memakai lokasi jaringan: ${liveWeatherString}`);
     } else if (source === 'Jaringan' || source === 'Default') {
-      showToast(`🌐 ${liveWeatherString} (perkiraan jaringan)`);
+      showToast(`🌐 ${liveWeatherString} (IP jaringan)`);
+    } else if (source === 'Manual') {
+      showToast(`📌 Lokasi disetel manual: ${liveWeatherString}`);
     } else {
       showToast(`📍 ${liveWeatherString}`);
     }
@@ -1040,9 +1069,10 @@ async function _fallbackToIpDetect(silent = false, permissionDenied = false) {
     if (res.ok) {
       const data = await res.json();
       if (data && data.city) {
-        const lat = data.lat || -6.4025;
-        const lon = data.lon || 106.7942;
-        const name = formatIndonesianAdminName(data.city) || 'Bogor';
+        lastDetectedIpLocation = data;
+        const lat = data.lat ?? -6.4025;
+        const lon = data.lon ?? 106.7942;
+        const name = formatIndonesianAdminName(data.city) || data.city;
         await _applyLocation(lat, lon, name, 'Jaringan', silent, permissionDenied);
         return;
       }
@@ -1052,12 +1082,17 @@ async function _fallbackToIpDetect(silent = false, permissionDenied = false) {
   await _applyLocation(-6.5971, 106.8060, 'Bogor', 'Default', silent, permissionDenied);
 }
 
-/**
- * Deteksi lokasi via GPS browser → reverse geocode (sampai kecamatan) → cuaca terkini.
- * @param {boolean} silent - true saat startup tanpa klik user.
- */
+/** Deteksi lokasi via GPS browser → reverse geocode → cuaca terkini. */
 async function detectAndUpdateLocation(silent = false) {
   if (isDetectingLocation) return;
+  if (silent) {
+    const existing = _getLocationMetaRaw();
+    if (existing && existing.source === 'Manual') {
+      await fetchWeather(existing.lat, existing.lon, existing.cityName, false);
+      return;
+    }
+  }
+
   isDetectingLocation = true;
   if (!silent) _setWeatherLoading(true);
 
@@ -1070,7 +1105,7 @@ async function detectAndUpdateLocation(silent = false) {
           {
             enableHighAccuracy: true,
             timeout: silent ? 6000 : 10000,
-            maximumAge: silent ? 120000 : 0
+            maximumAge: silent ? 60000 : 0
           }
         );
       });
@@ -1078,7 +1113,7 @@ async function detectAndUpdateLocation(silent = false) {
       if (coords.ok) {
         if (!silent) {
           const weatherEl = document.getElementById('weather-display');
-          if (weatherEl) weatherEl.textContent = 'Mengenali kecamatan & cuaca...';
+          if (weatherEl) weatherEl.textContent = 'Mengenali wilayah & cuaca...';
         }
         const locationName = await resolveLocationName(coords.lat, coords.lon);
         await _applyLocation(coords.lat, coords.lon, locationName, 'GPS', silent, false);
@@ -1097,7 +1132,124 @@ async function detectAndUpdateLocation(silent = false) {
   }
 }
 
-/** Dipanggil saat user klik pill cuaca di header / dashboard. Selalu refresh GPS baru. */
+function _renderLocationModalStatus() {
+  const nameEl = document.getElementById('loc-status-active-name');
+  const metaEl = document.getElementById('loc-status-active-meta');
+  const ipBtn = document.getElementById('loc-btn-ip');
+  const cached = _getLocationMetaRaw();
+
+  if (nameEl) {
+    nameEl.textContent = cached ? cached.cityName : (liveWeatherString.split('•')[0].trim() || 'Belum terdeteksi');
+  }
+  if (metaEl) {
+    if (cached) {
+      const srcLabel = cached.source === 'GPS'
+        ? 'GPS Browser (CoreLocation/Wi-Fi)'
+        : (cached.source === 'Jaringan' ? 'IP Jaringan ISP' : (cached.source === 'Manual' ? 'Pin Manual' : cached.source));
+      const coordTxt = `${Number(cached.lat).toFixed(4)}, ${Number(cached.lon).toFixed(4)}`;
+      const timeTxt = cached.updatedAt ? new Date(cached.updatedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-';
+      const ipHint = lastDetectedIpLocation && lastDetectedIpLocation.city
+        ? ` • Deteksi IP jaringan saat ini: ${formatIndonesianAdminName(lastDetectedIpLocation.city)}`
+        : '';
+      metaEl.textContent = `Sumber: ${srcLabel} • (${coordTxt}) • Update ${timeTxt}${ipHint}`;
+    } else {
+      metaEl.textContent = 'Belum ada cache lokasi tersimpan.';
+    }
+  }
+  if (ipBtn && lastDetectedIpLocation && lastDetectedIpLocation.city) {
+    ipBtn.textContent = `🌐 Pakai IP (${formatIndonesianAdminName(lastDetectedIpLocation.city)})`;
+  }
+}
+
+function openLocationModal() {
+  const modal = document.getElementById('modal-location-weather');
+  if (!modal) {
+    refreshLocationWeather();
+    return;
+  }
+  _renderLocationModalStatus();
+  const resEl = document.getElementById('loc-search-results');
+  if (resEl) resEl.innerHTML = '';
+  modal.classList.remove('hidden');
+
+  fetch(`${API_BASE}/api/detect-location`)
+    .then(r => (r.ok ? r.json() : null))
+    .then(data => {
+      if (data && data.city) {
+        lastDetectedIpLocation = data;
+        _renderLocationModalStatus();
+      }
+    })
+    .catch(() => {});
+}
+
+function closeLocationModal() {
+  const modal = document.getElementById('modal-location-weather');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function forceGpsLocationRefresh() {
+  try { localStorage.removeItem('journal_user_location'); } catch (e) {}
+  await detectAndUpdateLocation(false);
+}
+
+async function useIpNetworkLocation() {
+  _setWeatherLoading(true);
+  try {
+    await _fallbackToIpDetect(false, false);
+  } finally {
+    _setWeatherLoading(false);
+  }
+}
+
+function searchManualLocation() {
+  const input = document.getElementById('loc-manual-search-input');
+  const resultsEl = document.getElementById('loc-search-results');
+  if (!input || !resultsEl) return;
+  const q = input.value.trim();
+  if (q.length < 2) {
+    showToast('Ketik minimal 2 huruf nama kecamatan atau kota.');
+    return;
+  }
+
+  resultsEl.innerHTML = '<div style="font-size:0.8rem;color:var(--text-muted);padding:6px 0;">Mencari wilayah...</div>';
+  fetch(`${API_BASE}/api/search-location?q=${encodeURIComponent(q)}`)
+    .then(r => (r.ok ? r.json() : []))
+    .then(items => {
+      if (!Array.isArray(items) || items.length === 0) {
+        const lower = q.toLowerCase();
+        const presets = INDONESIA_PRESET_CITIES.filter(c => c.name.toLowerCase().includes(lower));
+        if (presets.length === 0) {
+          resultsEl.innerHTML = '<div style="font-size:0.8rem;color:var(--text-muted);padding:6px 0;">Wilayah tidak ditemukan. Coba nama kota atau kecamatan terdekat.</div>';
+          return;
+        }
+        resultsEl.innerHTML = presets.slice(0, 5).map(c => `
+          <button type="button" class="loc-result-item" onclick="selectManualLocation('${escapeJsArg(c.name)}', ${c.lat}, ${c.lon})">
+            <span class="loc-result-name">📍 ${escapeHTML(c.name)}</span>
+            <span class="loc-result-sub">${escapeHTML(c.tag || 'Indonesia')}</span>
+          </button>
+        `).join('');
+        return;
+      }
+
+      resultsEl.innerHTML = items.map(it => `
+        <button type="button" class="loc-result-item" onclick="selectManualLocation('${escapeJsArg(it.location_name)}', ${Number(it.lat)}, ${Number(it.lon)})">
+          <span class="loc-result-name">📍 ${escapeHTML(it.location_name)}</span>
+          <span class="loc-result-sub">${escapeHTML(it.display_name || '')}</span>
+        </button>
+      `).join('');
+    })
+    .catch(() => {
+      resultsEl.innerHTML = '<div style="font-size:0.8rem;color:var(--danger);padding:6px 0;">Gagal mencari wilayah.</div>';
+    });
+}
+
+async function selectManualLocation(name, lat, lon) {
+  await _applyLocation(lat, lon, name, 'Manual', false, false);
+  closeLocationModal();
+}
+
+/** Dipanggil untuk refresh langsung GPS/Jaringan tanpa membuka modal. */
 function refreshLocationWeather() {
   detectAndUpdateLocation(false);
 }
@@ -1106,21 +1258,41 @@ function refreshLocationWeather() {
 function applyLiveWeatherToEntry() {
   const locInput = document.getElementById('journal-location-input');
   const wxInput = document.getElementById('journal-weather-input');
-  if (liveWeatherString.includes('•') && !liveWeatherString.includes('Memuat') && !liveWeatherString.includes('Mendeteksi')) {
+  if (liveWeatherString.includes('•') && !liveWeatherString.includes('Memuat') && !liveWeatherString.includes('Mendeteksi') && !liveWeatherString.includes('tidak tersedia')) {
     const parts = liveWeatherString.split('•');
     if (locInput) locInput.value = parts[0].trim();
     if (wxInput) wxInput.value = parts.slice(1).join('•').trim();
     playHapticSound('check');
     showToast('✓ Lokasi & cuaca terkini disalin ke catatan');
+    saveJournal();
   } else {
-    refreshLocationWeather();
-    return;
+    openLocationModal();
   }
-  saveJournal();
 }
 
 
 // ─── SECTION 6: GUIDED PROMPT JOURNAL LOAD / SAVE ─────────────
+
+let journalLoadSeq = 0;
+let ibadahLoadSeq = 0;
+let sidebarSearchTimer = null;
+let sidebarSearchSeq = 0;
+
+function _emptyJournalPayload() {
+  return {
+    title: '',
+    location: '',
+    weather: '',
+    mood: 0,
+    focus: '',
+    gratitude: ['', '', ''],
+    body: '',
+    reflection_good: '',
+    reflection_better: '',
+    tags: [],
+    images: []
+  };
+}
 
 function loadJournal(date) {
   let pendingDraft = null;
@@ -1129,40 +1301,34 @@ function loadJournal(date) {
     if (rawDraft) pendingDraft = JSON.parse(rawDraft);
   } catch (e) {}
 
+  // Immediately clear stale editor DOM from previous date so async gap never saves old content to new date
+  populateJournalForm(pendingDraft || _emptyJournalPayload());
+  const seq = ++journalLoadSeq;
+
   fetch(`${API_BASE}/api/journal/${date}`)
     .then(r => {
-      if (r.status === 404) {
-        return {
-          title: '',
-          location: '',
-          weather: '',
-          mood: 0,
-          focus: '',
-          gratitude: ['', '', ''],
-          body: '',
-          reflection_good: '',
-          reflection_better: '',
-          tags: [],
-          images: []
-        };
-      }
+      if (r.status === 404) return _emptyJournalPayload();
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
     })
     .then(data => {
+      if (seq !== journalLoadSeq || currentDate !== date) return;
       if (pendingDraft) {
         populateJournalForm(pendingDraft);
         showToast('📝 Draft lokal yang tertunda dipulihkan — menyinkronkan...');
-        if (currentDate === date) saveJournalImmediately();
+        saveJournalImmediately();
         return;
       }
       populateJournalForm(data);
     })
     .catch(err => {
+      if (seq !== journalLoadSeq || currentDate !== date) return;
       console.error('loadJournal error:', err);
       if (pendingDraft) {
         populateJournalForm(pendingDraft);
         showToast('⚠️ Server offline — menampilkan draft lokal');
+      } else {
+        populateJournalForm(_emptyJournalPayload());
       }
     });
 }
@@ -1208,30 +1374,33 @@ function populateJournalForm(data) {
 function saveJournal() {
   if (!isJournalView()) return; // Don't save if not in journal editor
 
+  const targetDate = currentDate;
+  const { isBlank, payload } = collectJournalPayload();
+
+  // Persist local draft immediately on input so closing/refreshing tab <800ms never drops typing
+  if (isBlank) {
+    try { localStorage.removeItem('journal_draft_' + targetDate); } catch (e) {}
+  } else {
+    try { localStorage.setItem('journal_draft_' + targetDate, JSON.stringify(payload)); } catch (e) {}
+  }
+
   if (saveDebounceTimer) clearTimeout(saveDebounceTimer);
   const syncText = document.querySelector('#sync-status .sync-text');
   if (syncText) syncText.textContent = 'Menyimpan...';
 
   saveDebounceTimer = setTimeout(() => {
-    const { isBlank, payload } = collectJournalPayload();
-
-    // If completely empty, do not save empty file
-    if (isBlank) {
-      try {
-        localStorage.removeItem('journal_draft_' + currentDate);
-      } catch (e) {}
-      if (syncText) syncText.textContent = 'Belum ada isi';
-      return;
+    saveDebounceTimer = null;
+    const latest = collectJournalPayload();
+    if (latest.isBlank) {
+      try { localStorage.removeItem('journal_draft_' + targetDate); } catch (e) {}
+    } else {
+      try { localStorage.setItem('journal_draft_' + targetDate, JSON.stringify(latest.payload)); } catch (e) {}
     }
 
-    try {
-      localStorage.setItem('journal_draft_' + currentDate, JSON.stringify(payload));
-    } catch (e) {}
-
-    fetch(`${API_BASE}/api/journal/${currentDate}`, {
+    fetch(`${API_BASE}/api/journal/${targetDate}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(latest.payload)
     })
       .then(r => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -1239,9 +1408,9 @@ function saveJournal() {
       })
       .then(() => {
         try {
-          localStorage.removeItem('journal_draft_' + currentDate);
+          localStorage.removeItem('journal_draft_' + targetDate);
         } catch (e) {}
-        if (syncText) syncText.textContent = `Tersimpan ${formatTimestamp()}`;
+        if (syncText) syncText.textContent = latest.isBlank ? 'Belum ada isi' : `Tersimpan ${formatTimestamp()}`;
         loadJournalArchive();
       })
       .catch(err => {
@@ -1249,6 +1418,74 @@ function saveJournal() {
         if (syncText) syncText.textContent = 'Gagal sync (tersimpan di lokal)';
       });
   }, 800);
+}
+
+function deleteCurrentJournal() {
+  const targetDate = currentDate;
+  if (!confirm(`Hapus catatan jurnal tanggal ${formatFriendlyDate(targetDate)}? File Markdown dipindahkan ke folder trash.`)) return;
+
+  if (saveDebounceTimer) {
+    clearTimeout(saveDebounceTimer);
+    saveDebounceTimer = null;
+  }
+  try { localStorage.removeItem('journal_draft_' + targetDate); } catch (e) {}
+
+  fetch(`${API_BASE}/api/journal/${encodeURIComponent(targetDate)}`, { method: 'DELETE' })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(() => {
+      if (currentDate === targetDate) {
+        populateJournalForm(_emptyJournalPayload());
+      }
+      loadJournalArchive();
+      showToast(`🗑️ Catatan ${formatFriendlyDate(targetDate)} dihapus`);
+    })
+    .catch(err => {
+      console.error('deleteCurrentJournal error:', err);
+      showToast('⚠️ Gagal menghapus catatan jurnal');
+    });
+}
+
+function exportCurrentJournalMarkdown() {
+  const targetDate = currentDate;
+  const { payload } = collectJournalPayload();
+  const lines = [
+    '---',
+    `date: ${targetDate}`,
+    `title: ${JSON.stringify(payload.title || '')}`,
+    `location: ${JSON.stringify(payload.location || '')}`,
+    `weather: ${JSON.stringify(payload.weather || '')}`,
+    `mood: ${payload.mood || 0}`,
+    `focus: ${JSON.stringify(payload.focus || '')}`,
+    '---',
+    '',
+  ];
+  if (payload.title) lines.push(`# ${payload.title}`, '');
+  if (payload.focus) lines.push(`**Fokus Utama:** ${payload.focus}`, '');
+  const grats = (payload.gratitude || []).filter(g => g && g.trim());
+  if (grats.length) {
+    lines.push('## Syukur Hari Ini');
+    grats.forEach((g, idx) => lines.push(`${idx + 1}. ${g}`));
+    lines.push('');
+  }
+  const bodyEl = document.getElementById('journal-body');
+  const plainBody = bodyEl ? bodyEl.innerText.trim() : '';
+  if (plainBody) lines.push('## Catatan', plainBody, '');
+  if (payload.reflection_good) lines.push('**Hal Baik:** ' + payload.reflection_good, '');
+  if (payload.reflection_better) lines.push('**Perbaikan Besok:** ' + payload.reflection_better, '');
+
+  const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `jurnal_${targetDate}.md`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(`⬇️ Export jurnal_${targetDate}.md berhasil`);
 }
 
 function setupEditorListeners() {
@@ -1288,11 +1525,34 @@ function setupEditorListeners() {
       saveJournal();
       checkEditorPlaceholder();
     });
+    bodyEl.addEventListener('paste', (e) => {
+      const cb = e.clipboardData || window.clipboardData;
+      if (!cb) return;
+      // Upload pasted images cleanly instead of embedding huge base64 data URIs
+      if (cb.items) {
+        for (const it of cb.items) {
+          if (it.kind === 'file' && it.type && it.type.startsWith('image/')) {
+            const imgFile = it.getAsFile();
+            if (imgFile) {
+              e.preventDefault();
+              uploadAndInsertPhoto(imgFile);
+              return;
+            }
+          }
+        }
+      }
+      // Paste clean plain text (avoid injecting arbitrary external HTML/styles/scripts)
+      const plain = cb.getData('text/plain');
+      if (plain !== undefined && plain !== null) {
+        e.preventDefault();
+        document.execCommand('insertText', false, plain);
+      }
+    });
     bodyEl.addEventListener('focusin', checkEditorPlaceholder);
     bodyEl.addEventListener('focusout', checkEditorPlaceholder);
   }
 
-  // Drag and drop photo upload directly into writing canvas
+  // Drag and drop image upload directly into writing canvas (supports multiple dropped images)
   if (editorArea) {
     editorArea.addEventListener('dragover', (e) => {
       e.preventDefault();
@@ -1300,17 +1560,39 @@ function setupEditorListeners() {
     });
     editorArea.addEventListener('drop', (e) => {
       e.preventDefault();
-      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-        uploadAndInsertPhoto(e.dataTransfer.files[0]);
+      const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+      const imgFiles = files.filter(f => f && f.type && f.type.startsWith('image/'));
+      if (imgFiles.length === 0 && files.length > 0) {
+        showToast('⚠️ Hanya file gambar yang dapat diunggah.');
+        return;
       }
+      imgFiles.forEach(f => uploadAndInsertPhoto(f));
     });
   }
+
+  window.addEventListener('beforeunload', () => {
+    if (saveDebounceTimer && isJournalView()) {
+      clearTimeout(saveDebounceTimer);
+      saveDebounceTimer = null;
+      const latest = collectJournalPayload();
+      const targetDate = currentDate;
+      try {
+        if (latest.isBlank) localStorage.removeItem('journal_draft_' + targetDate);
+        else localStorage.setItem('journal_draft_' + targetDate, JSON.stringify(latest.payload));
+      } catch (e) {}
+      if (navigator.sendBeacon) {
+        const blob = new Blob([JSON.stringify(latest.payload)], { type: 'application/json' });
+        navigator.sendBeacon(`${API_BASE}/api/journal/${targetDate}`, blob);
+      }
+    }
+  });
 }
 
 function checkEditorPlaceholder() {
   const bodyEl = document.getElementById('journal-body');
   if (!bodyEl) return;
-  const isBlank = bodyEl.innerHTML.trim() === '' || bodyEl.innerText.trim() === '';
+  const hasMedia = !!bodyEl.querySelector('img, .embed-card, figure');
+  const isBlank = !hasMedia && (bodyEl.innerHTML.trim() === '' || bodyEl.innerText.trim() === '');
   bodyEl.classList.toggle('empty', isBlank);
 }
 
@@ -1320,9 +1602,9 @@ function updateWordCount() {
   const charEl = document.getElementById('char-count');
 
   if (!bodyEl) return;
-  const text = bodyEl.innerText || '';
-  const words = text.trim() === '' ? 0 : text.trim().split(/\s+/).length;
-  const chars = text.length;
+  const trimmed = (bodyEl.innerText || '').trim();
+  const words = trimmed === '' ? 0 : trimmed.split(/\s+/).length;
+  const chars = trimmed.length;
 
   if (wordEl) wordEl.textContent = String(words);
   if (charEl) charEl.textContent = String(chars);
@@ -1349,36 +1631,55 @@ function handleSidebarSearch(query) {
   const clearBtn = document.getElementById('search-clear-btn');
   if (clearBtn) clearBtn.classList.toggle('hidden', !currentSearchQuery);
 
+  if (sidebarSearchTimer) {
+    clearTimeout(sidebarSearchTimer);
+    sidebarSearchTimer = null;
+  }
+
   if (!currentSearchQuery) {
+    ++sidebarSearchSeq;
     renderArchiveList(allJournalEntries);
     return;
   }
 
   // Switch to archive tab automatically to see search results
   switchSidebarSubTab('archive');
+  const qSnapshot = currentSearchQuery;
+  const seq = ++sidebarSearchSeq;
 
-  // Perform full-text search across backend
-  fetch(`${API_BASE}/api/search?q=${encodeURIComponent(currentSearchQuery)}`)
-    .then(r => r.json())
-    .then(results => {
-      renderArchiveList(results, currentSearchQuery);
-    })
-    .catch(err => {
-      console.error('search error:', err);
-      const q = currentSearchQuery.toLowerCase();
-      const filtered = allJournalEntries.filter(entry => {
-        const titleMatch = (entry.title || '').toLowerCase().includes(q);
-        const snippetMatch = (entry.snippet || '').toLowerCase().includes(q);
-        const focusMatch = (entry.focus || '').toLowerCase().includes(q);
-        const dateMatch = (entry.date || '').toLowerCase().includes(q);
-        const tagsMatch = Array.isArray(entry.tags) && entry.tags.some(t => t.toLowerCase().includes(q));
-        return titleMatch || snippetMatch || focusMatch || dateMatch || tagsMatch;
+  sidebarSearchTimer = setTimeout(() => {
+    fetch(`${API_BASE}/api/search?q=${encodeURIComponent(qSnapshot)}`)
+      .then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then(results => {
+        if (seq !== sidebarSearchSeq || currentSearchQuery !== qSnapshot) return;
+        renderArchiveList(results, qSnapshot);
+      })
+      .catch(err => {
+        if (seq !== sidebarSearchSeq || currentSearchQuery !== qSnapshot) return;
+        console.error('search error:', err);
+        const q = qSnapshot.toLowerCase();
+        const filtered = allJournalEntries.filter(entry => {
+          const titleMatch = (entry.title || '').toLowerCase().includes(q);
+          const snippetMatch = (entry.snippet || '').toLowerCase().includes(q);
+          const focusMatch = (entry.focus || '').toLowerCase().includes(q);
+          const dateMatch = (entry.date || '').toLowerCase().includes(q);
+          const tagsMatch = Array.isArray(entry.tags) && entry.tags.some(t => t.toLowerCase().includes(q));
+          return titleMatch || snippetMatch || focusMatch || dateMatch || tagsMatch;
+        });
+        renderArchiveList(filtered, qSnapshot);
       });
-      renderArchiveList(filtered, currentSearchQuery);
-    });
+  }, 200);
 }
 
 function clearSidebarSearch() {
+  if (sidebarSearchTimer) {
+    clearTimeout(sidebarSearchTimer);
+    sidebarSearchTimer = null;
+  }
+  ++sidebarSearchSeq;
   const input = document.getElementById('sidebar-search-input');
   const clearBtn = document.getElementById('search-clear-btn');
   if (input) input.value = '';
@@ -1388,11 +1689,21 @@ function clearSidebarSearch() {
 }
 
 function highlightMatch(text, query) {
-  const safeText = escapeHTML(text || '');
-  if (!query) return safeText;
-  const escaped = escapeHTML(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const regex = new RegExp(`(${escaped})`, 'gi');
-  return safeText.replace(regex, '<span class="search-match">$1</span>');
+  const raw = String(text || '');
+  if (!query) return escapeHTML(raw);
+  const pattern = String(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(pattern, 'gi');
+  let out = '';
+  let lastIdx = 0;
+  let m;
+  while ((m = regex.exec(raw)) !== null) {
+    if (m[0].length === 0) break;
+    out += escapeHTML(raw.slice(lastIdx, m.index));
+    out += `<span class="search-match">${escapeHTML(m[0])}</span>`;
+    lastIdx = m.index + m[0].length;
+  }
+  out += escapeHTML(raw.slice(lastIdx));
+  return out;
 }
 
 function renderArchiveList(entries, query = '') {
@@ -1427,9 +1738,10 @@ function renderArchiveList(entries, query = '') {
     headerRow.appendChild(dateSpan);
 
     if (entry.mood && entry.mood > 0) {
+      const clamped = Math.max(0, Math.min(5, Math.round(entry.mood)));
       const moodSpan = document.createElement('span');
       moodSpan.style.cssText = 'font-size:0.75rem;color:#F59E0B;letter-spacing:1px;font-weight:600;';
-      moodSpan.textContent = '★'.repeat(entry.mood) + '☆'.repeat(5 - entry.mood);
+      moodSpan.textContent = '★'.repeat(clamped) + '☆'.repeat(5 - clamped);
       headerRow.appendChild(moodSpan);
     }
 
@@ -1540,6 +1852,7 @@ function handleBlockPhotoUpload(e) {
 }
 
 function uploadAttachment(file) {
+  const targetDate = currentDate;
   const syncText = document.querySelector('#sync-status .sync-text');
   if (syncText) syncText.textContent = 'Mengunggah gambar...';
 
@@ -1555,7 +1868,7 @@ function uploadAttachment(file) {
       return r.json();
     })
     .then(data => {
-      if (data.url) {
+      if (data.url && currentDate === targetDate && isJournalView()) {
         currentImages.push(data.url);
         renderAttachments();
         saveJournal();
@@ -1591,15 +1904,17 @@ function renderAttachments() {
   grid.innerHTML = '';
 
   currentImages.forEach((url, idx) => {
+    const safeUrl = typeof url === 'string' && /^(?:\/media\/|https?:\/\/)/i.test(url.trim()) ? url.trim() : '';
+    if (!safeUrl) return;
     const card = document.createElement('div');
     card.className = 'attachment-card';
 
     const img = document.createElement('img');
-    img.src = url;
+    img.src = safeUrl;
     img.alt = 'Lampiran Foto';
     img.className = 'attachment-img';
     img.title = 'Klik untuk buka ukuran penuh';
-    img.onclick = () => window.open(url, '_blank');
+    img.onclick = () => window.open(safeUrl, '_blank', 'noopener,noreferrer');
 
     const delBtn = document.createElement('button');
     delBtn.className = 'btn-remove-attachment';
@@ -1687,12 +2002,18 @@ function formatDoc(command, value = null) {
   const bodyEl = document.getElementById('journal-body');
   if (bodyEl) bodyEl.focus();
   document.execCommand(command, false, value);
+  checkEditorPlaceholder();
+  updateWordCount();
+  saveJournal();
 }
 
 function formatHeading(level) {
   const bodyEl = document.getElementById('journal-body');
   if (bodyEl) bodyEl.focus();
   document.execCommand('formatBlock', false, `h${level}`);
+  checkEditorPlaceholder();
+  updateWordCount();
+  saveJournal();
 }
 
 function triggerPhotoUpload() {
@@ -1708,6 +2029,7 @@ function handlePhotoUpload(event) {
 }
 
 function uploadAndInsertPhoto(file) {
+  const targetDate = currentDate;
   const syncText = document.querySelector('#sync-status .sync-text');
   if (syncText) syncText.textContent = 'Mengunggah foto...';
 
@@ -1723,7 +2045,7 @@ function uploadAndInsertPhoto(file) {
       return r.json();
     })
     .then(data => {
-      if (data.url) {
+      if (data.url && currentDate === targetDate && isJournalView()) {
         const html = `<figure class="journal-figure"><img src="${escapeHTML(data.url)}" class="journal-photo" alt="Photo" /><figcaption class="photo-caption" contenteditable="true">${escapeHTML(file.name)}</figcaption></figure><p><br></p>`;
         const bodyEl = document.getElementById('journal-body');
         if (bodyEl) {
@@ -1750,6 +2072,7 @@ function triggerEmbedUrl() {
 }
 
 function embedUrl(url) {
+  const targetDate = currentDate;
   const syncText = document.querySelector('#sync-status .sync-text');
   if (syncText) syncText.textContent = 'Memuat pratinjau link...';
 
@@ -1763,9 +2086,14 @@ function embedUrl(url) {
       return r.json();
     })
     .then(data => {
-      const safeUrl = escapeHTML(data.url || url);
-      const domain = escapeHTML(data.domain || new URL(url).hostname);
-      const title = escapeHTML(data.title || url);
+      if (currentDate !== targetDate || !isJournalView()) return;
+      const safeHref = /^https?:\/\//i.test(data.url || url) ? (data.url || url) : '';
+      if (!safeHref) return;
+      let fallbackHost = '';
+      try { fallbackHost = new URL(safeHref).hostname; } catch (e) {}
+      const safeUrl = escapeHTML(safeHref);
+      const domain = escapeHTML(data.domain || fallbackHost || 'link');
+      const title = escapeHTML(data.title || safeHref);
       const description = escapeHTML(data.description || '');
       const html = `
         <div class="embed-card" contenteditable="false">
@@ -1778,6 +2106,8 @@ function embedUrl(url) {
       if (bodyEl) {
         bodyEl.focus();
         document.execCommand('insertHTML', false, html);
+        checkEditorPlaceholder();
+        updateWordCount();
         saveJournal();
       }
     })
@@ -1791,9 +2121,14 @@ function embedUrl(url) {
 // ─── SECTION 8: IBADAH TRACKER (WITH FRIDAY TOGGLE) ───────────
 
 function loadIbadah(date) {
+  const seq = ++ibadahLoadSeq;
   fetch(`${API_BASE}/api/ibadah/${date}`)
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(data => {
+      if (seq !== ibadahLoadSeq || currentDate !== date) return;
       if (data && data.sholat_wajib) {
         ibadahState = data;
       } else {
@@ -1802,13 +2137,13 @@ function loadIbadah(date) {
           sholat_sunnah: { tahajud: false, taubat: false, hajat: false, dhuha: false, jumat: false }
         };
       }
-      // Safety check: jika sholat Jumat selesai, otomatis dzuhur terpenuhi
       if (ibadahState.sholat_sunnah && ibadahState.sholat_sunnah.jumat) {
         ibadahState.sholat_wajib.dzuhur = true;
       }
       renderIbadah();
     })
     .catch(err => {
+      if (seq !== ibadahLoadSeq || currentDate !== date) return;
       console.error('loadIbadah error:', err);
       renderIbadah();
     });
@@ -2024,18 +2359,23 @@ function saveCustomPrayer() {
   const textarea = document.getElementById('personal-prayer-textarea');
   if (!textarea) return;
   const newText = textarea.value.trim();
+  const targetKey = activePrayerKey;
+  const prevVal = prayersData[targetKey] ? prayersData[targetKey].doa_khusus : undefined;
 
-  if (!prayersData[activePrayerKey]) {
-    prayersData[activePrayerKey] = {};
+  if (!prayersData[targetKey]) {
+    prayersData[targetKey] = {};
   }
-  prayersData[activePrayerKey].doa_khusus = newText;
+  prayersData[targetKey].doa_khusus = newText;
 
-  fetch(`${API_BASE}/api/prayers/${activePrayerKey}`, {
+  fetch(`${API_BASE}/api/prayers/${encodeURIComponent(targetKey)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ doa_khusus: newText })
   })
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(() => {
       toggleEditDoaKhusus(false);
       renderPrayerModal();
@@ -2043,6 +2383,7 @@ function saveCustomPrayer() {
     })
     .catch(err => {
       console.error('saveCustomPrayer error:', err);
+      if (prayersData[targetKey]) prayersData[targetKey].doa_khusus = prevVal;
       showToast('Gagal menyimpan doa khusus');
     });
 }
@@ -2051,27 +2392,31 @@ function copyCurrentPrayerText() {
   const cur = prayersData[activePrayerKey];
   if (!cur) return;
 
-  let textToCopy = `=== PANDUAN BACAAN & DOA: ${cur.name.toUpperCase()} ===\n`;
+  const titleName = String(cur.name || activePrayerKey || 'Sholat').toUpperCase();
+  let textToCopy = `=== PANDUAN BACAAN & DOA: ${titleName} ===\n`;
   if (cur.theme) textToCopy += `Tema: ${cur.theme}\n\n`;
 
   if (Array.isArray(cur.bacaan_sunnah) && cur.bacaan_sunnah.length > 0) {
     let lastSection = null;
-    const hasExplicitSections = cur.bacaan_sunnah.some(it => it.section);
+    const hasExplicitSections = cur.bacaan_sunnah.some(it => it && it.section);
 
     if (!hasExplicitSections) {
       textToCopy += `[ DZIKIR & DOA SUNNAH (LATIN) ]\n`;
     }
 
     cur.bacaan_sunnah.forEach((item, idx) => {
+      if (!item) return;
       if (item.section && item.section !== lastSection) {
         lastSection = item.section;
         textToCopy += `[ ${item.section} ]\n`;
       }
-      const titleLine = /^\d+\.\s/.test(item.title) ? item.title : `${idx + 1}. ${item.title}`;
+      const rawTitle = String(item.title || `Bacaan ${idx + 1}`);
+      const titleLine = /^\d+\.\s/.test(rawTitle) ? rawTitle : `${idx + 1}. ${rawTitle}`;
       textToCopy += `${titleLine}\n`;
-      const latinLine = (item.latin.startsWith('"') || item.latin.startsWith('(') || item.latin.startsWith('-')) ? item.latin : `"${item.latin}"`;
+      const rawLatin = String(item.latin || '');
+      const latinLine = (rawLatin.startsWith('"') || rawLatin.startsWith('(') || rawLatin.startsWith('-')) ? rawLatin : `"${rawLatin}"`;
       textToCopy += `${latinLine}\n`;
-      if (item.arti && !item.latin.includes(item.arti)) textToCopy += `Artinya: ${item.arti}\n`;
+      if (item.arti && !rawLatin.includes(item.arti)) textToCopy += `Artinya: ${item.arti}\n`;
       textToCopy += `\n`;
     });
   }
@@ -2083,17 +2428,13 @@ function copyCurrentPrayerText() {
     }
   } else {
     if (cur.pembuka_doa) {
-      textToCopy += `[ PEMBUKA DOA ]\n`;
-      textToCopy += `"${cur.pembuka_doa}"\n\n`;
+      textToCopy += `[ PEMBUKA DOA ]\n"${cur.pembuka_doa}"\n\n`;
     }
-
     if (cur.doa_khusus) {
-      textToCopy += `[ DOA KHUSUS PRIBADI ]\n`;
-      textToCopy += `${cur.doa_khusus}\n\n`;
+      textToCopy += `[ DOA KHUSUS PRIBADI ]\n${cur.doa_khusus}\n\n`;
     }
   }
 
-  // Doa Penutup
   const penutup = cur.doa_penutup || {
     title: 'Doa Sapu Jagat (QS. Al-Baqarah: 201)',
     latin: "Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar.",
@@ -2104,10 +2445,12 @@ function copyCurrentPrayerText() {
     ? '[ DOA PENUTUP (DOA SAPU JAGAT — QS. AL-BAQARAH: 201) ]'
     : '[ DOA PENUTUP ]';
   textToCopy += `${penutupSectionTitle}\n`;
-  const penutupLatin = (penutup.latin.startsWith('"') || penutup.latin.startsWith('-')) ? penutup.latin : `"${penutup.latin}"`;
+  const penutupRawLatin = String(penutup.latin || '');
+  const penutupLatin = (penutupRawLatin.startsWith('"') || penutupRawLatin.startsWith('-')) ? penutupRawLatin : `"${penutupRawLatin}"`;
   textToCopy += `${penutupLatin}\n`;
   if (penutup.arti) {
-    const penutupArti = penutup.arti.startsWith('"') ? penutup.arti : `"${penutup.arti}"`;
+    const rawArti = String(penutup.arti);
+    const penutupArti = rawArti.startsWith('"') ? rawArti : `"${rawArti}"`;
     textToCopy += `Artinya: ${penutupArti}\n\n`;
   } else {
     textToCopy += `\n`;
@@ -2115,24 +2458,27 @@ function copyCurrentPrayerText() {
 
   textToCopy += `— Journal OS Prayer Guide —`;
 
-  navigator.clipboard.writeText(textToCopy)
-    .then(() => {
-      const copyBtn = document.getElementById('btn-copy-prayer');
-      const copyLabel = document.getElementById('copy-btn-label');
-      if (copyBtn) copyBtn.classList.add('copied');
-      if (copyLabel) copyLabel.textContent = '✓ Tersalin ke Clipboard!';
+  const onCopied = () => {
+    const copyBtn = document.getElementById('btn-copy-prayer');
+    const copyLabel = document.getElementById('copy-btn-label');
+    if (copyBtn) copyBtn.classList.add('copied');
+    if (copyLabel) copyLabel.textContent = '✓ Tersalin ke Clipboard!';
+    showToast(`✓ Bacaan & Doa ${cur.name || activePrayerKey} berhasil disalin!`);
+    setTimeout(() => {
+      if (copyBtn) copyBtn.classList.remove('copied');
+      if (copyLabel) copyLabel.textContent = 'Salin Semua Doa (Copas)';
+    }, 2500);
+  };
 
-      showToast(`✓ Bacaan & Doa ${cur.name} berhasil disalin!`);
-
-      setTimeout(() => {
-        if (copyBtn) copyBtn.classList.remove('copied');
-        if (copyLabel) copyLabel.textContent = 'Salin Semua Doa (Copas)';
-      }, 2500);
-    })
-    .catch(err => {
-      console.error('Copy failed:', err);
-      showToast('Gagal menyalin doa ke clipboard');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(textToCopy).then(onCopied).catch(() => {
+      fallbackCopyText(textToCopy);
+      onCopied();
     });
+  } else {
+    fallbackCopyText(textToCopy);
+    onCopied();
+  }
 }
 
 function renderPrayerModal() {
@@ -2276,19 +2622,25 @@ function updateBankTaskBadge() {
   }
 }
 
+let tasksLoaded = false;
+
 function loadTasks() {
   fetch(`${API_BASE}/api/tasks`)
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(data => {
       tasks = Array.isArray(data) ? data : [];
+      tasksLoaded = true;
       renderTasks();
       updateBankTaskBadge();
-      if (currentView === 'dashboard') loadDashboard();
       if (currentView === 'bank') renderBankTasks();
     })
     .catch(err => {
       console.error('loadTasks error:', err);
       tasks = [];
+      tasksLoaded = false;
       renderTasks();
       updateBankTaskBadge();
     });
@@ -2470,16 +2822,20 @@ function renderDashboardTasksMini() {
 
   miniList.innerHTML = sorted.slice(0, 5).map(t => `
     <div class="dash-mini-task-item">
-      <div class="dash-mini-task-checkbox ${t.completed ? 'checked' : ''}" onclick="toggleTask('${t.id}')">
+      <div class="dash-mini-task-checkbox ${t.completed ? 'checked' : ''}" onclick="toggleTask('${escapeJsArg(t.id)}')">
         ${t.completed ? '✓' : ''}
       </div>
-      <span class="task-badge-pill ${t.priority}" style="padding:1px 6px;font-size:0.68rem;">${t.priority}</span>
+      <span class="task-badge-pill ${escapeHTML(t.priority)}" style="padding:1px 6px;font-size:0.68rem;">${escapeHTML(t.priority)}</span>
       <span class="dash-mini-task-title" title="${escapeHTML(t.text)}">${escapeHTML(t.text)}</span>
     </div>
   `).join('');
 }
 
 function _addTaskFromInputs(inputId, prioId, toastMsg = '') {
+  if (!tasksLoaded) {
+    showToast('⚠️ Daftar tugas sedang dimuat / gagal terhubung, coba refresh dulu.');
+    return;
+  }
   const inputEl = document.getElementById(inputId);
   const prioEl = document.getElementById(prioId);
   if (!inputEl) return;
@@ -2509,7 +2865,6 @@ function addDashboardTask() {
 
 function addTask() {
   _addTaskFromInputs('task-input', 'task-priority-select');
-  if (currentView === 'dashboard') loadDashboard();
 }
 
 function addActivePageTask() {
@@ -2517,28 +2872,43 @@ function addActivePageTask() {
 }
 
 function saveTasks() {
+  if (!tasksLoaded) return;
   fetch(`${API_BASE}/api/tasks`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(tasks)
-  }).catch(err => console.error('saveTasks error:', err));
+  })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .catch(err => {
+      console.error('saveTasks error:', err);
+      showToast('⚠️ Gagal menyimpan tugas ke server');
+    });
 }
 
 function deleteTask(id) {
+  if (!tasksLoaded) return;
   tasks = tasks.filter(t => t.id !== id);
   renderTasks();
   saveTasks();
-  if (currentView === 'dashboard') loadDashboard();
 }
+
+const _pendingTaskTimers = new Map();
 
 function toggleTask(id) {
   const task = tasks.find(t => t.id === id);
   if (!task) return;
 
+  if (_pendingTaskTimers.has(id)) {
+    clearTimeout(_pendingTaskTimers.get(id));
+    _pendingTaskTimers.delete(id);
+  }
+
   if (!task.completed) {
     playHapticSound('check');
-    // Animate completion in active list
-    const el = document.querySelector(`.task-item[data-id="${id}"]`);
+    const el = document.querySelector(`.task-item[data-id="${CSS && CSS.escape ? CSS.escape(id) : id}"]`);
     if (el) {
       el.classList.add('completing');
       const cb = el.querySelector('.modern-checkbox');
@@ -2547,25 +2917,23 @@ function toggleTask(id) {
 
     task.completed = true;
     task.completed_at = new Date().toISOString();
-
     showToast(`✓ Tugas masuk ke Bank Task`, true);
 
-    setTimeout(() => {
+    const tid = setTimeout(() => {
+      _pendingTaskTimers.delete(id);
       renderTasks();
       updateBankTaskBadge();
       saveTasks();
-      if (currentView === 'dashboard') loadDashboard();
       if (currentView === 'bank') renderBankTasks();
     }, 380);
+    _pendingTaskTimers.set(id, tid);
   } else {
     playHapticSound('uncheck');
-    // If toggled while completed
     task.completed = false;
     task.completed_at = null;
     renderTasks();
     updateBankTaskBadge();
     saveTasks();
-    if (currentView === 'dashboard') loadDashboard();
     if (currentView === 'bank') renderBankTasks();
   }
 }
@@ -2640,7 +3008,16 @@ function confirmClearBankTasks() {
 function isCompletedToday(completed_at) {
   if (!completed_at) return false;
   const today = getTodayDate();
-  return completed_at.startsWith(today);
+  if (String(completed_at).includes('T')) {
+    const dt = new Date(completed_at);
+    if (!isNaN(dt.getTime())) {
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const d = String(dt.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}` === today;
+    }
+  }
+  return String(completed_at).startsWith(today);
 }
 
 function formatCompletionMeta(completed_at) {
@@ -2928,21 +3305,25 @@ function filterWishlistTab(tab) {
   renderWishlist();
 }
 
+let wishlistLoaded = false;
+
 function loadWishlist() {
   fetch(`${API_BASE}/api/wishlist`)
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(data => {
       wishlist = Array.isArray(data) ? data : [];
-      // Restore photo fallback if backend process hasn't reloaded
+      wishlistLoaded = true;
       wishlist.forEach(w => {
         if (!w.image_url) {
-          const cached = localStorage.getItem(`wishlist_img_${w.id}`);
-          if (cached) {
-            w.image_url = cached;
-          } else if (w.name && w.name.toLowerCase().includes('iphone')) {
-            w.image_url = '/media/20261122_192752_id-11134207-81zte-mtrsbpw.webp';
-            localStorage.setItem(`wishlist_img_${w.id}`, w.image_url);
-          }
+          try {
+            const cached = localStorage.getItem(`wishlist_img_${w.id}`);
+            if (cached && /^(?:\/media\/|https?:\/\/)/i.test(cached)) {
+              w.image_url = cached;
+            }
+          } catch (e) {}
         }
       });
       renderWishlist();
@@ -2950,6 +3331,7 @@ function loadWishlist() {
     .catch(err => {
       console.error('loadWishlist error:', err);
       wishlist = [];
+      wishlistLoaded = false;
       renderWishlist();
     });
 }
@@ -3006,17 +3388,23 @@ function renderWishlist() {
       costDisplay = `Rp ${costDisplay}`;
     }
 
-    const displayImg = item.image_url || localStorage.getItem(`wishlist_img_${item.id}`) || (item.name && item.name.toLowerCase().includes('iphone') ? '/media/20261122_192752_id-11134207-81zte-mtrsbpw.webp' : '');
+    let rawImg = item.image_url || '';
+    if (!rawImg) {
+      try { rawImg = localStorage.getItem(`wishlist_img_${item.id}`) || ''; } catch (e) {}
+    }
+    const displayImg = /^(?:\/media\/|https?:\/\/)/i.test(String(rawImg).trim()) ? String(rawImg).trim() : '';
+    const safeIdAttr = escapeHTML(item.id);
+    const safeIdJs = escapeJsArg(item.id);
 
     return `
-      <div class="wishlist-card ${item.acquired ? 'acquired' : ''}" data-id="${item.id}">
+      <div class="wishlist-card ${item.acquired ? 'acquired' : ''}" data-id="${safeIdAttr}">
         <div class="wishlist-card-media">
           ${displayImg ? 
             `<img src="${escapeHTML(displayImg)}" alt="${escapeHTML(item.name)}" class="wishlist-card-img" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
              <div class="wishlist-img-placeholder" style="display: none;">✨</div>` :
             `<div class="wishlist-img-placeholder">✨</div>`
           }
-          <button type="button" class="btn-card-edit-photo" onclick="triggerCardPhotoUpload('${item.id}', event)" title="Ubah / Pasang Foto">
+          <button type="button" class="btn-card-edit-photo" onclick="triggerCardPhotoUpload('${safeIdJs}', event)" title="Ubah / Pasang Foto">
             📷
           </button>
           <span class="wishlist-status-badge ${item.acquired ? 'badge-acquired' : 'badge-pending'}">
@@ -3031,10 +3419,10 @@ function renderWishlist() {
           </div>
         </div>
         <div class="wishlist-card-footer">
-          <button type="button" class="btn-toggle-acquire ${item.acquired ? 'is-acquired' : ''}" onclick="toggleWishlistAcquired('${item.id}')">
+          <button type="button" class="btn-toggle-acquire ${item.acquired ? 'is-acquired' : ''}" onclick="toggleWishlistAcquired('${safeIdJs}')">
             ${item.acquired ? '✓ Sudah Terwujud' : '🎉 Tandai Terbeli'}
           </button>
-          <button type="button" class="btn-delete-wishlist" onclick="deleteWishlistItem('${item.id}')" title="Hapus impian">
+          <button type="button" class="btn-delete-wishlist" onclick="deleteWishlistItem('${safeIdJs}')" title="Hapus impian">
             ✕
           </button>
         </div>
@@ -3044,6 +3432,10 @@ function renderWishlist() {
 }
 
 function addWishlistItem() {
+  if (!wishlistLoaded) {
+    showToast('⚠️ Vision Board belum selesai dimuat, coba refresh dulu.');
+    return;
+  }
   const nameEl = document.getElementById('wishlist-name-input');
   const costEl = document.getElementById('wishlist-cost-input');
   const urlInput = document.getElementById('wishlist-img-input');
@@ -3068,7 +3460,7 @@ function addWishlistItem() {
   };
 
   if (imageUrl) {
-    localStorage.setItem(`wishlist_img_${item.id}`, imageUrl);
+    try { localStorage.setItem(`wishlist_img_${item.id}`, imageUrl); } catch (e) {}
   }
 
   wishlist.unshift(item);
@@ -3097,20 +3489,31 @@ function toggleWishlistAcquired(id) {
 }
 
 function deleteWishlistItem(id) {
+  if (!wishlistLoaded) return;
   const item = wishlist.find(w => w.id === id);
   const name = item ? item.name : 'Item';
   wishlist = wishlist.filter(w => w.id !== id);
+  try { localStorage.removeItem(`wishlist_img_${id}`); } catch (e) {}
   renderWishlist();
   saveWishlist();
   showToast(`🗑️ "${name}" dihapus dari Vision Board`);
 }
 
 function saveWishlist() {
+  if (!wishlistLoaded) return;
   fetch(`${API_BASE}/api/wishlist`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(wishlist)
-  }).catch(err => console.error('saveWishlist error:', err));
+  })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .catch(err => {
+      console.error('saveWishlist error:', err);
+      showToast('⚠️ Gagal menyimpan Vision Board ke server');
+    });
 }
 
 // ─── SECTION 11: ON THIS DAY (MEMORI HARI INI) ────────────────
@@ -3168,15 +3571,13 @@ function loadOnThisDay() {
 // ─── SECTION 12: NAVIGATION & TABS ────────────────────────────
 
 function navigateToDate(date) {
-  currentDate = date;
-  loadOnThisDay();
-  // Update active state in archive list
+  // Switch view BEFORE updating active highlight; showEditor handles saving previous date safely
+  showEditor(date);
   const allItems = document.querySelectorAll('.journal-entry-item');
   allItems.forEach(item => {
     item.classList.toggle('active', item.dataset.date === date);
   });
-  // Switch to editor and load journal + ibadah for that date
-  showEditor(date);
+  toggleJournalArchiveDrawer(false);
 }
 
 // ─── SECTION 12.5: HEALTH ROADMAP ─────────────────────────────
@@ -3189,6 +3590,16 @@ function escapeHTML(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+function escapeJsArg(str) {
+  if (str === null || str === undefined) return '';
+  const jsEscaped = String(str)
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n');
+  return escapeHTML(jsEscaped);
 }
 
 let healthRoadmapData = null;
@@ -3485,7 +3896,7 @@ function renderHealthModal(phaseIdx = 0) {
           ${items.map(item => `
             <tr>
               <td class="health-check-cell" style="text-align: center;">
-                <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleHealthActionItem('${item.id}', event)">
+                <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleHealthActionItem('${escapeJsArg(item.id)}', event)">
               </td>
               <td>
                 <span class="health-category-pill">${escapeHTML(item.category)}</span>
@@ -3532,19 +3943,38 @@ function toggleHealthActionItem(itemId, event) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ item_id: itemId })
   })
-    .then(r => r.json())
-    .then(res => {
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(() => {
       showToast('✓ Progres roadmap kesehatan diperbarui!');
     })
     .catch(err => {
       console.error('toggleHealthActionItem error:', err);
       loadHealthRoadmap();
+      showToast('⚠️ Gagal memperbarui progres kesehatan');
     });
 }
 
 function copyHealthRoadmapText() {
   if (!healthRoadmapData) {
     showToast('Data kesehatan belum siap.');
+    return;
+  }
+
+  if (currentHealthTab === 'pmo') {
+    const cleanDate = pmoData && pmoData.clean_since ? new Date(pmoData.clean_since) : null;
+    const validClean = cleanDate && !isNaN(cleanDate.getTime());
+    const diffHours = validClean ? Math.max(0, (Date.now() - cleanDate.getTime()) / 3600000) : 0;
+    const days = Math.floor(diffHours / 24);
+    const remH = Math.floor(diffHours % 24);
+    const summaryText = `=== TRACKER BEBAS PMO & RECOVERY ===\nStreak Saat Ini: ${days} hari ${remH} jam\nRekor Terlama: ${Math.floor((pmoData?.longest_streak_hours || 0) / 24)} hari\nTotal Catatan Relapse: ${pmoData?.total_relapses || 0} kali\nBersih Sejak: ${validClean ? cleanDate.toLocaleString('id-ID') : '-'}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(summaryText).then(() => showToast('✓ Ringkasan Bebas PMO disalin!')).catch(() => fallbackCopyText(summaryText));
+    } else {
+      fallbackCopyText(summaryText);
+    }
     return;
   }
 
@@ -3639,14 +4069,21 @@ function copyHealthRoadmapText() {
   }
 }
 
-function fallbackCopyText(text) {
+function fallbackCopyText(text, successMsg = '✓ Berhasil disalin ke clipboard!') {
   const ta = document.createElement('textarea');
   ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
   document.body.appendChild(ta);
   ta.select();
   try {
-    document.execCommand('copy');
-    showToast('✓ Ringkasan roadmap kesehatan disalin ke clipboard!');
+    const ok = document.execCommand('copy');
+    if (ok) {
+      showToast(successMsg);
+    } else {
+      showToast('Gagal menyalin teks.');
+    }
   } catch (e) {
     showToast('Gagal menyalin teks.');
   }
@@ -3714,10 +4151,22 @@ function startPmoTimer() {
   pmoTimerInterval = setInterval(updatePmoTimerTick, 1000);
 }
 
+let lastPmoMilestoneMask = '';
+
+function _getLocalIsoOffsetSuffix() {
+  const offsetMin = -new Date().getTimezoneOffset();
+  const sign = offsetMin >= 0 ? '+' : '-';
+  const abs = Math.abs(offsetMin);
+  const hh = String(Math.floor(abs / 60)).padStart(2, '0');
+  const mm = String(abs % 60).padStart(2, '0');
+  return `:00${sign}${hh}:${mm}`;
+}
+
 function updatePmoTimerTick() {
   if (!pmoData || !pmoData.clean_since) return;
 
   const cleanDate = new Date(pmoData.clean_since);
+  if (isNaN(cleanDate.getTime())) return;
   const now = new Date();
   const diffMs = Math.max(0, now.getTime() - cleanDate.getTime());
 
@@ -3732,7 +4181,6 @@ function updatePmoTimerTick() {
   const padMins = String(minutes).padStart(2, '0');
   const padSecs = String(seconds).padStart(2, '0');
 
-  // 1. Update big Hero timer in Health Hub PMO tab
   const elDays = document.getElementById('pmo-timer-days');
   const elHours = document.getElementById('pmo-timer-hours');
   const elMins = document.getElementById('pmo-timer-minutes');
@@ -3743,23 +4191,32 @@ function updatePmoTimerTick() {
   if (elMins) elMins.textContent = padMins;
   if (elSecs) elSecs.textContent = padSecs;
 
-  // 2. Update Header Pill live timer (visible on all pages!)
   const headerPmoTimer = document.getElementById('header-pmo-timer');
   if (headerPmoTimer) {
-    if (days > 0) {
-      headerPmoTimer.textContent = `${days}h ${padHours}j ${padMins}m ${padSecs}d`;
-    } else {
-      headerPmoTimer.textContent = `${padHours}j ${padMins}m ${padSecs}d`;
-    }
+    headerPmoTimer.textContent = days > 0
+      ? `${days}h ${padHours}j ${padMins}m ${padSecs}d`
+      : `${padHours}j ${padMins}m ${padSecs}d`;
   }
 
-  // 3. Update Subnav tag in Health Hub
   const subnavTag = document.getElementById('subnav-pmo-streak-tag');
   if (subnavTag) {
     subnavTag.textContent = days > 0 ? `${days} Hari` : `${padHours}j ${padMins}m ${padSecs}d`;
   }
 
-  // 5. Milestone Progress Bar & Target Text
+  // Keep current streak stat card & hero stage badge synced live
+  const elCurrent = document.getElementById('pmo-stat-current');
+  if (elCurrent) {
+    elCurrent.textContent = days > 0 ? `${days}h ${hours}j` : `${Math.floor(currentTotalHours)} Jam`;
+  }
+  const stageBadge = document.getElementById('pmo-hero-stage-badge');
+  if (stageBadge) {
+    if (days >= 90) stageBadge.textContent = '🏆 Fase 4: Full Reboot & Konsistensi Permanen';
+    else if (days >= 30) stageBadge.textContent = '🧠 Fase 3: Remodeling Sirkuit Reward (30+ Hari)';
+    else if (days >= 7) stageBadge.textContent = '⚡ Fase 2: Stabilisasi Dopamin & Energi';
+    else stageBadge.textContent = '⚔️ Fase 1: Detoks Awal & Chaser Effect';
+  }
+
+  // Milestone Progress Bar & Target Text
   let nextMilestone = PMO_MILESTONES.find(m => currentTotalHours < m.hours) || PMO_MILESTONES[PMO_MILESTONES.length - 1];
   let prevHours = 0;
   const milestoneIndex = PMO_MILESTONES.indexOf(nextMilestone);
@@ -3785,8 +4242,11 @@ function updatePmoTimerTick() {
     }
   }
 
-  // Update milestone cards
-  renderPmoMilestones(currentTotalHours);
+  const mask = PMO_MILESTONES.map(m => (currentTotalHours >= m.hours ? '1' : '0')).join('');
+  if (mask !== lastPmoMilestoneMask) {
+    lastPmoMilestoneMask = mask;
+    renderPmoMilestones(currentTotalHours);
+  }
 }
 
 // Start timer immediately upon script evaluation
@@ -3822,10 +4282,12 @@ function renderPmoStats() {
 
   if (pmoData.clean_since) {
     const cd = new Date(pmoData.clean_since);
-    const monthNames = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-    const formatted = `${cd.getDate()} ${monthNames[cd.getMonth()]}, ${String(cd.getHours()).padStart(2,'0')}:${String(cd.getMinutes()).padStart(2,'0')} WIB`;
-    if (elSince) elSince.textContent = formatted;
-    if (elHeroSince) elHeroSince.textContent = `Bersih Sejak: ${formatted}`;
+    if (!isNaN(cd.getTime())) {
+      const monthNames = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+      const formatted = `${cd.getDate()} ${monthNames[cd.getMonth()]}, ${String(cd.getHours()).padStart(2,'0')}:${String(cd.getMinutes()).padStart(2,'0')} WIB`;
+      if (elSince) elSince.textContent = formatted;
+      if (elHeroSince) elHeroSince.textContent = `Bersih Sejak: ${formatted}`;
+    }
   }
 }
 
@@ -3877,7 +4339,9 @@ function renderPmoHistory() {
     const d = new Date(item.relapse_at);
     const dayNames = ['Min','Sen','Sel','Rab','Kam','Jum','Sab'];
     const monthNames = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-    const timeStr = `${dayNames[d.getDay()]}, ${d.getDate()} ${monthNames[d.getMonth()]} ${d.getFullYear()} — ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} WIB`;
+    const timeStr = isNaN(d.getTime())
+      ? escapeHTML(item.relapse_at || '-')
+      : `${dayNames[d.getDay()]}, ${d.getDate()} ${monthNames[d.getMonth()]} ${d.getFullYear()} — ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} WIB`;
 
     const streakHours = floatOrZero(item.streak_before_hours);
     const streakDays = Math.floor(streakHours / 24);
@@ -3887,7 +4351,7 @@ function renderPmoHistory() {
       : 'Titik Awal Catatan';
 
     return `
-      <div class="pmo-relapse-item" id="pmo-item-${item.id}">
+      <div class="pmo-relapse-item" id="pmo-item-${escapeHTML(item.id)}">
         <div class="pmo-relapse-left">
           <div class="pmo-relapse-header-line">
             <span class="pmo-relapse-date">📅 ${timeStr}</span>
@@ -3897,7 +4361,7 @@ function renderPmoHistory() {
           ${item.notes ? `<div class="pmo-relapse-notes">💡 ${escapeHTML(item.notes)}</div>` : ''}
           ${item.mood_before ? `<div style="font-size:0.73rem;color:var(--text-muted);margin-top:2px;">Suasana hati: ${escapeHTML(item.mood_before)}</div>` : ''}
         </div>
-        <button type="button" class="pmo-relapse-delete-btn" onclick="deletePmoRelapse('${item.id}')" title="Hapus catatan ini">
+        <button type="button" class="pmo-relapse-delete-btn" onclick="deletePmoRelapse('${escapeJsArg(item.id)}')" title="Hapus catatan ini">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
         </button>
       </div>
@@ -3949,7 +4413,7 @@ function submitPmoRelapseForm() {
   }
 
   const payload = {
-    relapse_at: dtInput.value + ':00+07:00',
+    relapse_at: dtInput.value + _getLocalIsoOffsetSuffix(),
     trigger: trInput ? trInput.value : '',
     mood_before: moodInput ? moodInput.value.trim() : '',
     notes: notesInput ? notesInput.value.trim() : ''
@@ -4002,12 +4466,14 @@ function openPmoResetModal() {
 
   if (pmoData && pmoData.clean_since && inputDt) {
     const cd = new Date(pmoData.clean_since);
-    const year = cd.getFullYear();
-    const month = String(cd.getMonth() + 1).padStart(2, '0');
-    const day = String(cd.getDate()).padStart(2, '0');
-    const hours = String(cd.getHours()).padStart(2, '0');
-    const minutes = String(cd.getMinutes()).padStart(2, '0');
-    inputDt.value = `${year}-${month}-${day}T${hours}:${minutes}`;
+    if (!isNaN(cd.getTime())) {
+      const year = cd.getFullYear();
+      const month = String(cd.getMonth() + 1).padStart(2, '0');
+      const day = String(cd.getDate()).padStart(2, '0');
+      const hours = String(cd.getHours()).padStart(2, '0');
+      const minutes = String(cd.getMinutes()).padStart(2, '0');
+      inputDt.value = `${year}-${month}-${day}T${hours}:${minutes}`;
+    }
   }
 
   if (modal) modal.classList.remove('hidden');
@@ -4023,7 +4489,7 @@ function submitPmoResetForm() {
   if (!inputDt || !inputDt.value) return;
 
   const payload = {
-    clean_since: inputDt.value + ':00+07:00'
+    clean_since: inputDt.value + _getLocalIsoOffsetSuffix()
   };
 
   fetch(`${API_BASE}/api/pmo/reset`, {
@@ -4031,7 +4497,10 @@ function submitPmoResetForm() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   })
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(() => {
       closePmoResetModal();
       showToast('✓ Waktu awal bersih berhasil diperbarui!');
@@ -4119,16 +4588,24 @@ function lockApp() {
 function showLockOverlay(focusInput = true) {
   const overlay = document.getElementById('lock-overlay');
   const input = document.getElementById('lock-password-input');
+  const eyeIcon = document.getElementById('lock-eye-icon');
   const err = document.getElementById('lock-error-msg');
   if (err) err.classList.add('hidden');
-  if (input) input.value = '';
+  if (input) {
+    input.value = '';
+    input.type = 'password';
+  }
+  if (eyeIcon) eyeIcon.textContent = '👁️';
 
   if (overlay) {
     overlay.classList.remove('hidden');
     overlay.classList.add('active');
   }
   const workspace = document.getElementById('workspace-blur');
-  if (workspace) workspace.classList.add('blurred');
+  if (workspace) {
+    workspace.classList.add('blurred');
+    workspace.inert = true;
+  }
 
   if (focusInput && input) {
     setTimeout(() => input.focus(), 60);
@@ -4155,9 +4632,13 @@ function handleUnlockSubmit(e) {
       overlay.classList.add('hidden');
     }
     const workspace = document.getElementById('workspace-blur');
-    if (workspace) workspace.classList.remove('blurred');
+    if (workspace) {
+      workspace.classList.remove('blurred');
+      workspace.inert = false;
+    }
 
     input.value = '';
+    input.type = 'password';
     if (err) err.classList.add('hidden');
     showToast('✓ Kunci dibuka. Selamat datang kembali!');
   } else {
@@ -4189,15 +4670,31 @@ function toggleLockPasswordVisibility() {
 
 function exportDataBackup() {
   showToast('Sedang menyiapkan unduhan backup .ZIP...');
-  const link = document.createElement('a');
-  link.href = `${API_BASE}/api/backup/export`;
-  link.setAttribute('download', '');
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  fetch(`${API_BASE}/api/backup/export`)
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.blob();
+    })
+    .then(blob => {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `journal_os_backup_${getTodayDate()}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast('✓ Unduhan backup .ZIP dimulai!');
+    })
+    .catch(err => {
+      console.error('exportDataBackup error:', err);
+      showToast('⚠️ Gagal membuat file backup .ZIP');
+    });
 }
 
 document.addEventListener('keydown', (e) => {
+  if (isAppLocked) return;
+
   // Shortcut Cmd+S / Ctrl+S: Manual Instant Save
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
@@ -4226,8 +4723,13 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  // ESC key handler: first closes any open modal or slide-over drawer, or returns to dashboard
+  // ESC key handler: first closes any open modal or slide-over drawer, or blurs focused input, or returns to dashboard
   if (e.key === 'Escape') {
+    const locModal = document.getElementById('modal-location-weather');
+    if (locModal && !locModal.classList.contains('hidden')) {
+      closeLocationModal();
+      return;
+    }
     const comicModal = document.getElementById('modal-comic');
     if (comicModal && !comicModal.classList.contains('hidden')) {
       closeComicModal();
@@ -4279,6 +4781,12 @@ document.addEventListener('keydown', (e) => {
       return;
     }
 
+    const activeEl = document.activeElement;
+    if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable)) {
+      activeEl.blur();
+      return;
+    }
+
     if (['schedule', 'career', 'health', 'prayers', 'wishlist', 'bank', 'comics'].includes(currentView)) {
       switchView('dashboard');
       return;
@@ -4292,6 +4800,7 @@ let comicsList = [];
 let currentComicTypeFilter = 'all';
 let currentComicStatusFilter = 'all';
 let comicSearchQuery = '';
+let isSubmittingComic = false;
 
 const COMIC_STATUS_LABELS = {
   reading: '📖 Sedang Dibaca',
@@ -4302,7 +4811,10 @@ const COMIC_STATUS_LABELS = {
 
 function loadComics() {
   fetch(`${API_BASE}/api/comics`)
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(data => {
       comicsList = Array.isArray(data) ? data : [];
       updateComicStats();
@@ -4379,21 +4891,27 @@ function clearComicSearch() {
 
 function renderComicCardHtml(c) {
   const typeLower = (c.type || 'manhwa').toLowerCase();
-  const badgeClass = `comic-badge-${typeLower}`;
+  const safeTypeLower = /^[a-z0-9_-]+$/.test(typeLower) ? typeLower : 'other';
+  const badgeClass = `comic-badge-${safeTypeLower}`;
   const flagIcon = typeLower === 'manhwa' ? '🇰🇷' : (typeLower === 'manhua' ? '🇨🇳' : (typeLower === 'manga' ? '🇯🇵' : (typeLower === 'comic' ? '🇺🇸' : '📚')));
   const statusKey = (c.status || 'reading').toLowerCase();
+  const safeStatusKey = /^[a-z0-9_-]+$/.test(statusKey) ? statusKey : 'reading';
   const statusLabel = COMIC_STATUS_LABELS[statusKey] || COMIC_STATUS_LABELS.reading;
   const safeUrl = c.url && /^https?:\/\//i.test(c.url.trim()) ? c.url.trim() : '';
+  const chapterNum = Math.max(1, parseInt(c.last_chapter, 10) || 1);
+  const safeIdAttr = escapeHTML(c.id);
+  const safeIdJs = escapeJsArg(c.id);
+  const safeTitleJs = escapeJsArg(c.title || '');
 
   return `
-    <div class="comic-card" id="comic-card-${escapeHTML(c.id)}">
+    <div class="comic-card" id="comic-card-${safeIdAttr}">
       <div class="comic-card-header">
         <span class="comic-badge ${badgeClass}">${flagIcon} ${escapeHTML(c.type || 'Manhwa')}</span>
         <div class="comic-card-actions">
-          <button type="button" class="btn-comic-action" onclick="openComicModal('${escapeHTML(c.id)}')" title="Edit Komik">
+          <button type="button" class="btn-comic-action" onclick="openComicModal('${safeIdJs}')" title="Edit Komik">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
           </button>
-          <button type="button" class="btn-comic-action delete" onclick="deleteComic('${escapeHTML(c.id)}', '${escapeHTML((c.title || '').replace(/'/g, "\\'"))}')" title="Hapus Komik">
+          <button type="button" class="btn-comic-action delete" onclick="deleteComic('${safeIdJs}', '${safeTitleJs}')" title="Hapus Komik">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
           </button>
         </div>
@@ -4405,7 +4923,7 @@ function renderComicCardHtml(c) {
 
       ${(statusKey !== 'reading' || safeUrl || c.notes) ? `
         <div class="comic-meta-row">
-          ${statusKey !== 'reading' ? `<span class="comic-status-badge status-${escapeHTML(statusKey)}">${statusLabel}</span>` : ''}
+          ${statusKey !== 'reading' ? `<span class="comic-status-badge status-${safeStatusKey}">${statusLabel}</span>` : ''}
           ${safeUrl ? `<a href="${escapeHTML(safeUrl)}" target="_blank" rel="noopener noreferrer" class="comic-link-btn">🔗 Baca ↗</a>` : ''}
         </div>
         ${c.notes ? `<div class="comic-meta-notes">${escapeHTML(c.notes)}</div>` : ''}
@@ -4413,11 +4931,11 @@ function renderComicCardHtml(c) {
 
       <div class="comic-chapter-row">
         <div class="comic-stepper">
-          <button type="button" class="btn-stepper" onclick="changeComicChapter('${escapeHTML(c.id)}', -1)" title="Kurang 1 Chapter">-</button>
-          <div class="comic-chapter-display" id="comic-ch-num-${escapeHTML(c.id)}" onclick="promptSetComicChapter('${escapeHTML(c.id)}', ${c.last_chapter || 1})" title="Klik untuk ubah chapter langsung">
-            Ch. ${c.last_chapter || 1}
+          <button type="button" class="btn-stepper" onclick="changeComicChapter('${safeIdJs}', -1)" title="Kurang 1 Chapter">-</button>
+          <div class="comic-chapter-display" id="comic-ch-num-${safeIdAttr}" onclick="promptSetComicChapter('${safeIdJs}')" title="Klik untuk ubah chapter langsung">
+            Ch. ${chapterNum}
           </div>
-          <button type="button" class="btn-stepper plus" onclick="changeComicChapter('${escapeHTML(c.id)}', 1)" title="Tambah 1 Chapter">+1 Ch</button>
+          <button type="button" class="btn-stepper plus" onclick="changeComicChapter('${safeIdJs}', 1)" title="Tambah 1 Chapter">+1 Ch</button>
         </div>
       </div>
     </div>
@@ -4484,11 +5002,12 @@ function renderComics() {
     if (!list || list.length === 0) return;
 
     const lowerKey = typeKey.toLowerCase();
+    const safeLowerKey = /^[a-z0-9_-]+$/.test(lowerKey) ? lowerKey : escapeHTML(lowerKey);
     const flag = lowerKey === 'manhwa' ? '🇰🇷' : (lowerKey === 'manhua' ? '🇨🇳' : (lowerKey === 'manga' ? '🇯🇵' : (lowerKey === 'comic' ? '🇺🇸' : '📚')));
-    const displayName = lowerKey === 'manhwa' ? 'Manhwa (Korea)' : (lowerKey === 'manhua' ? 'Manhua (China)' : (lowerKey === 'manga' ? 'Manga (Jepang)' : (lowerKey === 'comic' ? 'Western Comic' : typeKey)));
+    const displayName = lowerKey === 'manhwa' ? 'Manhwa (Korea)' : (lowerKey === 'manhua' ? 'Manhua (China)' : (lowerKey === 'manga' ? 'Manga (Jepang)' : (lowerKey === 'comic' ? 'Western Comic' : escapeHTML(typeKey))));
 
     sectionsHtml += `
-      <section class="comic-type-section" id="section-comic-${lowerKey}">
+      <section class="comic-type-section" id="section-comic-${safeLowerKey}">
         <div class="comic-section-header">
           <div class="comic-section-title-wrap">
             <span class="comic-section-flag">${flag}</span>
@@ -4510,22 +5029,31 @@ function changeComicChapter(comicId, delta) {
   const comic = comicsList.find(c => c.id === comicId);
   if (!comic) return;
 
-  const prev = comic.last_chapter || 1;
+  const prev = Math.max(1, parseInt(comic.last_chapter, 10) || 1);
   const next = Math.max(1, prev + delta);
+  if (next === prev) return;
+
   comic.last_chapter = next;
 
   // Optimistic UI update
   const el = document.getElementById(`comic-ch-num-${comicId}`);
   if (el) el.textContent = `Ch. ${next}`;
 
-  fetch(`${API_BASE}/api/comics/${comicId}/chapter`, {
+  fetch(`${API_BASE}/api/comics/${encodeURIComponent(comicId)}/chapter`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ delta })
   })
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(res => {
-      showToast(`✓ ${comic.title} ➔ Ch. ${next}`);
+      if (res && res.comic && typeof res.comic.last_chapter === 'number') {
+        comic.last_chapter = res.comic.last_chapter;
+        if (el) el.textContent = `Ch. ${res.comic.last_chapter}`;
+      }
+      showToast(`✓ ${comic.title} ➔ Ch. ${comic.last_chapter}`);
     })
     .catch(err => {
       console.error('changeComicChapter error:', err);
@@ -4537,7 +5065,8 @@ function changeComicChapter(comicId, delta) {
 
 function promptSetComicChapter(comicId, currCh) {
   const comic = comicsList.find(c => c.id === comicId);
-  const input = prompt(`Masukkan nomor chapter untuk "${comic ? comic.title : 'Komik'}":`, currCh);
+  const liveCh = Math.max(1, parseInt(comic ? comic.last_chapter : currCh, 10) || 1);
+  const input = prompt(`Masukkan nomor chapter untuk "${comic ? comic.title : 'Komik'}":`, liveCh);
   if (input === null) return;
   const num = parseInt(input, 10);
   if (isNaN(num) || num < 1) {
@@ -4545,21 +5074,28 @@ function promptSetComicChapter(comicId, currCh) {
     return;
   }
 
+  const prev = comic ? comic.last_chapter : liveCh;
   if (comic) comic.last_chapter = num;
   const el = document.getElementById(`comic-ch-num-${comicId}`);
   if (el) el.textContent = `Ch. ${num}`;
 
-  fetch(`${API_BASE}/api/comics/${comicId}/chapter`, {
+  fetch(`${API_BASE}/api/comics/${encodeURIComponent(comicId)}/chapter`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ new_chapter: num })
   })
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then(res => {
       showToast(`✓ Chapter disetel ke Ch. ${num}`);
     })
     .catch(err => {
       console.error('promptSetComicChapter error:', err);
+      if (comic) comic.last_chapter = prev;
+      if (el) el.textContent = `Ch. ${prev}`;
+      showToast('Gagal memperbarui chapter.');
       loadComics();
     });
 }
@@ -4609,10 +5145,11 @@ function closeComicModal() {
 }
 
 function submitComicForm() {
+  if (isSubmittingComic) return;
   const id = document.getElementById('comic-form-id').value.trim();
   const title = document.getElementById('comic-form-title').value.trim();
   const type = document.getElementById('comic-form-type').value;
-  const chapter = parseInt(document.getElementById('comic-form-chapter').value, 10) || 1;
+  const chapter = Math.max(1, parseInt(document.getElementById('comic-form-chapter').value, 10) || 1);
   const statusEl = document.getElementById('comic-form-status');
   const urlEl = document.getElementById('comic-form-url');
   const notesEl = document.getElementById('comic-form-notes');
@@ -4632,6 +5169,7 @@ function submitComicForm() {
   };
   if (id) payload.id = id;
 
+  isSubmittingComic = true;
   fetch(`${API_BASE}/api/comics`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4649,13 +5187,16 @@ function submitComicForm() {
     .catch(err => {
       console.error('submitComicForm error:', err);
       showToast('Gagal menyimpan komik.');
+    })
+    .finally(() => {
+      isSubmittingComic = false;
     });
 }
 
 function deleteComic(comicId, title) {
   if (!confirm(`Hapus "${title}" dari daftar komik?`)) return;
 
-  fetch(`${API_BASE}/api/comics/${comicId}`, {
+  fetch(`${API_BASE}/api/comics/${encodeURIComponent(comicId)}`, {
     method: 'DELETE'
   })
     .then(r => {
@@ -4752,6 +5293,12 @@ function resetComicBtOnDayChange(newDate) {
   comicBtList = [];
   comicBtDate = newDate || getTodayDate();
   comicBtDuplicateId = null;
+  comicBtSearchQuery = '';
+  const inputEl = document.getElementById('comic-bt-input');
+  if (inputEl) inputEl.value = '';
+  const clearBtn = document.getElementById('comic-bt-input-clear');
+  if (clearBtn) clearBtn.classList.add('hidden');
+  updateComicBtFeedback(null);
   updateComicTabBadges();
   renderComicBt();
   loadComicBt();
@@ -4921,6 +5468,7 @@ function renderComicBt() {
     const isExact = (comicBtDuplicateId && item.id === comicBtDuplicateId) || (normQuery && itemNorm === normQuery);
     const timeLabel = item.time || (item.created_at ? String(item.created_at).slice(11, 16) : '');
     const safeId = escapeHTML(item.id);
+    const safeIdJs = escapeJsArg(item.id);
     const safeName = escapeHTML(item.name);
 
     return `
@@ -4931,7 +5479,7 @@ function renderComicBt() {
         </div>
         <div class="bt-row-meta">
           ${timeLabel ? `<span class="bt-row-time">${escapeHTML(timeLabel)}</span>` : ''}
-          <button type="button" class="bt-row-del" onclick="deleteComicBt('${safeId}')" title="Hapus dari daftar hari ini" aria-label="Hapus ${safeName}">✕</button>
+          <button type="button" class="bt-row-del" onclick="deleteComicBt('${safeIdJs}')" title="Hapus dari daftar hari ini" aria-label="Hapus ${safeName}">✕</button>
         </div>
       </div>
     `;
@@ -4939,7 +5487,8 @@ function renderComicBt() {
 }
 
 function deleteComicBt(btId) {
-  return fetch(`${API_BASE}/api/comic-bt/${encodeURIComponent(btId)}`, {
+  const today = getTodayDate();
+  return fetch(`${API_BASE}/api/comic-bt/${encodeURIComponent(btId)}?date=${encodeURIComponent(today)}`, {
     method: 'DELETE'
   })
     .then(r => {
@@ -5003,9 +5552,9 @@ function copyComicBtList() {
         playHapticSound('check');
         showToast(`📋 ${comicBtList.length} nama berhasil disalin!`);
       })
-      .catch(() => showToast('Gagal menyalin ke clipboard.'));
+      .catch(() => fallbackCopyText(text, `📋 ${comicBtList.length} nama berhasil disalin!`));
   } else {
-    showToast('Browser tidak mendukung salin otomatis — gunakan tombol Export.');
+    fallbackCopyText(text, `📋 ${comicBtList.length} nama berhasil disalin!`);
   }
 }
 
@@ -5034,10 +5583,23 @@ function exportComicBt() {
 
 let careerRoadmapData = null;
 let careerNotesTimer = null;
+let careerNotesDirty = false;
 let selectedMindmapNode = 'fase1';
 let careerResizeObserver = null;
 let careerRoadmapLoading = false;
 let careerDailySyncSeq = 0;
+let isSubmittingCareerBranch = false;
+let isSubmittingCareerTarget = false;
+
+function _mergeCareerServerData(serverData) {
+  if (!serverData || typeof serverData !== 'object') return careerRoadmapData;
+  const notesEl = document.getElementById('career-notes-input');
+  const keepLocalNotes = !!(careerNotesTimer || careerNotesDirty || (notesEl && document.activeElement === notesEl));
+  if (keepLocalNotes && careerRoadmapData && typeof careerRoadmapData.notes === 'string') {
+    return Object.assign({}, serverData, { notes: careerRoadmapData.notes });
+  }
+  return serverData;
+}
 
 function getCareerDailyTargets(data) {
   return (data && data.phase1 && Array.isArray(data.phase1.daily_targets))
@@ -5145,7 +5707,7 @@ function renderDashboardCareerCard() {
   listEl.innerHTML = targets.map(item => {
     const isDone = doneSet.has(item.id);
     return `
-      <button type="button" class="dash-career-target-chip ${isDone ? 'done' : ''}" onclick="toggleCareerDailyTarget('${escapeHTML(item.id)}')">
+      <button type="button" class="dash-career-target-chip ${isDone ? 'done' : ''}" onclick="toggleCareerDailyTarget('${escapeJsArg(item.id)}')">
         <div class="dash-health-checkbox ${isDone ? 'checked' : ''}">${isDone ? '✓' : ''}</div>
         <div class="dash-career-chip-body">
           ${(item.tag || item.target_note) ? `
@@ -5182,9 +5744,9 @@ function loadCareerRoadmap() {
       return r.json();
     })
     .then(data => {
-      careerRoadmapData = data;
+      careerRoadmapData = _mergeCareerServerData(data);
       try {
-        localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(data));
+        localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(careerRoadmapData));
       } catch (e) {}
       renderDashboardCareerCard();
       renderCareerRoadmap();
@@ -5212,12 +5774,13 @@ function loadCareerRoadmap() {
 }
 
 function saveCareerRoadmap() {
-  if (!careerRoadmapData) return;
+  if (!careerRoadmapData) return Promise.resolve(null);
+  const sentNotes = careerRoadmapData.notes;
   try {
     localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(careerRoadmapData));
   } catch (e) {}
 
-  fetch(`${API_BASE}/api/career-roadmap`, {
+  return fetch(`${API_BASE}/api/career-roadmap`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(careerRoadmapData)
@@ -5226,9 +5789,16 @@ function saveCareerRoadmap() {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
     })
+    .then(res => {
+      if (careerRoadmapData && careerRoadmapData.notes === sentNotes && !careerNotesTimer) {
+        careerNotesDirty = false;
+      }
+      return res;
+    })
     .catch(err => {
       console.warn('saveCareerRoadmap fallback to localStorage:', err);
       showToast('⚠️ Tersimpan di lokal (gagal sinkron ke server)');
+      return null;
     });
 }
 
@@ -5367,10 +5937,10 @@ function renderCareerMindmapBoardHtml(data) {
                 <button type="button"
                         id="mm-node-${escapeHTML(br.id)}"
                         class="mm-node ${isInsp ? 'is-inspected' : ''} ${isAct ? 'is-active-path' : ''} ${br.is_pivot ? 'is-pivot-node' : ''}"
-                        onclick="selectMindmapNode('${escapeHTML(br.id)}')">
+                        onclick="selectMindmapNode('${escapeJsArg(br.id)}')">
                   <div class="mm-node-head">
                     <div class="mm-node-title-row">
-                      <span class="mm-node-icon">${br.icon || '🔀'}</span>
+                      <span class="mm-node-icon">${escapeHTML(br.icon || '🔀')}</span>
                       <span class="mm-node-title">${escapeHTML(br.title)}</span>
                     </div>
                     ${isAct ? '<span class="mm-pill mm-pill-active">Aktif</span>' : ''}
@@ -5401,10 +5971,10 @@ function renderCareerMindmapBoardHtml(data) {
                 <button type="button"
                         id="mm-node-${escapeHTML(pid)}"
                         class="mm-node ${isInsp ? 'is-inspected' : ''} ${isAct ? 'is-active-path' : ''}"
-                        onclick="selectMindmapNode('${escapeHTML(pid)}')">
+                        onclick="selectMindmapNode('${escapeJsArg(pid)}')">
                   <div class="mm-node-head">
                     <div class="mm-node-title-row">
-                      <span class="mm-node-icon">${p.icon || '🚀'}</span>
+                      <span class="mm-node-icon">${escapeHTML(p.icon || '🚀')}</span>
                       <span class="mm-node-title">${escapeHTML(p.label)}</span>
                     </div>
                   </div>
@@ -5430,7 +6000,7 @@ function renderCareerMindmapBoardHtml(data) {
                   <span class="mm-node-title">Visi 3–5 Tahun</span>
                 </div>
               </div>
-              <div class="mm-node-sub">${vision.map(v => `${v.icon || ''} ${escapeHTML(v.title)}`).join(' • ')}</div>
+              <div class="mm-node-sub">${vision.map(v => `${escapeHTML(v.icon || '')} ${escapeHTML(v.title)}`).join(' • ')}</div>
               <div class="mm-node-pills">
                 <span class="mm-pill mm-pill-pro">💼 Karier Stabil</span>
                 <span class="mm-pill mm-pill-period">🚗 Toyota 86</span>
@@ -5497,8 +6067,9 @@ function renderCareerInspectorHtml(data) {
           </div>
         ` : targets.map(item => {
           const isDone = doneSet.has(item.id);
+          const safeTargetJs = escapeJsArg(item.id);
           return `
-            <div class="career-check-item ${isDone ? 'done' : ''}" onclick="toggleCareerDailyTarget('${escapeHTML(item.id)}')">
+            <div class="career-check-item ${isDone ? 'done' : ''}" onclick="toggleCareerDailyTarget('${safeTargetJs}')">
               <div class="modern-checkbox ${isDone ? 'checked' : ''}"></div>
               <div class="career-check-body">
                 ${(item.tag || item.target_note) ? `
@@ -5510,8 +6081,8 @@ function renderCareerInspectorHtml(data) {
                 <div class="career-check-text">${escapeHTML(item.title)}</div>
               </div>
               <div class="career-check-actions" onclick="event.stopPropagation()">
-                <button type="button" class="btn-check-icon" onclick="openCareerDailyTargetModal('${escapeHTML(item.id)}')" title="Edit target harian">✏️</button>
-                <button type="button" class="btn-check-icon danger" onclick="deleteCareerDailyTarget('${escapeHTML(item.id)}')" title="Hapus target harian">🗑️</button>
+                <button type="button" class="btn-check-icon" onclick="openCareerDailyTargetModal('${safeTargetJs}')" title="Edit target harian">✏️</button>
+                <button type="button" class="btn-check-icon is-danger" onclick="deleteCareerDailyTarget('${safeTargetJs}')" title="Hapus target harian">🗑️</button>
               </div>
             </div>
           `;
@@ -5524,11 +6095,12 @@ function renderCareerInspectorHtml(data) {
   const br = branches.find(b => b.id === selectedMindmapNode);
   if (br) {
     const isAct = activeBrId === br.id;
+    const safeBrJs = escapeJsArg(br.id);
     const muaraLabel = br.target_muara === 'muara_pns' ? '🏛️ Jalur PNS' : (br.target_muara === 'both' ? '🔀 PNS & Swasta' : '🚀 Jalur Swasta');
     return `
       <div class="career-inspector-top">
         <div class="career-inspector-title-wrap">
-          <span class="career-inspector-icon">${br.icon || '🔀'}</span>
+          <span class="career-inspector-icon">${escapeHTML(br.icon || '🔀')}</span>
           <div>
             <div class="career-inspector-kicker">${escapeHTML(br.badge || 'Cabang Karier')} • Muara: ${muaraLabel}</div>
             <h2 class="career-inspector-title">${escapeHTML(br.title)}</h2>
@@ -5536,11 +6108,11 @@ function renderCareerInspectorHtml(data) {
           </div>
         </div>
         <div class="career-inspector-actions">
-          <button type="button" class="btn-branch-select ${isAct ? 'is-active' : ''}" onclick="selectCareerBranch('${escapeHTML(br.id)}')">
+          <button type="button" class="btn-branch-select ${isAct ? 'is-active' : ''}" onclick="selectCareerBranch('${safeBrJs}')">
             ${isAct ? '✓ Jalur Aktif Saat Ini' : 'Pilih Jadi Jalur Aktif'}
           </button>
-          <button type="button" class="btn-secondary" style="padding:5px 10px;font-size:0.75rem;" onclick="openCareerBranchModal('${escapeHTML(br.id)}')">✏️ Edit</button>
-          ${branches.length > 1 ? `<button type="button" class="btn-secondary" style="padding:5px 10px;font-size:0.75rem;color:var(--danger);" onclick="deleteCareerBranch('${escapeHTML(br.id)}')">🗑️</button>` : ''}
+          <button type="button" class="btn-secondary" style="padding:5px 10px;font-size:0.75rem;" onclick="openCareerBranchModal('${safeBrJs}')">✏️ Edit</button>
+          ${branches.length > 1 ? `<button type="button" class="btn-secondary is-danger-outline" style="padding:5px 10px;font-size:0.75rem;color:var(--danger);" onclick="deleteCareerBranch('${safeBrJs}')">🗑️</button>` : ''}
         </div>
       </div>
 
@@ -5576,7 +6148,7 @@ function renderCareerInspectorHtml(data) {
     return `
       <div class="career-inspector-top">
         <div class="career-inspector-title-wrap">
-          <span class="career-inspector-icon">${muara.icon || '🚀'}</span>
+          <span class="career-inspector-icon">${escapeHTML(muara.icon || '🚀')}</span>
           <div>
             <div class="career-inspector-kicker">FASE 3 • MUARA JALUR (${escapeHTML(p3.period || 'Tahun 3–5')})</div>
             <h2 class="career-inspector-title">${escapeHTML(muara.label)}</h2>
@@ -5593,8 +6165,8 @@ function renderCareerInspectorHtml(data) {
         <div style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin-bottom:8px;">🔀 Cabang yang Mengarah ke Muara Ini</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${feedingBranches.map(fb => `
-            <button type="button" class="btn-secondary" style="font-size:0.78rem;padding:6px 12px;" onclick="selectMindmapNode('${escapeHTML(fb.id)}')">
-              ${fb.icon || '🔀'} ${escapeHTML(fb.title)}${fb.secondary_muara === pid && fb.target_muara !== pid ? ' (Pivot/Lanjutan)' : ''} →
+            <button type="button" class="btn-secondary" style="font-size:0.78rem;padding:6px 12px;" onclick="selectMindmapNode('${escapeJsArg(fb.id)}')">
+              ${escapeHTML(fb.icon || '🔀')} ${escapeHTML(fb.title)}${fb.secondary_muara === pid && fb.target_muara !== pid ? ' (Pivot/Lanjutan)' : ''} →
             </button>
           `).join('')}
         </div>
@@ -5618,7 +6190,7 @@ function renderCareerInspectorHtml(data) {
     <div class="career-vision-box">
       ${vision.map(v => `
         <div class="career-vision-row">
-          <strong>${v.icon || '•'} ${escapeHTML(v.title)}:</strong> ${escapeHTML(v.text)}
+          <strong>${escapeHTML(v.icon || '•')} ${escapeHTML(v.title)}:</strong> ${escapeHTML(v.text)}
         </div>
       `).join('')}
     </div>
@@ -5705,6 +6277,11 @@ function renderCareerRoadmap() {
   const root = document.getElementById('career-roadmap-root');
   if (!root || !careerRoadmapData) return;
 
+  const prevNotesEl = document.getElementById('career-notes-input');
+  const wasNotesFocused = !!(prevNotesEl && document.activeElement === prevNotesEl);
+  const prevSelStart = wasNotesFocused ? prevNotesEl.selectionStart : null;
+  const prevSelEnd = wasNotesFocused ? prevNotesEl.selectionEnd : null;
+
   const data = careerRoadmapData;
   const branches = data.branches || [];
 
@@ -5736,9 +6313,9 @@ function renderCareerRoadmap() {
             ${branches.map(br => `
               <button type="button"
                       class="career-matrix-row-btn ${selectedMindmapNode === br.id ? 'is-selected' : ''}"
-                      onclick="selectMindmapNode('${escapeHTML(br.id)}')">
+                      onclick="selectMindmapNode('${escapeJsArg(br.id)}')">
                 <span class="career-matrix-cond">${escapeHTML(br.condition || br.badge || 'Opsi')}</span>
-                <span class="career-matrix-branch">${br.icon || '🔀'} ${escapeHTML(br.title)}</span>
+                <span class="career-matrix-branch">${escapeHTML(br.icon || '🔀')} ${escapeHTML(br.title)}</span>
                 <span class="career-matrix-focus">${escapeHTML((br.steps && br.steps[0]) || br.subtitle || '')}</span>
               </button>
             `).join('')}
@@ -5752,6 +6329,16 @@ function renderCareerRoadmap() {
       </div>
     </div>
   `;
+
+  if (wasNotesFocused) {
+    const nextNotesEl = document.getElementById('career-notes-input');
+    if (nextNotesEl) {
+      nextNotesEl.focus();
+      if (prevSelStart !== null && prevSelEnd !== null) {
+        try { nextNotesEl.setSelectionRange(prevSelStart, prevSelEnd); } catch (e) {}
+      }
+    }
+  }
 
   requestAnimationFrame(() => {
     drawCareerMindmapLines();
@@ -5847,7 +6434,7 @@ function _linesToList(val) {
 }
 
 function submitCareerBranchForm() {
-  if (!careerRoadmapData) return;
+  if (!careerRoadmapData || isSubmittingCareerBranch) return;
   const idVal = document.getElementById('cb-form-id').value.trim();
   const titleVal = document.getElementById('cb-form-title').value.trim();
   if (!titleVal) {
@@ -5876,7 +6463,7 @@ function submitCareerBranchForm() {
   const idx = careerRoadmapData.branches.findIndex(b => b.id === branchObj.id);
   if (idx >= 0) {
     const existing = careerRoadmapData.branches[idx];
-    if (existing.secondary_muara && branchObj.target_muara !== 'both') {
+    if (existing.secondary_muara && branchObj.target_muara !== 'both' && existing.secondary_muara !== branchObj.target_muara) {
       branchObj.secondary_muara = existing.secondary_muara;
     }
     careerRoadmapData.branches[idx] = branchObj;
@@ -5886,11 +6473,14 @@ function submitCareerBranchForm() {
     showToast(`✓ Cabang baru "${branchObj.title}" ditambahkan ke Mind Map!`);
   }
 
+  isSubmittingCareerBranch = true;
   selectedMindmapNode = branchObj.id;
   closeCareerBranchModal();
   renderCareerRoadmap();
   renderDashboardCareerCard();
-  saveCareerRoadmap();
+  Promise.resolve(saveCareerRoadmap()).finally(() => {
+    isSubmittingCareerBranch = false;
+  });
 }
 
 function deleteCareerBranch(branchId) {
@@ -5960,10 +6550,10 @@ function toggleCareerDailyTarget(targetId) {
       return r.json();
     })
     .then(res => {
-      if (seq === careerDailySyncSeq && res.data) {
-        careerRoadmapData = res.data;
+      if (seq === careerDailySyncSeq && res && res.data) {
+        careerRoadmapData = _mergeCareerServerData(res.data);
         try {
-          localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(res.data));
+          localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(careerRoadmapData));
         } catch (e) {}
         renderDashboardCareerCard();
         renderCareerRoadmap();
@@ -6023,7 +6613,7 @@ function closeCareerDailyTargetModal() {
 }
 
 function submitCareerDailyTargetForm() {
-  if (!careerRoadmapData) return;
+  if (!careerRoadmapData || isSubmittingCareerTarget) return;
   const idVal = document.getElementById('cdt-form-id').value.trim();
   const titleVal = document.getElementById('cdt-form-title').value.trim();
   if (!titleVal) {
@@ -6054,10 +6644,13 @@ function submitCareerDailyTargetForm() {
     showToast(`✓ Target harian "${targetObj.title}" ditambahkan!`);
   }
 
+  isSubmittingCareerTarget = true;
   closeCareerDailyTargetModal();
   renderDashboardCareerCard();
   renderCareerRoadmap();
-  saveCareerRoadmap();
+  Promise.resolve(saveCareerRoadmap()).finally(() => {
+    isSubmittingCareerTarget = false;
+  });
 }
 
 function deleteCareerDailyTarget(targetId) {
@@ -6101,8 +6694,10 @@ function selectCareerBranch(branchId) {
 function onCareerNotesInput(val) {
   if (!careerRoadmapData) return;
   careerRoadmapData.notes = val;
+  careerNotesDirty = true;
   if (careerNotesTimer) clearTimeout(careerNotesTimer);
   careerNotesTimer = setTimeout(() => {
+    careerNotesTimer = null;
     saveCareerRoadmap();
   }, 500);
 }
@@ -6115,8 +6710,20 @@ let scheduleSelectedDate = getTodayDate();
 let scheduleViewYear = new Date().getFullYear();
 let scheduleViewMonth = new Date().getMonth(); // 0..11
 let scheduleNotesTimer = null;
+let scheduleNotesDirty = false;
+let isSubmittingScheduleBlock = false;
 let scheduleModalRepeatType = 'weekly';
 let scheduleModalDays = new Set(['sen', 'sel', 'rab', 'kam', 'jum', 'sab', 'min']);
+
+function _mergeScheduleServerData(serverData) {
+  if (!serverData || typeof serverData !== 'object') return scheduleData;
+  const notesEl = document.getElementById('sch-freenotes-textarea');
+  const keepLocalNotes = !!(scheduleNotesTimer || scheduleNotesDirty || (notesEl && document.activeElement === notesEl));
+  if (keepLocalNotes && scheduleData && typeof scheduleData.free_time_notes === 'string') {
+    return Object.assign({}, serverData, { free_time_notes: scheduleData.free_time_notes });
+  }
+  return serverData;
+}
 
 const SCH_WEEKDAY_FROM_JS = ['min', 'sen', 'sel', 'rab', 'kam', 'jum', 'sab'];
 const SCH_WEEKDAY_ORDER = ['sen', 'sel', 'rab', 'kam', 'jum', 'sab', 'min'];
@@ -6173,7 +6780,9 @@ function getScheduleDayStats(dateStr) {
 
 function _getEarliestTrackedScheduleDate() {
   const compMap = (scheduleData && scheduleData.completions) || {};
-  const keys = Object.keys(compMap).filter(k => Array.isArray(compMap[k]) && compMap[k].length > 0).sort();
+  const keys = Object.keys(compMap)
+    .filter(k => Array.isArray(compMap[k]) && compMap[k].length > 0 && getScheduleDayStats(k).doneCount > 0)
+    .sort();
   return keys.length > 0 ? keys[0] : null;
 }
 
@@ -6210,7 +6819,7 @@ function loadSchedule() {
       return r.json();
     })
     .then(data => {
-      scheduleData = data;
+      scheduleData = _mergeScheduleServerData(data);
       renderDashboardScheduleStrip();
       renderSchedulePage();
     })
@@ -6297,7 +6906,7 @@ function renderDashboardScheduleStrip() {
         </div>
       </div>
       <div class="dash-sch-actions">
-        <button type="button" class="${isDone ? 'btn-secondary' : 'btn-primary'}" onclick="toggleScheduleBlock('${escapeHTML(activeBlock.id)}', '${escapeHTML(todayStr)}')">
+        <button type="button" class="${isDone ? 'btn-secondary' : 'btn-primary'}" onclick="toggleScheduleBlock('${escapeJsArg(activeBlock.id)}', '${escapeJsArg(todayStr)}')">
           ${isDone ? '✓ Sudah Selesai' : '✓ Tandai Selesai'}
         </button>
         <button type="button" class="btn-subtle-pill" onclick="switchView('schedule')">Kalender →</button>
@@ -6307,13 +6916,19 @@ function renderDashboardScheduleStrip() {
   }
 
   const freeHint = (scheduleData.free_time_notes || '').split('\n').map(s => s.trim()).find(Boolean) || 'Baca buku / cicil tugas bermanfaat';
+  const isBedtime = !nextBlock && nowHHMM >= '21:45';
+  const idleBadge = isBedtime ? '🌙 WAKTU TIDUR' : '💡 WAKTU LUANG';
+  const idleTitle = nextBlock
+    ? `Sedang jeda sebelum ${escapeHTML(nextBlock.start_time)} (${escapeHTML(nextBlock.title)})`
+    : (isBedtime ? 'Sudah lewat jam tidur target (22:00) — waktunya istirahat' : 'Tidak ada jadwal tersisa hari ini');
+  const idleMeta = isBedtime ? 'Jaga konsistensi tidur malammu' : escapeHTML(freeHint);
   strip.className = 'dash-schedule-strip';
   strip.innerHTML = `
     <div class="dash-sch-left">
-      <span class="dash-sch-badge is-idle">${nextBlock ? '💡 WAKTU LUANG' : '🌙 WAKTU TIDUR'}</span>
+      <span class="dash-sch-badge is-idle">${idleBadge}</span>
       <div class="dash-sch-info">
-        <div class="dash-sch-title">${nextBlock ? `Sedang jeda sebelum ${escapeHTML(nextBlock.start_time)} (${escapeHTML(nextBlock.title)})` : 'Sudah lewat jam tidur target (22:00) — waktunya istirahat'}</div>
-        <div class="dash-sch-meta">${nextBlock ? escapeHTML(freeHint) : 'Jaga konsistensi tidur malammu'} • Teratur hari ini: <strong>${doneCount}/${total}</strong> (${pct}%)</div>
+        <div class="dash-sch-title">${idleTitle}</div>
+        <div class="dash-sch-meta">${idleMeta} • Teratur hari ini: <strong>${doneCount}/${total}</strong> (${pct}%)</div>
       </div>
     </div>
     <div class="dash-sch-actions">
@@ -6450,13 +7065,14 @@ function renderScheduleTimeline() {
     const isDone = doneSet.has(b.id);
     const isActiveNow = isToday && b.start_time <= nowHHMM && nowHHMM < b.end_time;
     const catMeta = SCH_CATEGORY_META[b.category] || SCH_CATEGORY_META.pribadi;
-    const safeId = escapeHTML(b.id);
+    const safeIdJs = escapeJsArg(b.id);
+    const safeDateJs = escapeJsArg(scheduleSelectedDate);
     const repeatTag = _formatScheduleDaysTag(b);
     const syncMeta = SCH_SYNC_LINKS[b.id];
 
     return `
       <div class="sch-block-row ${isActiveNow ? 'is-active-now' : ''} ${isDone ? 'is-done' : ''}">
-        <div class="sch-block-left" onclick="toggleScheduleBlock('${safeId}', '${escapeHTML(scheduleSelectedDate)}')">
+        <div class="sch-block-left" onclick="toggleScheduleBlock('${safeIdJs}', '${safeDateJs}')">
           <span class="sch-check-btn ${isDone ? 'checked' : ''}">${isDone ? '✓' : ''}</span>
           <div class="sch-block-body">
             <div class="sch-block-top">
@@ -6464,15 +7080,15 @@ function renderScheduleTimeline() {
               ${isActiveNow ? '<span class="sch-now-pill">SEKARANG</span>' : ''}
               <span class="sch-cat-tag ${catMeta.cls}">${catMeta.label}</span>
               ${syncMeta ? `<span class="sch-sync-pill" title="Sinkron otomatis 2 arah dengan ${escapeHTML(syncMeta.label)}">🔗 ${escapeHTML(syncMeta.label)}</span>` : ''}
-              <span class="sch-time-label" style="font-weight:500;font-size:0.7rem;">• ${repeatTag}</span>
+              <span class="sch-time-label" style="font-weight:500;font-size:0.7rem;">• ${escapeHTML(repeatTag)}</span>
             </div>
             <div class="sch-block-title">${escapeHTML(b.title)}</div>
             ${b.notes ? `<div class="sch-block-note">${escapeHTML(b.notes)}</div>` : ''}
           </div>
         </div>
         <div class="sch-block-right">
-          <button type="button" class="btn-check-icon" onclick="openScheduleBlockModal('${safeId}')" title="Edit Jadwal">✎</button>
-          <button type="button" class="btn-check-icon is-danger" onclick="deleteScheduleBlock('${safeId}')" title="Hapus Jadwal">✕</button>
+          <button type="button" class="btn-check-icon" onclick="openScheduleBlockModal('${safeIdJs}')" title="Edit Jadwal">✎</button>
+          <button type="button" class="btn-check-icon is-danger" onclick="deleteScheduleBlock('${safeIdJs}')" title="Hapus Jadwal">✕</button>
         </div>
       </div>
     `;
@@ -6503,15 +7119,23 @@ function renderScheduleWeekly() {
     const dt = new Date(monday);
     dt.setDate(monday.getDate() + i);
     const dStr = _formatLocalYYYYMMDD(dt);
+    const safeDateJs = escapeJsArg(dStr);
     const { blocks, doneSet, doneCount, total, pct } = getScheduleDayStats(dStr);
     const isToday = dStr === todayStr;
 
     const slotsHtml = blocks.length > 0
       ? blocks.map(b => {
           const isDone = doneSet.has(b.id);
+          const safeIdJs = escapeJsArg(b.id);
           return `
-            <div class="sch-week-slot ${isDone ? 'is-done' : ''}" onclick="toggleScheduleBlock('${escapeHTML(b.id)}', '${dStr}')" title="${escapeHTML(b.start_time)}–${escapeHTML(b.end_time)}: ${escapeHTML(b.title)}">
-              <span class="sch-week-slot-time">${escapeHTML(b.start_time)} ${isDone ? '✓' : ''}</span>
+            <div class="sch-week-slot ${isDone ? 'is-done' : ''}" onclick="toggleScheduleBlock('${safeIdJs}', '${safeDateJs}')" title="${escapeHTML(b.start_time)}–${escapeHTML(b.end_time)}: ${escapeHTML(b.title)}">
+              <div class="sch-week-slot-head">
+                <span class="sch-week-slot-time">${escapeHTML(b.start_time)} ${isDone ? '✓' : ''}</span>
+                <div class="sch-week-slot-actions" onclick="event.stopPropagation()">
+                  <button type="button" class="sch-week-act-btn" onclick="openScheduleBlockModal('${safeIdJs}')" title="Edit Jadwal" aria-label="Edit ${escapeHTML(b.title)}">✎</button>
+                  <button type="button" class="sch-week-act-btn is-danger" onclick="deleteScheduleBlock('${safeIdJs}')" title="Hapus Jadwal" aria-label="Hapus ${escapeHTML(b.title)}">✕</button>
+                </div>
+              </div>
               <span class="sch-week-slot-title">${escapeHTML(b.title)}</span>
             </div>
           `;
@@ -6520,7 +7144,7 @@ function renderScheduleWeekly() {
 
     colsHtml += `
       <div class="sch-week-col ${isToday ? 'is-today' : ''}">
-        <div class="sch-week-col-head" onclick="selectScheduleDate('${dStr}'); switchScheduleTab('monthly');" title="Lihat detail ${dStr}">
+        <div class="sch-week-col-head" onclick="selectScheduleDate('${safeDateJs}'); switchScheduleTab('monthly');" title="Lihat detail ${escapeHTML(dStr)}">
           <div class="sch-week-day-name">${shortDays[i]} ${dt.getDate()}</div>
           <div class="sch-week-day-pct">${total > 0 ? `${doneCount}/${total} (${pct}%)` : '0 blok'}</div>
         </div>
@@ -6583,7 +7207,7 @@ function _setScheduleCompletionExplicit(blockId, dateStr, completed) {
     })
     .then(res => {
       if (seq === scheduleSyncSeq && res && res.data) {
-        scheduleData = res.data;
+        scheduleData = _mergeScheduleServerData(res.data);
         renderDashboardScheduleStrip();
         renderSchedulePage();
       }
@@ -6653,8 +7277,19 @@ function _syncIbadahFromSchedule(dateStr, syncMeta, completed) {
     .catch(err => console.error('_syncIbadahFromSchedule error:', err));
 }
 
+function _getExistingCareerTargetIds() {
+  if (typeof careerRoadmapData === 'undefined' || !careerRoadmapData || typeof getCareerDailyTargets !== 'function') {
+    return null;
+  }
+  return new Set(getCareerDailyTargets(careerRoadmapData).map(t => t.id));
+}
+
 function _syncCareerTargetsFromSchedule(dateStr, targetIds, completed) {
   if (!dateStr || !Array.isArray(targetIds) || !targetIds.length) return;
+  const validIds = _getExistingCareerTargetIds();
+  const effectiveIds = validIds ? targetIds.filter(tid => validIds.has(tid)) : targetIds;
+  if (!effectiveIds.length) return;
+
   const wantDone = !!completed;
   const toPersist = [];
 
@@ -6662,7 +7297,7 @@ function _syncCareerTargetsFromSchedule(dateStr, targetIds, completed) {
     const logs = careerRoadmapData.daily_logs || (careerRoadmapData.daily_logs = {});
     const cur = Array.isArray(logs[dateStr]) ? logs[dateStr] : [];
     let next = [...cur];
-    targetIds.forEach(tid => {
+    effectiveIds.forEach(tid => {
       if (next.includes(tid) !== wantDone) {
         next = _applyDailyListState(next, tid, wantDone);
         toPersist.push(tid);
@@ -6674,7 +7309,7 @@ function _syncCareerTargetsFromSchedule(dateStr, targetIds, completed) {
     if (typeof renderDashboardCareerCard === 'function') renderDashboardCareerCard();
     if (typeof renderCareerRoadmap === 'function') renderCareerRoadmap();
   } else {
-    targetIds.forEach(tid => toPersist.push(tid));
+    effectiveIds.forEach(tid => toPersist.push(tid));
   }
 
   let chain = Promise.resolve();
@@ -6694,9 +7329,9 @@ function _syncCareerTargetsFromSchedule(dateStr, targetIds, completed) {
         })
         .then(res => {
           if (seq === careerDailySyncSeq && seq === lastSeq && res && res.data) {
-            careerRoadmapData = res.data;
+            careerRoadmapData = _mergeCareerServerData(res.data);
             try {
-              localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(res.data));
+              localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(careerRoadmapData));
             } catch (e) {}
             if (typeof renderDashboardCareerCard === 'function') renderDashboardCareerCard();
             if (typeof renderCareerRoadmap === 'function') renderCareerRoadmap();
@@ -6734,6 +7369,7 @@ function syncScheduleFromCareer(dateStr) {
   if (!scheduleData || !dateStr || typeof careerRoadmapData === 'undefined' || !careerRoadmapData) return;
   const logs = careerRoadmapData.daily_logs || {};
   const doneTargets = new Set(Array.isArray(logs[dateStr]) ? logs[dateStr] : []);
+  const validIds = _getExistingCareerTargetIds();
   const blocksForDate = typeof getScheduleBlocksForDate === 'function'
     ? getScheduleBlocksForDate(dateStr)
     : (scheduleData.blocks || []);
@@ -6742,7 +7378,9 @@ function syncScheduleFromCareer(dateStr) {
   let chain = Promise.resolve();
   Object.entries(SCH_SYNC_LINKS).forEach(([blockId, meta]) => {
     if (meta.type !== 'career' || !activeIds.has(blockId)) return;
-    const desired = (meta.targets || []).every(tid => doneTargets.has(tid));
+    const targets = validIds ? (meta.targets || []).filter(tid => validIds.has(tid)) : (meta.targets || []);
+    if (!targets.length) return;
+    const desired = targets.every(tid => doneTargets.has(tid));
     chain = chain.then(() => _setScheduleCompletionExplicit(blockId, dateStr, desired));
   });
 }
@@ -6784,7 +7422,7 @@ function toggleScheduleBlock(blockId, dateStr) {
     })
     .then(res => {
       if (seq === scheduleSyncSeq && res && res.data) {
-        scheduleData = res.data;
+        scheduleData = _mergeScheduleServerData(res.data);
         renderDashboardScheduleStrip();
         renderSchedulePage();
       }
@@ -6798,23 +7436,29 @@ function toggleScheduleBlock(blockId, dateStr) {
 function onScheduleFreeNotesInput(val) {
   if (!scheduleData) return;
   scheduleData.free_time_notes = val;
+  scheduleNotesDirty = true;
   const statusEl = document.getElementById('sch-notes-status');
   if (statusEl) statusEl.textContent = 'Menyimpan...';
 
   if (scheduleNotesTimer) clearTimeout(scheduleNotesTimer);
   scheduleNotesTimer = setTimeout(() => {
+    scheduleNotesTimer = null;
+    const sentVal = val;
     fetch(`${API_BASE}/api/schedule/notes`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ free_time_notes: val })
+      body: JSON.stringify({ free_time_notes: sentVal })
     })
       .then(r => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
       })
       .then(res => {
-        if (res && res.data) scheduleData = res.data;
-        if (statusEl) statusEl.textContent = '✓ Tersimpan';
+        if (scheduleData && scheduleData.free_time_notes === sentVal && !scheduleNotesTimer) {
+          scheduleNotesDirty = false;
+        }
+        if (res && res.data) scheduleData = _mergeScheduleServerData(res.data);
+        if (statusEl && !scheduleNotesDirty) statusEl.textContent = '✓ Tersimpan';
         renderDashboardScheduleStrip();
       })
       .catch(err => {
@@ -6875,6 +7519,7 @@ function openScheduleBlockModal(blockId = null, targetDate = null) {
   const catSelect = document.getElementById('sch-form-category');
   const dateInput = document.getElementById('sch-form-date');
   const notesInput = document.getElementById('sch-form-notes');
+  const delBtn = document.getElementById('sch-modal-delete-btn');
 
   const blocks = (scheduleData && Array.isArray(scheduleData.blocks)) ? scheduleData.blocks : [];
   const existing = blockId ? blocks.find(b => b.id === blockId) : null;
@@ -6888,6 +7533,7 @@ function openScheduleBlockModal(blockId = null, targetDate = null) {
     if (catSelect) catSelect.value = existing.category || 'karier';
     if (dateInput) dateInput.value = existing.date || scheduleSelectedDate || getTodayDate();
     if (notesInput) notesInput.value = existing.notes || '';
+    if (delBtn) delBtn.classList.remove('hidden');
     scheduleModalDays = new Set(Array.isArray(existing.days) && existing.days.length ? existing.days : SCH_WEEKDAY_ORDER);
     setScheduleRepeatType(existing.repeat_type === 'once' ? 'once' : 'weekly');
   } else {
@@ -6899,6 +7545,7 @@ function openScheduleBlockModal(blockId = null, targetDate = null) {
     if (catSelect) catSelect.value = 'karier';
     if (dateInput) dateInput.value = targetDate || scheduleSelectedDate || getTodayDate();
     if (notesInput) notesInput.value = '';
+    if (delBtn) delBtn.classList.add('hidden');
     scheduleModalDays = new Set(SCH_WEEKDAY_ORDER);
     setScheduleRepeatType(targetDate ? 'once' : 'weekly');
   }
@@ -6914,6 +7561,7 @@ function closeScheduleBlockModal() {
 }
 
 function submitScheduleBlockForm() {
+  if (isSubmittingScheduleBlock) return;
   const id = (document.getElementById('sch-form-id').value || '').trim();
   const title = (document.getElementById('sch-form-title').value || '').trim();
   const start_time = (document.getElementById('sch-form-start').value || '').trim();
@@ -6951,6 +7599,10 @@ function submitScheduleBlockForm() {
   };
   if (id) payload.id = id;
 
+  isSubmittingScheduleBlock = true;
+  const submitBtn = document.getElementById('sch-form-submit-btn');
+  if (submitBtn) submitBtn.disabled = true;
+
   return fetch(`${API_BASE}/api/schedule/blocks`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -6961,7 +7613,7 @@ function submitScheduleBlockForm() {
       return r.json();
     })
     .then(res => {
-      if (res && res.data) scheduleData = res.data;
+      if (res && res.data) scheduleData = _mergeScheduleServerData(res.data);
       if (scheduleModalRepeatType === 'once' && dateVal) {
         selectScheduleDate(dateVal);
       } else {
@@ -6975,14 +7627,27 @@ function submitScheduleBlockForm() {
     .catch(err => {
       console.error('submitScheduleBlockForm error:', err);
       showToast('Gagal menyimpan jadwal.');
+    })
+    .finally(() => {
+      isSubmittingScheduleBlock = false;
+      if (submitBtn) submitBtn.disabled = false;
     });
 }
 
-function deleteScheduleBlock(blockId) {
+function deleteEditingScheduleBlock() {
+  const id = (document.getElementById('sch-form-id').value || '').trim();
+  if (!id) return;
+  return deleteScheduleBlock(id, { closeModal: true });
+}
+
+function deleteScheduleBlock(blockId, opts = {}) {
   const blocks = (scheduleData && Array.isArray(scheduleData.blocks)) ? scheduleData.blocks : [];
   const target = blocks.find(b => b.id === blockId);
-  if (!target) return;
-  if (!window.confirm(`Hapus jadwal "${target.title}"?`)) return;
+  if (!target) return Promise.resolve(null);
+  if (!window.confirm(`Hapus jadwal "${target.title}"?`)) return Promise.resolve(null);
+
+  const delBtn = opts && opts.closeModal ? document.getElementById('sch-modal-delete-btn') : null;
+  if (delBtn) delBtn.disabled = true;
 
   return fetch(`${API_BASE}/api/schedule/blocks/${encodeURIComponent(blockId)}`, {
     method: 'DELETE'
@@ -6992,14 +7657,20 @@ function deleteScheduleBlock(blockId) {
       return r.json();
     })
     .then(res => {
-      if (res && res.data) scheduleData = res.data;
+      if (res && res.data) scheduleData = _mergeScheduleServerData(res.data);
+      if (opts && opts.closeModal) closeScheduleBlockModal();
       renderDashboardScheduleStrip();
       renderSchedulePage();
       showToast(`🗑️ Jadwal "${target.title}" dihapus`);
+      return true;
     })
     .catch(err => {
       console.error('deleteScheduleBlock error:', err);
       showToast('Gagal menghapus jadwal.');
+      return null;
+    })
+    .finally(() => {
+      if (delBtn) delBtn.disabled = false;
     });
 }
 

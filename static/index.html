@@ -8,19 +8,19 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=20261128_5">
+  <link rel="stylesheet" href="/static/styles.css?v=20261129_1">
 </head>
 <body>
 
 <!-- APP LOCK SCREEN OVERLAY -->
-<div id="lock-overlay" class="lock-overlay hidden" aria-modal="true" role="dialog">
+<div id="lock-overlay" class="lock-overlay hidden" aria-modal="true" aria-labelledby="lock-overlay-title" role="dialog">
   <div class="lock-card">
     <div class="lock-avatar-wrap">
       <div class="lock-icon">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
       </div>
     </div>
-    <h2 class="lock-title">Journal OS Terkunci</h2>
+    <h2 id="lock-overlay-title" class="lock-title">Journal OS Terkunci</h2>
     <p class="lock-subtitle">Masukkan kata sandi untuk membuka catatan pribadimu</p>
     
     <form id="lock-form" onsubmit="handleUnlockSubmit(event)" class="lock-form">
@@ -33,7 +33,7 @@
           autocomplete="current-password"
           required
         />
-        <button type="button" class="lock-pwd-toggle" onclick="toggleLockPasswordVisibility()" title="Lihat / Sembunyikan Sandi">
+        <button type="button" class="lock-pwd-toggle" onclick="toggleLockPasswordVisibility()" title="Lihat / Sembunyikan Sandi" aria-label="Lihat atau sembunyikan kata sandi">
           <span id="lock-eye-icon">👁️</span>
         </button>
       </div>
@@ -54,30 +54,30 @@
   <!-- HEADER -->
   <header id="app-header">
     <div class="header-left">
-      <button type="button" id="mobile-menu-btn" class="header-btn header-icon-btn mobile-only-btn" onclick="toggleMobileSidebar()" title="Menu Navigasi">
+      <button type="button" id="mobile-menu-btn" class="header-btn header-icon-btn mobile-only-btn" onclick="toggleMobileSidebar()" title="Menu Navigasi" aria-label="Menu Navigasi">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
       <div class="header-date-nav" id="header-date-nav">
-        <button type="button" id="header-date-prev" class="btn-header-arrow" onclick="navigateDay(-1)" title="Hari Sebelumnya (Kemarin)">
+        <button type="button" id="header-date-prev" class="btn-header-arrow" onclick="navigateDay(-1)" title="Hari Sebelumnya (Kemarin)" aria-label="Hari sebelumnya">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
         </button>
 
         <div class="header-date-pill" id="header-date-pill" onclick="onHeaderDatePillClick()" title="Klik untuk pilih tanggal">
-          <span class="header-day-tag" id="header-day-label">JUMAT // 20</span>
-          <span class="header-date" id="header-date-display">20 Nov 2026</span>
+          <span class="header-day-tag" id="header-day-label">SABTU // 28</span>
+          <span class="header-date" id="header-date-display">28 Nov 2026</span>
           <span class="header-date-dot">•</span>
-          <span class="header-hijri" id="header-hijri">10 Jumadilakhir 1448 H</span>
-          <input type="date" id="header-date-input" class="hidden-date-input" onchange="onHeaderDateSelected(this.value)">
+          <span class="header-hijri" id="header-hijri">18 Jumadilakhir 1448 H</span>
+          <input type="date" id="header-date-input" class="hidden-date-input" onchange="onHeaderDateSelected(this.value)" aria-label="Pilih tanggal jurnal">
         </div>
 
-        <button type="button" id="header-date-next" class="btn-header-arrow" onclick="navigateDay(1)" title="Hari Berikutnya (Besok)">
+        <button type="button" id="header-date-next" class="btn-header-arrow" onclick="navigateDay(1)" title="Hari Berikutnya (Besok)" aria-label="Hari berikutnya">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
         </button>
       </div>
     </div>
 
     <div class="header-center">
-      <div class="weather-pill" id="header-weather-cell" onclick="refreshLocationWeather()" title="Klik untuk refresh lokasi & cuaca sekarang">
+      <div class="weather-pill" id="header-weather-cell" onclick="openLocationModal()" title="Klik untuk cek sumber lokasi, deteksi ulang, atau ganti wilayah manual">
         <span class="weather-icon" id="weather-icon-el">📍</span>
         <span id="weather-display">Memuat cuaca...</span>
       </div>
@@ -507,11 +507,17 @@
         <!-- Top Navigation Bar -->
         <div class="editor-top-bar">
           <div class="editor-bar-left">
-            <button class="btn-back-dashboard" onclick="switchView('dashboard')" title="Kembali ke Beranda">
+            <button type="button" class="btn-back-dashboard" onclick="switchView('dashboard')" title="Kembali ke Beranda">
               ← Beranda
             </button>
             <button type="button" class="btn-drawer-toggle" onclick="toggleJournalArchiveDrawer()" title="Buka Riwayat Catatan &amp; Cari">
               📂 Riwayat Catatan (<span id="editor-archive-count">0</span>)
+            </button>
+            <button type="button" class="btn-subtle-pill" onclick="exportCurrentJournalMarkdown()" title="Ekspor catatan tanggal ini ke Markdown (.md)">
+              ⬇️ .md
+            </button>
+            <button type="button" class="btn-subtle-pill is-danger-pill" onclick="deleteCurrentJournal()" title="Hapus catatan tanggal ini">
+              🗑️ Hapus
             </button>
           </div>
 
@@ -578,23 +584,23 @@
       <!-- Floating Minimalist Toolbar -->
       <div id="editor-toolbar">
         <div class="toolbar-group">
-          <button class="toolbar-btn" onclick="formatDoc('bold')" title="Tebal (Ctrl+B)"><b>B</b></button>
-          <button class="toolbar-btn" onclick="formatDoc('italic')" title="Miring (Ctrl+I)"><i>I</i></button>
-          <button class="toolbar-btn" onclick="formatDoc('underline')" title="Garis Bawah (Ctrl+U)"><u>U</u></button>
+          <button type="button" class="toolbar-btn" onmousedown="event.preventDefault()" onclick="formatDoc('bold')" title="Tebal (Ctrl+B)"><b>B</b></button>
+          <button type="button" class="toolbar-btn" onmousedown="event.preventDefault()" onclick="formatDoc('italic')" title="Miring (Ctrl+I)"><i>I</i></button>
+          <button type="button" class="toolbar-btn" onmousedown="event.preventDefault()" onclick="formatDoc('underline')" title="Garis Bawah (Ctrl+U)"><u>U</u></button>
         </div>
         <div class="toolbar-separator"></div>
         <div class="toolbar-group">
-          <button class="toolbar-btn" onclick="formatHeading(1)" title="Heading 1">H1</button>
-          <button class="toolbar-btn" onclick="formatHeading(2)" title="Heading 2">H2</button>
-          <button class="toolbar-btn" onclick="formatDoc('formatBlock', 'blockquote')" title="Kutipan">" Quote</button>
-          <button class="toolbar-btn" onclick="formatDoc('insertUnorderedList')" title="Daftar Bullet">• List</button>
+          <button type="button" class="toolbar-btn" onmousedown="event.preventDefault()" onclick="formatHeading(1)" title="Heading 1">H1</button>
+          <button type="button" class="toolbar-btn" onmousedown="event.preventDefault()" onclick="formatHeading(2)" title="Heading 2">H2</button>
+          <button type="button" class="toolbar-btn" onmousedown="event.preventDefault()" onclick="formatDoc('formatBlock', 'blockquote')" title="Kutipan">" Quote</button>
+          <button type="button" class="toolbar-btn" onmousedown="event.preventDefault()" onclick="formatDoc('insertUnorderedList')" title="Daftar Bullet">• List</button>
         </div>
         <div class="toolbar-separator"></div>
         <div class="toolbar-group">
-          <button class="toolbar-btn btn-highlight" onclick="triggerPhotoUpload()" title="Unggah Foto">
+          <button type="button" class="toolbar-btn btn-highlight" onclick="triggerPhotoUpload()" title="Unggah Foto">
             <span>📷 Foto</span>
           </button>
-          <button class="toolbar-btn btn-highlight" onclick="triggerEmbedUrl()" title="Sematkan Link / Website">
+          <button type="button" class="toolbar-btn btn-highlight" onclick="triggerEmbedUrl()" title="Sematkan Link / Website">
             <span>🔗 Link Card</span>
           </button>
         </div>
@@ -677,8 +683,7 @@
                      class="focus-main-input"
                      placeholder="Tuliskan 1 hal prioritas tertinggi hari ini..."
                      autocomplete="off"
-                     spellcheck="false"
-                     oninput="onFocusInput()">
+                     spellcheck="false">
             </div>
           </div>
 
@@ -694,15 +699,15 @@
             <div class="block-card-content gratitude-rows">
               <div class="gratitude-row">
                 <span class="gratitude-number">1</span>
-                <input type="text" id="gratitude-1" class="gratitude-input" placeholder="Sebutkan secara spesifik, contoh: Obrolan hangat dengan teman saat makan siang" autocomplete="off" oninput="onGratitudeInput()">
+                <input type="text" id="gratitude-1" class="gratitude-input" placeholder="Sebutkan secara spesifik, contoh: Obrolan hangat dengan teman saat makan siang" autocomplete="off">
               </div>
               <div class="gratitude-row">
                 <span class="gratitude-number">2</span>
-                <input type="text" id="gratitude-2" class="gratitude-input" placeholder="Contoh: Kopi pagi yang enak dan menenangkan" autocomplete="off" oninput="onGratitudeInput()">
+                <input type="text" id="gratitude-2" class="gratitude-input" placeholder="Contoh: Kopi pagi yang enak dan menenangkan" autocomplete="off">
               </div>
               <div class="gratitude-row">
                 <span class="gratitude-number">3</span>
-                <input type="text" id="gratitude-3" class="gratitude-input" placeholder="Contoh: Selesai menyelesaikan tugas tepat waktu" autocomplete="off" oninput="onGratitudeInput()">
+                <input type="text" id="gratitude-3" class="gratitude-input" placeholder="Contoh: Selesai menyelesaikan tugas tepat waktu" autocomplete="off">
               </div>
             </div>
           </div>
@@ -731,7 +736,7 @@
               </div>
 
               <!-- Dedicated Block-based Image Attachments -->
-              <div id="journal-attachments-section" class="journal-attachments-section">
+              <div id="journal-attachments-section" class="journal-attachments-section hidden">
                 <div class="attachments-header">
                   <div class="attachments-title">
                     <span>🖼️</span>
@@ -761,14 +766,14 @@
                   <span class="field-icon">✨</span>
                   <span>Apa hal baik yang terjadi hari ini?</span>
                 </label>
-                <textarea id="reflection-good" class="reflection-textarea" rows="2" placeholder="Hal menyenangkan, keberhasilan kecil, atau momen berharga hari ini..." oninput="onReflectionInput()"></textarea>
+                <textarea id="reflection-good" class="reflection-textarea" rows="2" placeholder="Hal menyenangkan, keberhasilan kecil, atau momen berharga hari ini..."></textarea>
               </div>
               <div class="reflection-field">
                 <label for="reflection-better" class="reflection-field-label">
                   <span class="field-icon">🌱</span>
                   <span>Apa satu hal yang bisa saya lakukan lebih baik besok?</span>
                 </label>
-                <textarea id="reflection-better" class="reflection-textarea" rows="2" placeholder="Evaluasi diri, perbaikan kebiasaan, atau rencana langkah ke depan..." oninput="onReflectionInput()"></textarea>
+                <textarea id="reflection-better" class="reflection-textarea" rows="2" placeholder="Evaluasi diri, perbaikan kebiasaan, atau rencana langkah ke depan..."></textarea>
               </div>
             </div>
           </div>
@@ -2137,10 +2142,58 @@
           </div>
         </div>
         <div class="comic-modal-footer">
+          <button type="button" id="sch-modal-delete-btn" class="btn-secondary is-danger-outline hidden" onclick="deleteEditingScheduleBlock()" style="margin-right:auto;">🗑️ Hapus Jadwal</button>
           <button type="button" class="btn-secondary" onclick="closeScheduleBlockModal()">Batal</button>
-          <button type="submit" class="btn-primary">Simpan Jadwal</button>
+          <button type="submit" id="sch-form-submit-btn" class="btn-primary">Simpan Jadwal</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL: LOKASI & CUACA (DIAGNOSTIK GPS VS JARINGAN & PILIH MANUAL) -->
+  <div id="modal-location-weather" class="modal-backdrop hidden" onclick="if(event.target === this) closeLocationModal()">
+    <div class="comic-modal-card" style="max-width: 480px;">
+      <div class="comic-modal-header">
+        <div class="comic-modal-title-wrap">
+          <h3 class="comic-modal-title">📍 Lokasi &amp; Cuaca Terkini</h3>
+          <p class="comic-modal-subtitle">Cek sumber lokasi aktif, bandingkan GPS vs IP jaringan, atau pilih wilayah manual</p>
+        </div>
+        <button type="button" class="btn-modal-close" onclick="closeLocationModal()" title="Tutup Modal">✕</button>
+      </div>
+      <div class="comic-modal-body">
+        <div id="loc-modal-status" class="loc-status-box">
+          <div class="loc-status-main" id="loc-status-active-name">Memuat...</div>
+          <div class="loc-status-meta" id="loc-status-active-meta">Sumber: -</div>
+        </div>
+
+        <div class="loc-action-grid">
+          <button type="button" class="btn-primary" id="loc-btn-gps" onclick="forceGpsLocationRefresh()">
+            🛰️ Paksa Cek Ulang GPS
+          </button>
+          <button type="button" class="btn-secondary" id="loc-btn-ip" onclick="useIpNetworkLocation()">
+            🌐 Pakai Lokasi IP Jaringan
+          </button>
+        </div>
+
+        <div class="modal-form-group" style="margin-top: 14px;">
+          <label class="modal-label">Cari Kecamatan / Kota Manual (Indonesia)</label>
+          <div class="loc-search-row">
+            <input
+              type="text"
+              id="loc-manual-search-input"
+              class="modern-input"
+              placeholder="cth: Bekasi Selatan, Serpong, Tebet, Bandung..."
+              onkeydown="if(event.key==='Enter'){event.preventDefault(); searchManualLocation();}"
+              autocomplete="off"
+            >
+            <button type="button" class="btn-secondary" onclick="searchManualLocation()">🔍 Cari</button>
+          </div>
+          <div id="loc-search-results" class="loc-search-results"></div>
+        </div>
+      </div>
+      <div class="comic-modal-footer">
+        <button type="button" class="btn-secondary" onclick="closeLocationModal()">Tutup</button>
+      </div>
     </div>
   </div>
 
@@ -2154,6 +2207,6 @@
   <button type="button" class="toast-action-btn" id="toast-action-btn" onclick="switchView('bank', { tab: 'archive' })">Lihat Bank</button>
 </div>
 
-<script src="/static/app.js?v=20261128_5" defer></script>
+<script src="/static/app.js?v=20261129_1" defer></script>
 </body>
 </html>

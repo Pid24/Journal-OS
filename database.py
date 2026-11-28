@@ -6,48 +6,140 @@ Embedded, zero-daemon, zero-configuration database with WAL mode and FTS5.
 from __future__ import annotations
 
 import contextlib
+import html as html_lib
 import json
 import re
 import sqlite3
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from zoneinfo import ZoneInfo
+
+from bs4 import BeautifulSoup
 
 BASE_DIR = Path(__file__).parent
 DATA_DIR = BASE_DIR / "data"
 DB_PATH = DATA_DIR / "journal_os.db"
 
+try:
+    WIB_TZ = ZoneInfo("Asia/Jakarta")
+except Exception:
+    WIB_TZ = timezone(timedelta(hours=7))
+
+STRICT_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
+
+
+def wib_now() -> datetime:
+    """Return timezone-aware current datetime in Asia/Jakarta (+07:00)."""
+    return datetime.now(WIB_TZ)
+
+
+def wib_today_str() -> str:
+    """Return current YYYY-MM-DD date string in Asia/Jakarta."""
+    return wib_now().strftime("%Y-%m-%d")
+
+
+def validate_yyyy_mm_dd(date_str: Any, label: str = "Format tanggal") -> str:
+    """Validate strict zero-padded YYYY-MM-DD calendar date."""
+    s = str(date_str or "")
+    if not STRICT_DATE_RE.match(s):
+        raise ValueError(f"{label} harus berformat YYYY-MM-DD")
+    try:
+        datetime.strptime(s, "%Y-%m-%d")
+    except ValueError as exc:
+        raise ValueError(f"{label} tidak valid secara kalender") from exc
+    return s
+
+
+def _escape_like(value: str) -> str:
+    """Escape SQLite LIKE wildcard characters using backslash escape."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+_SAFE_HTML_TAGS = {
+    "p", "br", "b", "strong", "i", "em", "u", "s", "strike", "del",
+    "h1", "h2", "h3", "h4", "ul", "ol", "li", "blockquote", "pre", "code",
+    "figure", "figcaption", "img", "div", "span", "a", "hr",
+}
+_SAFE_URL_RE = re.compile(r"^(?:/media/|https?://)", re.IGNORECASE)
+
+
+def sanitize_journal_html(raw_html: str) -> str:
+    """Remove executable tags, event handlers, and unsafe URLs from journal HTML."""
+    if not raw_html:
+        return ""
+    soup = BeautifulSoup(raw_html, "html.parser")
+    for bad in soup.find_all(["script", "style", "iframe", "object", "embed", "svg", "math", "form", "input", "button", "textarea", "select", "meta", "link", "base"]):
+        bad.decompose()
+
+    for tag in list(soup.find_all(True)):
+        if tag.name not in _SAFE_HTML_TAGS:
+            tag.unwrap()
+            continue
+        cleaned_attrs: Dict[str, Any] = {}
+        for attr, val in list(tag.attrs.items()):
+            attr_low = attr.lower()
+            if attr_low.startswith("on") or attr_low in ("srcdoc", "formaction"):
+                continue
+            if attr_low in ("href", "src"):
+                sval = str(val or "").strip()
+                if not _SAFE_URL_RE.match(sval):
+                    continue
+                cleaned_attrs[attr_low] = sval
+            elif attr_low in ("class", "alt", "title", "target", "rel", "contenteditable"):
+                cleaned_attrs[attr_low] = val
+        if tag.name == "a":
+            cleaned_attrs["rel"] = "noopener noreferrer"
+            cleaned_attrs["target"] = "_blank"
+        tag.attrs = cleaned_attrs
+
+    return str(soup)
+
+
 def strip_html(html_str: str) -> str:
-    """Strip HTML tags and collapse whitespace to return clean plain text."""
+    """Strip HTML tags (including script/style) and decode entities into clean plain text."""
     if not html_str:
         return ""
-    clean = re.sub(r"<[^>]+>", " ", html_str)
-    clean = re.sub(r"&nbsp;", " ", clean)
+    clean = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", " ", html_str, flags=re.IGNORECASE | re.DOTALL)
+    clean = re.sub(r"<[^>]+>", " ", clean)
+    clean = html_lib.unescape(clean)
+    clean = clean.replace("\xa0", " ")
     clean = re.sub(r"\s+", " ", clean).strip()
     return clean
 
+
 @contextlib.contextmanager
-def get_db():
-    """Context manager for SQLite connection with WAL mode and row factory."""
+def get_db(write: bool = True):
+    """Context manager for SQLite connection with explicit immediate write transactions."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(str(DB_PATH), timeout=20.0)
+    con = sqlite3.connect(str(DB_PATH), timeout=20.0, isolation_level=None)
     con.row_factory = sqlite3.Row
-    con.execute("PRAGMA journal_mode = WAL;")
     con.execute("PRAGMA synchronous = NORMAL;")
     con.execute("PRAGMA foreign_keys = ON;")
     try:
+        if write:
+            con.execute("BEGIN IMMEDIATE;")
         yield con
-        con.commit()
+        if write and con.in_transaction:
+            con.execute("COMMIT;")
     except Exception:
-        con.rollback()
+        if con.in_transaction:
+            con.execute("ROLLBACK;")
         raise
     finally:
         con.close()
 
 
 def init_db():
-    """Initialize database tables, indexes, and full-text search triggers."""
+    """Initialize database tables, WAL journal mode, indexes, and FTS5 triggers."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    wal_con = sqlite3.connect(str(DB_PATH), timeout=20.0, isolation_level=None)
+    try:
+        wal_con.execute("PRAGMA journal_mode = WAL;")
+    finally:
+        wal_con.close()
+
     with get_db() as con:
         # 1. Journals Table
         con.execute("""
@@ -135,10 +227,10 @@ def init_db():
             END;
         """)
 
-        # Backfill plain_body & synchronize journals_fts cleanly for existing records
+        # Backfill plain_body only when NULL (do not wipe FTS on HTML-only image entries)
         rows_to_sync = con.execute("""
             SELECT date, body FROM journals
-            WHERE plain_body IS NULL OR (plain_body = '' AND body != '')
+            WHERE plain_body IS NULL
         """).fetchall()
         for r in rows_to_sync:
             con.execute("UPDATE journals SET plain_body = ? WHERE date = ?", (strip_html(r["body"] or ""), r["date"]))
@@ -287,10 +379,53 @@ def init_db():
 # JOURNALS REPOSITORY
 # ===========================================================================
 
+def _is_journal_meaningful(
+    title: str,
+    focus: str,
+    plain_body: str,
+    raw_body: str,
+    gratitude: Any,
+    refl_good: str,
+    refl_better: str,
+    tags: Any,
+    images: Any,
+    mood: Any,
+) -> bool:
+    """Return True if a journal row contains any user-authored field or inline media."""
+    body_lower = (raw_body or "").lower()
+    has_inline_media = "<img" in body_lower or "embed-card" in body_lower
+    has_gratitude = isinstance(gratitude, list) and any(str(g or "").strip() for g in gratitude)
+    has_tags = isinstance(tags, list) and any(str(t or "").strip() for t in tags)
+    has_images = isinstance(images, list) and any(str(i or "").strip() for i in images)
+    return bool(
+        (title or "").strip()
+        or (focus or "").strip()
+        or (plain_body or "").strip()
+        or has_inline_media
+        or has_gratitude
+        or (refl_good or "").strip()
+        or (refl_better or "").strip()
+        or has_tags
+        or has_images
+        or int(mood or 0)
+    )
+
+
+def _safe_json_list(raw: Any) -> List[Any]:
+    """Decode JSON array safely, always returning a list."""
+    if isinstance(raw, list):
+        return raw
+    try:
+        parsed = json.loads(raw or "[]")
+        return parsed if isinstance(parsed, list) else []
+    except Exception:
+        return []
+
+
 def list_journals_db() -> List[Dict[str, Any]]:
     """Return all non-empty journal entries sorted by date descending."""
     results = []
-    with get_db() as con:
+    with get_db(write=False) as con:
         rows = con.execute("""
             SELECT date, title, focus, mood, tags, images, body, gratitude, reflection_good, reflection_better
             FROM journals
@@ -300,37 +435,28 @@ def list_journals_db() -> List[Dict[str, Any]]:
         for r in rows:
             raw_body = r["body"] or ""
             plain_body = strip_html(raw_body)
-            has_inline_media = "<img" in raw_body.lower() or "embed-card" in raw_body.lower()
             title = (r["title"] or "").strip()
             focus = (r["focus"] or "").strip()
             mood = r["mood"] or 0
             refl_good = (r["reflection_good"] or "").strip()
             refl_better = (r["reflection_better"] or "").strip()
-            try:
-                gratitude = json.loads(r["gratitude"] or "[]")
-            except Exception:
-                gratitude = []
-            has_gratitude = any(str(g or "").strip() for g in gratitude)
-            try:
-                tags = json.loads(r["tags"] or "[]")
-            except Exception:
-                tags = []
-            try:
-                images = json.loads(r["images"] or "[]")
-            except Exception:
-                images = []
+            gratitude = _safe_json_list(r["gratitude"])
+            tags = _safe_json_list(r["tags"])
+            images = _safe_json_list(r["images"])
 
-            # Skip entries completely empty across all dimensions
-            if not title and not focus and not plain_body and not has_inline_media and not has_gratitude and not refl_good and not refl_better and not tags and not images and not mood:
+            if not _is_journal_meaningful(
+                title, focus, plain_body, raw_body, gratitude,
+                refl_good, refl_better, tags, images, mood,
+            ):
                 continue
 
-            results.append(_journal_row_to_summary(r))
+            results.append(_journal_row_to_summary(r, plain_body=plain_body, tags=tags, images=images))
     return results
 
 
 def get_journal_db(date: str) -> Optional[Dict[str, Any]]:
     """Retrieve a single journal entry by date."""
-    with get_db() as con:
+    with get_db(write=False) as con:
         row = con.execute("SELECT * FROM journals WHERE date = ?", (date,)).fetchone()
         if not row:
             return None
@@ -339,24 +465,11 @@ def get_journal_db(date: str) -> Optional[Dict[str, Any]]:
         plain = strip_html(body)
         word_count = len(plain.split()) if plain else 0
 
-        try:
-            gratitude = json.loads(row["gratitude"] or '["", "", ""]')
-        except Exception:
-            gratitude = ["", "", ""]
-        if not isinstance(gratitude, list):
-            gratitude = ["", "", ""]
+        gratitude = _safe_json_list(row["gratitude"])
         while len(gratitude) < 3:
             gratitude.append("")
-
-        try:
-            tags = json.loads(row["tags"] or "[]")
-        except Exception:
-            tags = []
-
-        try:
-            images = json.loads(row["images"] or "[]")
-        except Exception:
-            images = []
+        tags = _safe_json_list(row["tags"])
+        images = _safe_json_list(row["images"])
 
         return {
             "date": row["date"],
@@ -376,18 +489,19 @@ def get_journal_db(date: str) -> Optional[Dict[str, Any]]:
         }
 
 
-def _journal_row_to_summary(r: sqlite3.Row) -> Dict[str, Any]:
+def _journal_row_to_summary(
+    r: sqlite3.Row,
+    plain_body: Optional[str] = None,
+    tags: Optional[List[Any]] = None,
+    images: Optional[List[Any]] = None,
+) -> Dict[str, Any]:
     """Convert a journal query row into a list/search summary dictionary."""
-    raw_body = r["body"] or ""
-    plain_body = strip_html(raw_body)
-    try:
-        tags = json.loads(r["tags"] or "[]")
-    except Exception:
-        tags = []
-    try:
-        images = json.loads(r["images"] or "[]")
-    except Exception:
-        images = []
+    if plain_body is None:
+        plain_body = strip_html(r["body"] or "")
+    if tags is None:
+        tags = _safe_json_list(r["tags"])
+    if images is None:
+        images = _safe_json_list(r["images"])
 
     return {
         "date": r["date"],
@@ -401,35 +515,47 @@ def _journal_row_to_summary(r: sqlite3.Row) -> Dict[str, Any]:
 
 
 def save_journal_db(date: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Insert or update a journal entry. If completely blank, delete it."""
-    title = (payload.get("title") or "").strip()
-    focus = (payload.get("focus") or "").strip()
-    location = (payload.get("location") or "").strip()
-    weather = (payload.get("weather") or "").strip()
-    mood = int(payload.get("mood") or 0)
-    body = payload.get("body") or ""
+    """Insert or update a sanitized journal entry. If completely blank, delete it."""
+    validate_yyyy_mm_dd(date, "Tanggal jurnal")
+    title = str(payload.get("title") or "").strip()
+    focus = str(payload.get("focus") or "").strip()
+    location = str(payload.get("location") or "").strip()
+    weather = str(payload.get("weather") or "").strip()
+    try:
+        mood = max(0, min(5, int(payload.get("mood") or 0)))
+    except (TypeError, ValueError):
+        mood = 0
+
+    body = sanitize_journal_html(str(payload.get("body") or ""))
     plain = strip_html(body)
-    body_lower = body.lower()
-    has_inline_media = "<img" in body_lower or "embed-card" in body_lower
-    refl_good = (payload.get("reflection_good") or "").strip()
-    refl_better = (payload.get("reflection_better") or "").strip()
+    refl_good = str(payload.get("reflection_good") or "").strip()
+    refl_better = str(payload.get("reflection_better") or "").strip()
 
     raw_grat = payload.get("gratitude") or []
+    if not isinstance(raw_grat, list):
+        raw_grat = []
     gratitude = [str(g or "").strip() for g in raw_grat]
     while len(gratitude) < 3:
         gratitude.append("")
-    has_gratitude = any(gratitude)
 
-    tags = payload.get("tags") or []
-    images = payload.get("images") or []
+    raw_tags = payload.get("tags") or []
+    tags = [str(t).strip() for t in raw_tags if str(t or "").strip()] if isinstance(raw_tags, list) else []
+    raw_imgs = payload.get("images") or []
+    images = [
+        str(im).strip()
+        for im in raw_imgs
+        if isinstance(im, str) and _SAFE_URL_RE.match(im.strip())
+    ] if isinstance(raw_imgs, list) else []
 
-    # If completely blank, delete record if exists
-    if not title and not focus and not plain and not has_inline_media and not has_gratitude and not refl_good and not refl_better and not tags and not images and not mood:
+    if not _is_journal_meaningful(
+        title, focus, plain, body, gratitude, refl_good, refl_better, tags, images, mood
+    ):
         delete_journal_db(date)
         return {"saved": False, "message": "Ignored empty journal"}
 
-    now_time = datetime.now().strftime("%H:%M:%S")
-    now_iso = datetime.now().isoformat()
+    now_dt = wib_now()
+    now_time = now_dt.strftime("%H:%M:%S")
+    now_iso = now_dt.isoformat()
     word_count = len(plain.split()) if plain else 0
 
     with get_db() as con:
@@ -473,7 +599,7 @@ def save_journal_db(date: str, payload: Dict[str, Any]) -> Dict[str, Any]:
             now_iso
         ))
 
-    return {"saved": True, "updated_at": now_time}
+    return {"saved": True, "updated_at": now_time, "body": body}
 
 
 def delete_journal_db(date: str) -> bool:
@@ -516,19 +642,19 @@ def search_journals_db(query_str: str) -> List[Dict[str, Any]]:
         # Run LIKE fallback only when FTS didn't yield results, failed, or query looks like a date/punctuation substring
         needs_like = fts_failed or not results or any(ch in q for ch in ("-", "/", "#", "@", "."))
         if needs_like:
-            like_pattern = f"%{q.lower()}%"
+            like_pattern = f"%{_escape_like(q.lower())}%"
             like_rows = con.execute("""
-                SELECT date, title, focus, mood, tags, images, body
+                SELECT date, title, focus, mood, gratitude, reflection_good, reflection_better, tags, images, body
                 FROM journals
                 WHERE (
-                    lower(date) LIKE ? OR
-                    lower(title) LIKE ? OR
-                    lower(focus) LIKE ? OR
-                    lower(plain_body) LIKE ? OR
-                    lower(tags) LIKE ? OR
-                    lower(gratitude) LIKE ? OR
-                    lower(reflection_good) LIKE ? OR
-                    lower(reflection_better) LIKE ?
+                    lower(date) LIKE ? ESCAPE '\\' OR
+                    lower(title) LIKE ? ESCAPE '\\' OR
+                    lower(focus) LIKE ? ESCAPE '\\' OR
+                    lower(plain_body) LIKE ? ESCAPE '\\' OR
+                    lower(tags) LIKE ? ESCAPE '\\' OR
+                    lower(gratitude) LIKE ? ESCAPE '\\' OR
+                    lower(reflection_good) LIKE ? ESCAPE '\\' OR
+                    lower(reflection_better) LIKE ? ESCAPE '\\'
                 )
                 ORDER BY date DESC
             """, (like_pattern,) * 8).fetchall()
@@ -536,21 +662,33 @@ def search_journals_db(query_str: str) -> List[Dict[str, Any]]:
             for r in like_rows:
                 if r["date"] in seen_dates:
                     continue
+                plain_body = strip_html(r["body"] or "")
+                grat = _safe_json_list(r["gratitude"])
+                tags = _safe_json_list(r["tags"])
+                imgs = _safe_json_list(r["images"])
+                if not _is_journal_meaningful(
+                    r["title"] or "", r["focus"] or "", plain_body, r["body"] or "",
+                    grat, r["reflection_good"] or "", r["reflection_better"] or "",
+                    tags, imgs, r["mood"] or 0,
+                ):
+                    continue
                 seen_dates.add(r["date"])
-                results.append(_journal_row_to_summary(r))
+                results.append(_journal_row_to_summary(r, plain_body=plain_body, tags=tags, images=imgs))
 
     return results
 
 
 def get_on_this_day_db(month: str, day: str, current_year: int) -> List[Dict[str, Any]]:
     """Fetch journal entries on month/day strictly from prior years."""
-    m_str = month.zfill(2)
-    d_str = day.zfill(2)
+    m_str = str(month).strip().zfill(2)
+    d_str = str(day).strip().zfill(2)
+    if not (m_str.isdigit() and 1 <= int(m_str) <= 12 and d_str.isdigit() and 1 <= int(d_str) <= 31):
+        raise ValueError("Parameter bulan/tanggal tidak valid")
     results = []
 
-    with get_db() as con:
+    with get_db(write=False) as con:
         rows = con.execute("""
-            SELECT date, title, focus, body
+            SELECT date, title, focus, mood, gratitude, reflection_good, reflection_better, tags, images, body
             FROM journals
             WHERE strftime('%m', date) = ?
               AND strftime('%d', date) = ?
@@ -563,13 +701,20 @@ def get_on_this_day_db(month: str, day: str, current_year: int) -> List[Dict[str
             plain_body = strip_html(raw_body)
             title = (r["title"] or "").strip()
             focus = (r["focus"] or "").strip()
-            if not title and not plain_body and not focus:
+            grat = _safe_json_list(r["gratitude"])
+            tags = _safe_json_list(r["tags"])
+            imgs = _safe_json_list(r["images"])
+            if not _is_journal_meaningful(
+                title, focus, plain_body, raw_body, grat,
+                r["reflection_good"] or "", r["reflection_better"] or "",
+                tags, imgs, r["mood"] or 0,
+            ):
                 continue
 
             results.append({
                 "date": r["date"],
                 "title": title or focus or r["date"],
-                "snippet": plain_body[:100] or focus,
+                "snippet": plain_body[:100] or focus or (r["reflection_good"] or "")[:100],
             })
 
     return results
@@ -597,48 +742,53 @@ DEFAULT_IBADAH = {
 }
 
 def get_ibadah_db(date: str) -> Dict[str, Any]:
-    """Retrieve ibadah record for a date."""
-    with get_db() as con:
+    """Retrieve ibadah record for a date with normalized wajib and sunnah keys."""
+    with get_db(write=False) as con:
         row = con.execute("SELECT sholat_wajib, sholat_sunnah FROM ibadah WHERE date = ?", (date,)).fetchone()
-        if not row:
-            rec = {
-                "sholat_wajib": dict(DEFAULT_IBADAH["sholat_wajib"]),
-                "sholat_sunnah": dict(DEFAULT_IBADAH["sholat_sunnah"]),
-            }
-        else:
+        wajib = dict(DEFAULT_IBADAH["sholat_wajib"])
+        sunnah = dict(DEFAULT_IBADAH["sholat_sunnah"])
+        if row:
             try:
-                wajib = json.loads(row["sholat_wajib"] or "{}")
+                loaded_w = json.loads(row["sholat_wajib"] or "{}")
+                if isinstance(loaded_w, dict):
+                    for k, v in loaded_w.items():
+                        wajib[str(k)] = bool(v)
             except Exception:
-                wajib = dict(DEFAULT_IBADAH["sholat_wajib"])
+                pass
             try:
-                sunnah = json.loads(row["sholat_sunnah"] or "{}")
+                loaded_s = json.loads(row["sholat_sunnah"] or "{}")
+                if isinstance(loaded_s, dict):
+                    for k, v in loaded_s.items():
+                        sunnah[str(k)] = bool(v)
             except Exception:
-                sunnah = dict(DEFAULT_IBADAH["sholat_sunnah"])
+                pass
 
-            rec = {
-                "sholat_wajib": wajib,
-                "sholat_sunnah": sunnah,
-            }
+        if sunnah.get("jumat"):
+            wajib["dzuhur"] = True
 
-        # Logika Sholat Jumat: Otomatis memenuhi Sholat Dzuhur
-        if rec.get("sholat_sunnah", {}).get("jumat"):
-            if "sholat_wajib" not in rec or not isinstance(rec["sholat_wajib"], dict):
-                rec["sholat_wajib"] = dict(DEFAULT_IBADAH["sholat_wajib"])
-            rec["sholat_wajib"]["dzuhur"] = True
-
-        return rec
+        return {"sholat_wajib": wajib, "sholat_sunnah": sunnah}
 
 
 def save_ibadah_db(date: str, payload: Dict[str, Any]) -> None:
-    """Save ibadah record for a date."""
-    wajib = payload.get("sholat_wajib") or {}
-    sunnah = payload.get("sholat_sunnah") or {}
+    """Save validated ibadah record for a date."""
+    if not isinstance(payload, dict):
+        raise ValueError("Payload ibadah harus berupa objek JSON")
+    raw_wajib = payload.get("sholat_wajib") if payload.get("sholat_wajib") is not None else {}
+    raw_sunnah = payload.get("sholat_sunnah") if payload.get("sholat_sunnah") is not None else {}
+    if not isinstance(raw_wajib, dict) or not isinstance(raw_sunnah, dict):
+        raise ValueError("sholat_wajib dan sholat_sunnah harus berupa objek")
 
-    # Logika Sholat Jumat: Jika Jumat selesai, Dzuhur otomatis selesai
+    wajib = dict(DEFAULT_IBADAH["sholat_wajib"])
+    for k, v in raw_wajib.items():
+        wajib[str(k)] = bool(v)
+    sunnah = dict(DEFAULT_IBADAH["sholat_sunnah"])
+    for k, v in raw_sunnah.items():
+        sunnah[str(k)] = bool(v)
+
     if sunnah.get("jumat"):
         wajib["dzuhur"] = True
 
-    now_iso = datetime.now().isoformat()
+    now_iso = wib_now().isoformat()
     with get_db() as con:
         con.execute("""
             INSERT INTO ibadah (date, sholat_wajib, sholat_sunnah, updated_at)
@@ -653,27 +803,6 @@ def save_ibadah_db(date: str, payload: Dict[str, Any]) -> None:
             json.dumps(sunnah, ensure_ascii=False),
             now_iso
         ))
-
-
-def get_all_ibadah_db() -> Dict[str, Any]:
-    """Get all ibadah records as a dictionary keyed by date."""
-    result = {}
-    with get_db() as con:
-        rows = con.execute("SELECT date, sholat_wajib, sholat_sunnah FROM ibadah ORDER BY date ASC").fetchall()
-        for r in rows:
-            try:
-                wajib = json.loads(r["sholat_wajib"] or "{}")
-            except Exception:
-                wajib = {}
-            try:
-                sunnah = json.loads(r["sholat_sunnah"] or "{}")
-            except Exception:
-                sunnah = {}
-            result[r["date"]] = {
-                "sholat_wajib": wajib,
-                "sholat_sunnah": sunnah,
-            }
-    return result
 
 
 # ===========================================================================
@@ -703,22 +832,32 @@ def get_tasks_db() -> List[Dict[str, Any]]:
 
 
 def save_tasks_db(tasks_list: List[Dict[str, Any]]) -> None:
-    """Replace all tasks atomically with the updated list."""
+    """Replace all tasks atomically with the validated updated list."""
     if not isinstance(tasks_list, list):
         raise ValueError("tasks_list must be a list")
-    now_iso = datetime.now().isoformat()
-    rows = [
-        (
-            t.get("id") or f"task_{idx}_{datetime.now().timestamp()}",
-            t.get("text", ""),
-            t.get("priority", "P1"),
+    now_iso = wib_now().isoformat()
+    seen_ids = set()
+    rows = []
+    for idx, t in enumerate(tasks_list):
+        if not isinstance(t, dict):
+            raise ValueError("Setiap item tugas harus berupa objek")
+        tid = str(t.get("id") or "").strip() or f"task_{idx}_{uuid.uuid4().hex[:8]}"
+        if tid in seen_ids:
+            tid = f"{tid}_{uuid.uuid4().hex[:4]}"
+        seen_ids.add(tid)
+        prio = str(t.get("priority") or "P1").strip() or "P1"
+        if prio not in ("P0", "P1", "P2"):
+            prio = "P1"
+        comp_at = t.get("completed_at")
+        rows.append((
+            tid,
+            str(t.get("text") or "").strip(),
+            prio,
             1 if t.get("completed") else 0,
-            t.get("completed_at"),
-            t.get("created_at") or now_iso,
+            str(comp_at) if comp_at else None,
+            str(t.get("created_at") or now_iso),
             idx,
-        )
-        for idx, t in enumerate(tasks_list)
-    ]
+        ))
     with get_db() as con:
         con.execute("DELETE FROM tasks;")
         con.executemany("""
@@ -758,26 +897,32 @@ def get_wishlist_db() -> List[Dict[str, Any]]:
 
 
 def save_wishlist_db(wishlist_list: List[Dict[str, Any]]) -> None:
-    """Replace all wishlist items atomically."""
+    """Replace all wishlist items atomically with validation."""
     if not isinstance(wishlist_list, list):
         raise ValueError("wishlist_list must be a list")
-    now_iso = datetime.now().isoformat()
-    rows = [
-        (
-            w.get("id") or f"wish_{idx}_{datetime.now().timestamp()}",
-            w.get("name", ""),
-            w.get("category", ""),
-            w.get("target_link", ""),
-            w.get("cost", ""),
-            w.get("image_url", ""),
+    now_iso = wib_now().isoformat()
+    seen_ids = set()
+    rows = []
+    for idx, w in enumerate(wishlist_list):
+        if not isinstance(w, dict):
+            raise ValueError("Setiap item wishlist harus berupa objek")
+        wid = str(w.get("id") or "").strip() or f"wish_{idx}_{uuid.uuid4().hex[:8]}"
+        if wid in seen_ids:
+            wid = f"{wid}_{uuid.uuid4().hex[:4]}"
+        seen_ids.add(wid)
+        rows.append((
+            wid,
+            str(w.get("name") or "").strip(),
+            str(w.get("category") or "").strip(),
+            str(w.get("target_link") or "").strip(),
+            str(w.get("cost") or "").strip(),
+            str(w.get("image_url") or "").strip(),
             1 if w.get("acquired") else 0,
-            w.get("acquired_at") or "",
-            w.get("notes", ""),
-            w.get("created_at") or now_iso,
+            str(w.get("acquired_at") or ""),
+            str(w.get("notes") or "").strip(),
+            str(w.get("created_at") or now_iso),
             idx,
-        )
-        for idx, w in enumerate(wishlist_list)
-    ]
+        ))
     with get_db() as con:
         con.execute("DELETE FROM wishlist;")
         con.executemany("""
@@ -816,7 +961,7 @@ def _load_val(val: Any) -> Any:
 
 def get_prayers_db() -> Dict[str, Any]:
     """Retrieve all prayer guides as a dictionary keyed by sholat_key."""
-    with get_db() as con:
+    with get_db(write=False) as con:
         rows = con.execute("""
             SELECT sholat_key, name, icon, theme, bacaan_sunnah, pembuka_doa, doa_khusus, doa_penutup
             FROM prayers
@@ -824,13 +969,9 @@ def get_prayers_db() -> Dict[str, Any]:
 
         result = {}
         for r in rows:
-            try:
-                bacaan = json.loads(r["bacaan_sunnah"] or "[]")
-            except Exception:
-                bacaan = []
-
+            bacaan = _safe_json_list(r["bacaan_sunnah"])
             result[r["sholat_key"]] = {
-                "name": r["name"],
+                "name": r["name"] or r["sholat_key"],
                 "icon": r["icon"] or "",
                 "theme": r["theme"] or "",
                 "bacaan_sunnah": bacaan,
@@ -842,11 +983,15 @@ def get_prayers_db() -> Dict[str, Any]:
 
 
 def save_prayers_db(prayers_dict: Dict[str, Any]) -> None:
-    """Save or update full prayers collection."""
-    now_iso = datetime.now().isoformat()
+    """Save or update full prayers collection with type validation."""
+    if not isinstance(prayers_dict, dict):
+        raise ValueError("Payload prayers harus berupa objek")
+    now_iso = wib_now().isoformat()
     with get_db() as con:
         for key, p in prayers_dict.items():
-            bacaan = p.get("bacaan_sunnah") or []
+            if not isinstance(p, dict):
+                raise ValueError(f"Item doa '{key}' harus berupa objek")
+            bacaan = p.get("bacaan_sunnah") if isinstance(p.get("bacaan_sunnah"), list) else []
             con.execute("""
                 INSERT INTO prayers (
                     sholat_key, name, icon, theme, bacaan_sunnah, pembuka_doa, doa_khusus, doa_penutup, updated_at
@@ -861,10 +1006,10 @@ def save_prayers_db(prayers_dict: Dict[str, Any]) -> None:
                     doa_penutup = excluded.doa_penutup,
                     updated_at = excluded.updated_at;
             """, (
-                key,
-                p.get("name", key.capitalize()),
-                p.get("icon", "🕌"),
-                p.get("theme", ""),
+                str(key),
+                str(p.get("name") or str(key).capitalize()),
+                str(p.get("icon") or "🕌"),
+                str(p.get("theme") or ""),
                 json.dumps(bacaan, ensure_ascii=False),
                 _dump_val(p.get("pembuka_doa")),
                 _dump_val(p.get("doa_khusus")),
@@ -875,18 +1020,28 @@ def save_prayers_db(prayers_dict: Dict[str, Any]) -> None:
 
 def update_prayer_single_db(sholat_key: str, payload: Dict[str, Any]) -> None:
     """Update custom prayer or sunnah reading for a single sholat."""
-    now_iso = datetime.now().isoformat()
+    if not isinstance(payload, dict):
+        raise ValueError("Payload doa harus berupa objek")
+    now_iso = wib_now().isoformat()
     with get_db() as con:
         existing = con.execute("SELECT * FROM prayers WHERE sholat_key = ?", (sholat_key,)).fetchone()
         if existing:
+            new_name = str(payload.get("name") or existing["name"] or sholat_key.capitalize()) if "name" in payload else existing["name"]
+            new_icon = str(payload.get("icon") or existing["icon"] or "🕌") if "icon" in payload else existing["icon"]
             new_doa = _dump_val(payload.get("doa_khusus")) if "doa_khusus" in payload else existing["doa_khusus"]
-            new_bacaan = json.dumps(payload.get("bacaan_sunnah"), ensure_ascii=False) if "bacaan_sunnah" in payload else existing["bacaan_sunnah"]
+            if "bacaan_sunnah" in payload:
+                raw_bac = payload.get("bacaan_sunnah")
+                new_bacaan = json.dumps(raw_bac if isinstance(raw_bac, list) else [], ensure_ascii=False)
+            else:
+                new_bacaan = existing["bacaan_sunnah"]
             new_pembuka = _dump_val(payload.get("pembuka_doa")) if "pembuka_doa" in payload else existing["pembuka_doa"]
             new_penutup = _dump_val(payload.get("doa_penutup")) if "doa_penutup" in payload else existing["doa_penutup"]
-            new_theme = payload.get("theme") if "theme" in payload else existing["theme"]
+            new_theme = str(payload.get("theme") or "") if "theme" in payload else existing["theme"]
 
             con.execute("""
                 UPDATE prayers SET
+                    name = ?,
+                    icon = ?,
                     doa_khusus = ?,
                     bacaan_sunnah = ?,
                     pembuka_doa = ?,
@@ -894,18 +1049,19 @@ def update_prayer_single_db(sholat_key: str, payload: Dict[str, Any]) -> None:
                     theme = ?,
                     updated_at = ?
                 WHERE sholat_key = ?;
-            """, (new_doa, new_bacaan, new_pembuka, new_penutup, new_theme, now_iso, sholat_key))
+            """, (new_name, new_icon, new_doa, new_bacaan, new_pembuka, new_penutup, new_theme, now_iso, sholat_key))
         else:
+            raw_bac = payload.get("bacaan_sunnah")
             con.execute("""
                 INSERT INTO prayers (
                     sholat_key, name, icon, theme, bacaan_sunnah, pembuka_doa, doa_khusus, doa_penutup, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 sholat_key,
-                payload.get("name", sholat_key.capitalize()),
-                payload.get("icon", "🕌"),
-                payload.get("theme", ""),
-                json.dumps(payload.get("bacaan_sunnah") or [], ensure_ascii=False),
+                str(payload.get("name") or sholat_key.capitalize()),
+                str(payload.get("icon") or "🕌"),
+                str(payload.get("theme") or ""),
+                json.dumps(raw_bac if isinstance(raw_bac, list) else [], ensure_ascii=False),
                 _dump_val(payload.get("pembuka_doa")),
                 _dump_val(payload.get("doa_khusus")),
                 _dump_val(payload.get("doa_penutup")),
@@ -919,19 +1075,22 @@ def update_prayer_single_db(sholat_key: str, payload: Dict[str, Any]) -> None:
 
 def get_health_roadmap_db() -> Dict[str, Any]:
     """Retrieve full health roadmap document."""
-    with get_db() as con:
+    with get_db(write=False) as con:
         row = con.execute("SELECT data FROM health_roadmap WHERE key = 'main'").fetchone()
         if not row:
             return {}
         try:
-            return json.loads(row["data"] or "{}")
+            parsed = json.loads(row["data"] or "{}")
+            return parsed if isinstance(parsed, dict) else {}
         except Exception:
             return {}
 
 
 def save_health_roadmap_db(data: Dict[str, Any]) -> None:
-    """Save full health roadmap document."""
-    now_iso = datetime.now().isoformat()
+    """Save validated full health roadmap document."""
+    if not isinstance(data, dict):
+        raise ValueError("Payload health roadmap harus berupa objek")
+    now_iso = wib_now().isoformat()
     with get_db() as con:
         con.execute("""
             INSERT INTO health_roadmap (key, data, updated_at)
@@ -939,7 +1098,7 @@ def save_health_roadmap_db(data: Dict[str, Any]) -> None:
             ON CONFLICT(key) DO UPDATE SET
                 data = excluded.data,
                 updated_at = excluded.updated_at;
-        """, (json.dumps(data, ensure_ascii=False), now_iso))
+        """, (json.dumps(data, ensure_ascii=False, allow_nan=False), now_iso))
 
 
 def toggle_health_item_db(item_id: str) -> bool:
@@ -952,11 +1111,22 @@ def toggle_health_item_db(item_id: str) -> bool:
             data = json.loads(row["data"] or "{}")
         except Exception:
             return False
+        if not isinstance(data, dict):
+            return False
+
+        phases = data.get("phases")
+        if not isinstance(phases, list):
+            return False
 
         found = False
-        for phase in data.get("phases", []):
-            for item in phase.get("action_items", []):
-                if item.get("id") == item_id:
+        for phase in phases:
+            if not isinstance(phase, dict):
+                continue
+            items = phase.get("action_items")
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if isinstance(item, dict) and item.get("id") == item_id:
                     item["done"] = not item.get("done", False)
                     found = True
                     break
@@ -964,9 +1134,9 @@ def toggle_health_item_db(item_id: str) -> bool:
                 break
 
         if found:
-            now_iso = datetime.now().isoformat()
+            now_iso = wib_now().isoformat()
             con.execute("UPDATE health_roadmap SET data = ?, updated_at = ? WHERE key = 'main'", (
-                json.dumps(data, ensure_ascii=False),
+                json.dumps(data, ensure_ascii=False, allow_nan=False),
                 now_iso
             ))
             return True
@@ -977,17 +1147,24 @@ def update_health_weight_db(current_weight: float) -> Dict[str, Any]:
     """Update the user's current weight inside the health roadmap document."""
     with get_db() as con:
         row = con.execute("SELECT data FROM health_roadmap WHERE key = 'main'").fetchone()
-        data = json.loads(row["data"] or "{}") if row else {}
+        data: Dict[str, Any] = {}
+        if row:
+            try:
+                loaded = json.loads(row["data"] or "{}")
+                if isinstance(loaded, dict):
+                    data = loaded
+            except Exception:
+                data = {}
         val = int(current_weight) if float(current_weight).is_integer() else round(float(current_weight), 1)
         data["current_weight"] = val
-        now_iso = datetime.now().isoformat()
+        now_iso = wib_now().isoformat()
         con.execute("""
             INSERT INTO health_roadmap (key, data, updated_at)
             VALUES ('main', ?, ?)
             ON CONFLICT(key) DO UPDATE SET
                 data = excluded.data,
                 updated_at = excluded.updated_at;
-        """, (json.dumps(data, ensure_ascii=False), now_iso))
+        """, (json.dumps(data, ensure_ascii=False, allow_nan=False), now_iso))
         return data
 
 
@@ -1059,9 +1236,12 @@ INITIAL_COMICS = [
 
 
 def seed_default_comics_if_empty() -> None:
-    """Populate default 56 comics into SQLite if table has no records."""
-    now_iso = datetime.now().isoformat()
+    """Populate starter 56 comics into SQLite only on first initialization."""
+    now_iso = wib_now().isoformat()
     with get_db() as con:
+        seeded = con.execute("SELECT value FROM app_settings WHERE key = 'comics_seeded'").fetchone()
+        if seeded:
+            return
         count = con.execute("SELECT COUNT(*) as c FROM comics").fetchone()["c"]
         if count == 0:
             for idx, c in enumerate(INITIAL_COMICS):
@@ -1080,6 +1260,25 @@ def seed_default_comics_if_empty() -> None:
                     now_iso,
                     now_iso
                 ))
+        con.execute(
+            "INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('comics_seeded', '1', ?)",
+            (now_iso,),
+        )
+
+
+def _row_to_comic_dict(r: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": r["id"],
+        "title": r["title"],
+        "type": r["type"] or "Manhwa",
+        "last_chapter": max(1, int(r["last_chapter"] or 1)),
+        "status": r["status"] or "reading",
+        "url": r["url"] or "",
+        "notes": r["notes"] or "",
+        "sort_order": r["sort_order"] or 0,
+        "updated_at": r["updated_at"] or "",
+        "created_at": r["created_at"] or "",
+    }
 
 
 def get_comics_db(
@@ -1088,7 +1287,7 @@ def get_comics_db(
     search: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Retrieve comics with optional filtering and search."""
-    with get_db() as con:
+    with get_db(write=False) as con:
         query = "SELECT * FROM comics WHERE 1=1"
         params: List[Any] = []
 
@@ -1101,8 +1300,8 @@ def get_comics_db(
             params.append(status_filter.lower())
 
         if search and search.strip():
-            query += " AND (lower(title) LIKE ? OR lower(notes) LIKE ?)"
-            pat = f"%{search.strip().lower()}%"
+            query += " AND (lower(title) LIKE ? ESCAPE '\\' OR lower(notes) LIKE ? ESCAPE '\\')"
+            pat = f"%{_escape_like(search.strip().lower())}%"
             params.extend([pat, pat])
 
         query += """ ORDER BY 
@@ -1114,41 +1313,32 @@ def get_comics_db(
             END ASC,
             lower(title) ASC"""
         rows = con.execute(query, params).fetchall()
-
-        return [
-            {
-                "id": r["id"],
-                "title": r["title"],
-                "type": r["type"] or "Manhwa",
-                "last_chapter": r["last_chapter"] or 1,
-                "status": r["status"] or "reading",
-                "url": r["url"] or "",
-                "notes": r["notes"] or "",
-                "sort_order": r["sort_order"] or 0,
-                "updated_at": r["updated_at"] or "",
-                "created_at": r["created_at"] or "",
-            }
-            for r in rows
-        ]
+        return [_row_to_comic_dict(r) for r in rows]
 
 
 def save_comic_db(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Create or update a comic record."""
-    cid = payload.get("id")
-    title = (payload.get("title") or "").strip()
+    """Create or update a validated comic record with consistent response fields."""
+    if not isinstance(payload, dict):
+        raise ValueError("Payload komik harus berupa objek")
+    cid = str(payload.get("id") or "").strip()
+    title = str(payload.get("title") or "").strip()
     if not title:
-        raise ValueError("Title is required")
+        raise ValueError("Judul komik wajib diisi")
 
-    now_iso = datetime.now().isoformat()
+    now_iso = wib_now().isoformat()
     if not cid:
-        safe_slug = re.sub(r'[^a-zA-Z0-9]', '_', title.lower()).strip('_')[:30]
-        cid = f"comic_{safe_slug}_{int(datetime.now().timestamp())}"
+        safe_slug = re.sub(r'[^a-zA-Z0-9]', '_', title.lower()).strip('_')[:24] or "entry"
+        cid = f"comic_{safe_slug}_{uuid.uuid4().hex[:8]}"
 
-    ctype = payload.get("type") or "Manhwa"
-    chapter = int(payload.get("last_chapter") or 1)
-    status = payload.get("status") or "reading"
-    url = (payload.get("url") or "").strip()
-    notes = (payload.get("notes") or "").strip()
+    ctype = str(payload.get("type") or "Manhwa").strip() or "Manhwa"
+    raw_ch = payload.get("last_chapter")
+    try:
+        chapter = max(1, int(raw_ch)) if raw_ch not in (None, "") else 1
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Nomor chapter harus berupa angka valid") from exc
+    status = str(payload.get("status") or "reading").strip() or "reading"
+    url = str(payload.get("url") or "").strip()
+    notes = str(payload.get("notes") or "").strip()
 
     with get_db() as con:
         existing = con.execute("SELECT id FROM comics WHERE id = ?", (cid,)).fetchone()
@@ -1172,17 +1362,8 @@ def save_comic_db(payload: Dict[str, Any]) -> Dict[str, Any]:
                     id, title, type, last_chapter, status, url, notes, sort_order, updated_at, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (cid, title, ctype, chapter, status, url, notes, next_order, now_iso, now_iso))
-
-    return {
-        "id": cid,
-        "title": title,
-        "type": ctype,
-        "last_chapter": chapter,
-        "status": status,
-        "url": url,
-        "notes": notes,
-        "updated_at": now_iso,
-    }
+        saved_row = con.execute("SELECT * FROM comics WHERE id = ?", (cid,)).fetchone()
+        return _row_to_comic_dict(saved_row)
 
 
 def update_comic_chapter_db(
@@ -1191,32 +1372,28 @@ def update_comic_chapter_db(
     new_chapter: Optional[int] = None
 ) -> Optional[Dict[str, Any]]:
     """Increment/decrement or set exact chapter for a comic."""
-    now_iso = datetime.now().isoformat()
+    now_iso = wib_now().isoformat()
     with get_db() as con:
         row = con.execute("SELECT * FROM comics WHERE id = ?", (comic_id,)).fetchone()
         if not row:
             return None
 
-        curr = int(row["last_chapter"] or 1)
-        if new_chapter is not None:
-            updated_ch = max(1, int(new_chapter))
-        elif delta is not None:
-            updated_ch = max(1, curr + int(delta))
-        else:
-            updated_ch = curr
+        curr = max(1, int(row["last_chapter"] or 1))
+        try:
+            if new_chapter is not None:
+                updated_ch = max(1, int(new_chapter))
+            elif delta is not None:
+                updated_ch = max(1, curr + int(delta))
+            else:
+                updated_ch = curr
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Nilai chapter atau delta harus berupa bilangan bulat") from exc
 
         con.execute("UPDATE comics SET last_chapter = ?, updated_at = ? WHERE id = ?", (
             updated_ch, now_iso, comic_id
         ))
-
-        return {
-            "id": comic_id,
-            "title": row["title"],
-            "type": row["type"],
-            "last_chapter": updated_ch,
-            "status": row["status"],
-            "updated_at": now_iso,
-        }
+        saved_row = con.execute("SELECT * FROM comics WHERE id = ?", (comic_id,)).fetchone()
+        return _row_to_comic_dict(saved_row)
 
 
 def delete_comic_db(comic_id: str) -> bool:
@@ -1231,14 +1408,10 @@ def delete_comic_db(comic_id: str) -> bool:
 # ===========================================================================
 
 def _bt_today_str(today_str: Optional[str] = None) -> str:
-    """Return validated YYYY-MM-DD local date string for BT daily logs."""
+    """Return validated YYYY-MM-DD WIB date string for BT daily logs."""
     if not today_str:
-        return datetime.now().strftime("%Y-%m-%d")
-    try:
-        datetime.strptime(today_str, "%Y-%m-%d")
-    except ValueError as exc:
-        raise ValueError("Format tanggal harus YYYY-MM-DD") from exc
-    return today_str
+        return wib_today_str()
+    return validate_yyyy_mm_dd(today_str, "Format tanggal")
 
 
 def _normalize_bt_name(raw_name: str) -> str:
@@ -1274,16 +1447,21 @@ def _fetch_today_bt_rows(con: sqlite3.Connection, target_date: str) -> List[Dict
     return [_row_to_bt_dict(r) for r in rows]
 
 
-def _purge_stale_bt_rows(con: sqlite3.Connection, target_date: str) -> None:
-    """Remove any BT log entries from previous days."""
-    con.execute("DELETE FROM comic_bt_logs WHERE log_date != ?", (target_date,))
+def _purge_stale_bt_rows_if_current(con: sqlite3.Connection, target_date: str) -> None:
+    """Only auto-reset prior-day BT logs when target_date is near current WIB today (within +/-1 day)."""
+    target_d = datetime.strptime(target_date, "%Y-%m-%d").date()
+    today_d = wib_now().date()
+    if abs((target_d - today_d).days) <= 1:
+        con.execute("DELETE FROM comic_bt_logs WHERE log_date < ?", (target_date,))
 
 
 def get_comic_bt_db(today_str: Optional[str] = None) -> Dict[str, Any]:
-    """Retrieve today's BT partner list after wiping any prior-day records."""
+    """Retrieve today's BT partner list (auto-resetting stale prior-day entries on day change)."""
     target_date = _bt_today_str(today_str)
-    with get_db() as con:
-        _purge_stale_bt_rows(con, target_date)
+    should_purge = abs((datetime.strptime(target_date, "%Y-%m-%d").date() - wib_now().date()).days) <= 1
+    with get_db(write=should_purge) as con:
+        if should_purge:
+            _purge_stale_bt_rows_if_current(con, target_date)
         items = _fetch_today_bt_rows(con, target_date)
     return {"date": target_date, "items": items}
 
@@ -1296,11 +1474,11 @@ def add_comic_bt_db(name: str, today_str: Optional[str] = None) -> Dict[str, Any
         raise ValueError("Nama partner BT tidak boleh kosong")
 
     target_date = _bt_today_str(today_str)
-    now_iso = datetime.now().isoformat(timespec="seconds")
+    now_iso = wib_now().isoformat(timespec="seconds")
     bt_id = f"bt_{uuid.uuid4().hex[:10]}"
 
     with get_db() as con:
-        _purge_stale_bt_rows(con, target_date)
+        _purge_stale_bt_rows_if_current(con, target_date)
         try:
             con.execute(
                 """
@@ -1331,14 +1509,16 @@ def add_comic_bt_db(name: str, today_str: Optional[str] = None) -> Dict[str, Any
 
 
 def delete_comic_bt_db(bt_id: str, today_str: Optional[str] = None) -> Dict[str, Any]:
-    """Delete a single BT log entry by ID for today."""
-    target_date = _bt_today_str(today_str)
+    """Delete a single BT log entry by ID without triggering destructive cross-day purges."""
+    target_date = _bt_today_str(today_str) if today_str else wib_today_str()
     with get_db() as con:
-        _purge_stale_bt_rows(con, target_date)
-        cur = con.execute(
-            "DELETE FROM comic_bt_logs WHERE id = ? AND log_date = ?",
-            (bt_id, target_date),
-        )
+        if today_str:
+            cur = con.execute("DELETE FROM comic_bt_logs WHERE id = ? AND log_date = ?", (bt_id, target_date))
+        else:
+            row = con.execute("SELECT log_date FROM comic_bt_logs WHERE id = ?", (bt_id,)).fetchone()
+            if row:
+                target_date = row["log_date"]
+            cur = con.execute("DELETE FROM comic_bt_logs WHERE id = ?", (bt_id,))
         items = _fetch_today_bt_rows(con, target_date)
     return {"deleted": cur.rowcount > 0, "date": target_date, "items": items}
 
@@ -1355,13 +1535,29 @@ def clear_comic_bt_db(today_str: Optional[str] = None) -> Dict[str, Any]:
 # PMO RELAPSE & RECOVERY TRACKER REPOSITORY
 # ===========================================================================
 
+def _parse_iso_wib(raw_iso: Any) -> datetime:
+    """Parse an ISO-8601 datetime string and normalize naive values to Asia/Jakarta."""
+    if not isinstance(raw_iso, str) or not raw_iso.strip():
+        raise ValueError("Format waktu ISO tidak valid")
+    cleaned = raw_iso.strip()
+    if cleaned.endswith("Z"):
+        cleaned = cleaned[:-1] + "+00:00"
+    dt = datetime.fromisoformat(cleaned)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=WIB_TZ)
+    return dt
+
+
 def seed_default_pmo_if_empty() -> None:
-    """Seed initial PMO clean state if no records exist."""
+    """Seed initial PMO clean state only once during initial database setup."""
     with get_db() as con:
+        seeded = con.execute("SELECT value FROM app_settings WHERE key = 'pmo_seeded'").fetchone()
+        if seeded:
+            return
         row = con.execute("SELECT COUNT(*) FROM pmo_relapses").fetchone()
+        now_iso = wib_now().isoformat()
         if row and row[0] == 0:
             initial_id = "pmo_init_20261121"
-            # Relapse reported by user today: 21 Nov 2026 at 09:30 WIB
             relapse_at = "2026-11-21T09:30:00+07:00"
             created_at = "2026-11-21T09:30:42+07:00"
             con.execute("""
@@ -1380,20 +1576,27 @@ def seed_default_pmo_if_empty() -> None:
                 INSERT OR REPLACE INTO app_settings (key, value, updated_at)
                 VALUES ('pmo_clean_since', ?, ?)
             """, (relapse_at, created_at))
+        con.execute(
+            "INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('pmo_seeded', '1', ?)",
+            (now_iso,),
+        )
 
 
 def get_pmo_tracker_db() -> Dict[str, Any]:
-    """Return PMO clean state, relapses history, and recovery stats."""
-    with get_db() as con:
+    """Return PMO clean state, chronologically sorted relapses history, and recovery stats."""
+    with get_db(write=False) as con:
         clean_row = con.execute("SELECT value FROM app_settings WHERE key = 'pmo_clean_since'").fetchone()
         clean_since = clean_row[0] if clean_row else "2026-11-21T09:30:00+07:00"
 
         cur = con.execute("""
             SELECT id, relapse_at, trigger, mood_before, notes, streak_before_hours, created_at
             FROM pmo_relapses
-            ORDER BY relapse_at DESC
         """)
         relapses = [dict(r) for r in cur.fetchall()]
+        relapses.sort(
+            key=lambda r: _parse_iso_wib(r["relapse_at"]).timestamp() if r.get("relapse_at") else 0.0,
+            reverse=True,
+        )
 
         longest_hours = 0.0
         for r in relapses:
@@ -1402,9 +1605,8 @@ def get_pmo_tracker_db() -> Dict[str, Any]:
                 longest_hours = sb
 
         try:
-            clean_dt = datetime.fromisoformat(clean_since)
-            now_dt = datetime.now(clean_dt.tzinfo) if clean_dt.tzinfo else datetime.now()
-            current_streak_hours = max(0.0, (now_dt - clean_dt).total_seconds() / 3600.0)
+            clean_dt = _parse_iso_wib(clean_since)
+            current_streak_hours = max(0.0, (wib_now() - clean_dt).total_seconds() / 3600.0)
         except Exception:
             current_streak_hours = 0.0
 
@@ -1421,31 +1623,35 @@ def get_pmo_tracker_db() -> Dict[str, Any]:
 
 
 def log_pmo_relapse_db(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Log a new PMO relapse event and reset clean streak."""
-    relapse_at = payload.get("relapse_at")
-    if not relapse_at:
-        now = datetime.now().astimezone()
-        relapse_at = now.isoformat()
+    """Log a validated PMO relapse event and update clean streak chronologically."""
+    if not isinstance(payload, dict):
+        raise ValueError("Payload relapse harus berupa objek")
+    raw_relapse_at = payload.get("relapse_at")
+    if raw_relapse_at:
+        curr_dt = _parse_iso_wib(raw_relapse_at)
+    else:
+        curr_dt = wib_now()
+    relapse_at = curr_dt.isoformat()
 
-    trigger = payload.get("trigger", "").strip()
-    mood_before = payload.get("mood_before", "").strip()
-    notes = payload.get("notes", "").strip()
+    trigger = str(payload.get("trigger") or "").strip()
+    mood_before = str(payload.get("mood_before") or "").strip()
+    notes = str(payload.get("notes") or "").strip()
 
     with get_db() as con:
         clean_row = con.execute("SELECT value FROM app_settings WHERE key = 'pmo_clean_since'").fetchone()
         streak_before_hours = 0.0
+        prev_clean_dt: Optional[datetime] = None
         if clean_row and clean_row[0]:
             try:
-                prev_clean_dt = datetime.fromisoformat(clean_row[0])
-                curr_dt = datetime.fromisoformat(relapse_at)
+                prev_clean_dt = _parse_iso_wib(clean_row[0])
                 diff_sec = (curr_dt - prev_clean_dt).total_seconds()
                 if diff_sec > 0:
                     streak_before_hours = round(diff_sec / 3600.0, 2)
             except Exception:
-                pass
+                prev_clean_dt = None
 
-        relapse_id = f"pmo_{int(datetime.now().timestamp() * 1000)}"
-        now_iso = datetime.now().astimezone().isoformat()
+        relapse_id = f"pmo_{uuid.uuid4().hex[:10]}"
+        now_iso = wib_now().isoformat()
 
         con.execute("""
             INSERT INTO pmo_relapses (id, relapse_at, trigger, mood_before, notes, streak_before_hours, created_at)
@@ -1460,10 +1666,11 @@ def log_pmo_relapse_db(payload: Dict[str, Any]) -> Dict[str, Any]:
             now_iso
         ))
 
-        con.execute("""
-            INSERT OR REPLACE INTO app_settings (key, value, updated_at)
-            VALUES ('pmo_clean_since', ?, ?)
-        """, (relapse_at, now_iso))
+        if prev_clean_dt is None or curr_dt >= prev_clean_dt:
+            con.execute("""
+                INSERT OR REPLACE INTO app_settings (key, value, updated_at)
+                VALUES ('pmo_clean_since', ?, ?)
+            """, (relapse_at, now_iso))
 
         return {
             "id": relapse_id,
@@ -1477,29 +1684,38 @@ def log_pmo_relapse_db(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def delete_pmo_relapse_db(relapse_id: str) -> bool:
-    """Delete a PMO relapse record."""
+    """Delete a PMO relapse record and recompute pmo_clean_since chronologically."""
     with get_db() as con:
         cur = con.execute("DELETE FROM pmo_relapses WHERE id = ?", (relapse_id,))
         ok = cur.rowcount > 0
         if ok:
-            latest = con.execute("SELECT relapse_at FROM pmo_relapses ORDER BY relapse_at DESC LIMIT 1").fetchone()
-            if latest and latest[0]:
-                now_iso = datetime.now().astimezone().isoformat()
+            rows = con.execute("SELECT relapse_at FROM pmo_relapses").fetchall()
+            valid_dates: List[datetime] = []
+            for r in rows:
+                try:
+                    valid_dates.append(_parse_iso_wib(r[0]))
+                except Exception:
+                    pass
+            if valid_dates:
+                latest_iso = max(valid_dates, key=lambda d: d.timestamp()).isoformat()
+                now_iso = wib_now().isoformat()
                 con.execute("""
                     INSERT OR REPLACE INTO app_settings (key, value, updated_at)
                     VALUES ('pmo_clean_since', ?, ?)
-                """, (latest[0], now_iso))
+                """, (latest_iso, now_iso))
         return ok
 
 
 def update_pmo_clean_since_db(clean_since_iso: str) -> None:
-    """Manually update the clean start timestamp."""
-    now_iso = datetime.now().astimezone().isoformat()
+    """Manually update the clean start timestamp after validating ISO datetime."""
+    parsed_dt = _parse_iso_wib(clean_since_iso)
+    normalized_iso = parsed_dt.isoformat()
+    now_iso = wib_now().isoformat()
     with get_db() as con:
         con.execute("""
             INSERT OR REPLACE INTO app_settings (key, value, updated_at)
             VALUES ('pmo_clean_since', ?, ?)
-        """, (clean_since_iso, now_iso))
+        """, (normalized_iso, now_iso))
 
 
 # ===========================================================================
@@ -1694,7 +1910,14 @@ def _enrich_career_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
         p1["focus"] = DEFAULT_CAREER_ROADMAP["phase1"]["focus"]
 
     default_branches = {b["id"]: b for b in DEFAULT_CAREER_ROADMAP["branches"]}
-    for br in data.get("branches", []):
+    raw_branches = data.get("branches")
+    if not isinstance(raw_branches, list):
+        data["branches"] = json.loads(json.dumps(DEFAULT_CAREER_ROADMAP["branches"]))
+        raw_branches = data["branches"]
+    clean_branches = []
+    for br in raw_branches:
+        if not isinstance(br, dict):
+            continue
         bid = br.get("id")
         ref = default_branches.get(bid, {})
         if "target_muara" not in br:
@@ -1705,13 +1928,16 @@ def _enrich_career_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
             br["condition"] = ref.get("condition", br.get("badge", ""))
         if "secondary_muara" not in br and "secondary_muara" in ref:
             br["secondary_muara"] = ref["secondary_muara"]
+        clean_branches.append(br)
+    data["branches"] = clean_branches
 
     p3 = data.get("phase3")
     if isinstance(p3, dict) and isinstance(p3.get("paths"), list):
-        for p in p3["paths"]:
+        p3["paths"] = [p for p in p3["paths"] if isinstance(p, dict)]
+        for idx, p in enumerate(p3["paths"]):
             label_lower = (p.get("label") or "").lower()
             if "id" not in p:
-                p["id"] = "muara_pns" if "pns" in label_lower else "muara_swasta"
+                p["id"] = "muara_pns" if "pns" in label_lower else (f"muara_swasta_{idx}" if idx > 0 else "muara_swasta")
             if "subtitle" not in p:
                 p["subtitle"] = "Stabilitas & Kenaikan Pangkat" if p["id"] == "muara_pns" else "Mid–Senior QA / Engineer"
     return data
@@ -1719,7 +1945,7 @@ def _enrich_career_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
 
 def _normalize_career_payload(raw_data: Any) -> Dict[str, Any]:
     """Normalize loaded career roadmap JSON or fall back to defaults."""
-    if not isinstance(raw_data, dict) or not raw_data.get("branches"):
+    if not isinstance(raw_data, dict) or not isinstance(raw_data.get("branches"), list) or not raw_data.get("branches"):
         return json.loads(json.dumps(DEFAULT_CAREER_ROADMAP))
     for k, v in DEFAULT_CAREER_ROADMAP.items():
         if k not in raw_data:
@@ -1729,7 +1955,7 @@ def _normalize_career_payload(raw_data: Any) -> Dict[str, Any]:
 
 def get_career_roadmap_db() -> Dict[str, Any]:
     """Retrieve career roadmap from app_settings, seeding default if missing."""
-    now_iso = datetime.now().isoformat()
+    now_iso = wib_now().isoformat()
     with get_db() as con:
         row = con.execute("SELECT value FROM app_settings WHERE key = 'career_roadmap'").fetchone()
         if not row:
@@ -1742,14 +1968,17 @@ def get_career_roadmap_db() -> Dict[str, Any]:
 
 
 def save_career_roadmap_db(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Save career roadmap atomically to app_settings."""
-    now_iso = datetime.now().isoformat()
+    """Validate, normalize, and save career roadmap atomically to app_settings."""
+    if not isinstance(payload, dict):
+        raise ValueError("Payload career roadmap harus berupa objek")
+    normalized = _normalize_career_payload(payload)
+    now_iso = wib_now().isoformat()
     with get_db() as con:
         con.execute("""
             INSERT OR REPLACE INTO app_settings (key, value, updated_at)
             VALUES ('career_roadmap', ?, ?)
-        """, (_dump_val(payload), now_iso))
-    return payload
+        """, (_dump_val(normalized), now_iso))
+    return normalized
 
 
 def _apply_daily_id_state(day_done: List[str], item_id: str, completed: Optional[bool] = None) -> List[str]:
@@ -1770,10 +1999,14 @@ def toggle_career_daily_target_db(
     completed: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Atomically set or toggle a Phase 1 daily target for a specific YYYY-MM-DD date."""
-    now_iso = datetime.now().isoformat()
+    validate_yyyy_mm_dd(date_str, "Format tanggal")
+    now_iso = wib_now().isoformat()
     with get_db() as con:
         row = con.execute("SELECT value FROM app_settings WHERE key = 'career_roadmap'").fetchone()
         data = _normalize_career_payload(_load_val(row[0]) if row else None)
+        valid_ids = {t.get("id") for t in (data.get("phase1") or {}).get("daily_targets", []) if isinstance(t, dict)}
+        if valid_ids and target_id not in valid_ids:
+            raise ValueError("Target karier harian tidak ditemukan")
         daily_logs = data.setdefault("daily_logs", {})
         day_done = _apply_daily_id_state(daily_logs.get(date_str) or [], target_id, completed)
         if day_done:
@@ -2066,6 +2299,8 @@ def get_schedule_db() -> Dict[str, Any]:
 
 def upsert_schedule_block_db(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Create or update a schedule block atomically."""
+    if not isinstance(payload, dict):
+        raise ValueError("Payload jadwal harus berupa objek")
     title = str(payload.get("title") or "").strip()[:120]
     if not title:
         raise ValueError("Judul jadwal tidak boleh kosong")
@@ -2083,15 +2318,14 @@ def upsert_schedule_block_db(payload: Dict[str, Any]) -> Dict[str, Any]:
     days: List[str] = []
     date_str = ""
     if repeat_type == "weekly":
-        days = [d for d in (payload.get("days") or []) if d in SCHEDULE_WEEKDAYS]
+        raw_days = payload.get("days")
+        if not isinstance(raw_days, list):
+            raise ValueError("Daftar hari pengulangan harus berupa array")
+        days = [d for d in raw_days if d in SCHEDULE_WEEKDAYS]
         if not days:
             raise ValueError("Pilih minimal 1 hari pengulangan")
     else:
-        date_str = str(payload.get("date") or "").strip()
-        try:
-            datetime.strptime(date_str, "%Y-%m-%d")
-        except ValueError as exc:
-            raise ValueError("Tanggal khusus harus berformat YYYY-MM-DD") from exc
+        date_str = validate_yyyy_mm_dd(payload.get("date") or "", "Tanggal khusus")
 
     block_id = str(payload.get("id") or "").strip() or f"sch_{uuid.uuid4().hex[:10]}"
     block_obj = {
@@ -2144,10 +2378,7 @@ def toggle_schedule_completion_db(
     completed: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Atomically set or toggle completion of a schedule block on a YYYY-MM-DD date."""
-    try:
-        datetime.strptime(date_str, "%Y-%m-%d")
-    except ValueError as exc:
-        raise ValueError("Format tanggal harus YYYY-MM-DD") from exc
+    validate_yyyy_mm_dd(date_str, "Format tanggal")
 
     with get_db() as con:
         data = _load_schedule_in_tx(con)
