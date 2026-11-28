@@ -1,0 +1,541 @@
+import React, { useMemo, useState } from 'react';
+import { WAJIB_PRAYERS } from '../data/presets';
+import { useApp } from '../state/AppContext';
+import type { TaskPriority } from '../types/models';
+import { getCareerDailyStats, getCareerDailyStreakAndWeek } from '../utils/careerHelpers';
+import {
+  formatFriendlyDate,
+  formatLongDateDisplay,
+  getNowHHMM,
+  getTodayDate,
+  getYesterdayDate,
+  hijriDate,
+} from '../utils/date';
+import { getScheduleDayStats } from '../utils/scheduleHelpers';
+import { IbadahChecklist } from '../components/shared/IbadahChecklist';
+
+export const DashboardPage: React.FC = () => {
+  const {
+    switchView,
+    setModal,
+    schedule,
+    toggleScheduleBlock,
+    ibadahState,
+    tasks,
+    addTask,
+    toggleTask,
+    careerRoadmap,
+    toggleCareerDailyTarget,
+    healthRoadmap,
+    toggleHealthActionItem,
+    journalArchive,
+  } = useApp();
+
+  const [quickTaskText, setQuickTaskText] = useState('');
+  const [quickTaskPrio, setQuickTaskPrio] = useState<TaskPriority>('P1');
+
+  const today = getTodayDate();
+  const hour = new Date().getHours();
+  let greeting = 'Selamat Malam';
+  if (hour >= 4 && hour < 11) greeting = 'Selamat Pagi';
+  else if (hour >= 11 && hour < 15) greeting = 'Selamat Siang';
+  else if (hour >= 15 && hour < 18) greeting = 'Selamat Sore';
+
+  const dateLabel = formatLongDateDisplay(today);
+  const hijriLabel = hijriDate(new Date(`${today}T12:00:00`));
+
+  // Live Schedule Strip
+  const nowHHMM = getNowHHMM();
+  const schStats = getScheduleDayStats(schedule, today);
+  const activeBlock = schStats.blocks.find((b) => b.start_time <= nowHHMM && nowHHMM < b.end_time) || null;
+  const nextBlock = schStats.blocks.find((b) => b.start_time > nowHHMM) || null;
+  const freeHint =
+    (schedule?.free_time_notes || '')
+      .split('\n')
+      .map((s) => s.trim())
+      .find(Boolean) || 'Baca buku / cicil tugas bermanfaat';
+  const isBedtime = !nextBlock && nowHHMM >= '21:45';
+
+  // Ibadah stats
+  const completedWajib = WAJIB_PRAYERS.filter((k) => !!ibadahState.sholat_wajib[k]).length;
+  const ibadahPct = Math.round((completedWajib / WAJIB_PRAYERS.length) * 100);
+
+  // Tasks stats
+  const activeTasks = useMemo(() => {
+    const order: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
+    return tasks
+      .filter((t) => !t.completed)
+      .sort((a, b) => (order[a.priority] ?? 3) - (order[b.priority] ?? 3));
+  }, [tasks]);
+
+  // Career daily stats
+  const careerStats = getCareerDailyStats(careerRoadmap, today);
+  const careerStreak = getCareerDailyStreakAndWeek(careerRoadmap, today).streak;
+  const activeBranch = (careerRoadmap?.branches || []).find((b) => b.id === careerRoadmap?.active_branch);
+
+  // Health weight & active phase
+  const startW = healthRoadmap?.starting_weight || 104;
+  const targetW = healthRoadmap?.target_weight || 70;
+  const currW = healthRoadmap?.current_weight;
+  const weightLabel =
+    currW && Number(currW) !== Number(startW)
+      ? `${currW} kg (dr ${startW}) ➔ ${targetW}–75 kg`
+      : `${startW} kg ➔ ${targetW}–75 kg`;
+  const activeHealthPhase =
+    healthRoadmap?.phases?.find((p) => p.status === 'in_progress') || healthRoadmap?.phases?.[0];
+  const healthItems = activeHealthPhase?.action_items || [];
+  const healthDoneCount = healthItems.filter((it) => it.done).length;
+
+  // Latest journal entry
+  const lastJournal = journalArchive[0] || null;
+  const clampedMood = lastJournal ? Math.max(0, Math.min(5, Math.round(lastJournal.mood || 0))) : 0;
+
+  const handleQuickTask = () => {
+    if (addTask(quickTaskText, quickTaskPrio, 'Tugas baru berhasil ditambahkan')) {
+      setQuickTaskText('');
+    }
+  };
+
+  return (
+    <div id="view-dashboard" className="app-view">
+      <div id="dashboard-view" className="dashboard-hero-wrap">
+        <div className="dash-hero-header">
+          <h1 className="dash-hero-greeting">{greeting}</h1>
+          <p className="dash-hero-sub">
+            <span>{dateLabel}</span>
+            <span className="dash-sub-sep">•</span>
+            <span>{hijriLabel}</span>
+          </p>
+        </div>
+
+        <div className="dash-primary-actions">
+          <button type="button" className="btn-hero-primary" onClick={() => switchView('journal', { date: getTodayDate() })}>
+            <span className="btn-icon">✍️</span>
+            <span>Tulis Jurnal Hari Ini</span>
+          </button>
+          <button type="button" className="btn-hero-secondary" onClick={() => switchView('journal', { date: getYesterdayDate() })}>
+            <span className="btn-icon">⏪</span>
+            <span>Jurnal Kemarin</span>
+          </button>
+          <div className="dash-date-jump-pill">
+            <span className="pill-icon">📅</span>
+            <span className="pill-label">Pilih Tanggal:</span>
+            <input
+              type="date"
+              className="dash-date-pill-input"
+              defaultValue=""
+              onChange={(e) => {
+                if (e.target.value) switchView('journal', { date: e.target.value });
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Live Schedule Strip */}
+        <div id="dash-schedule-strip" className={`dash-schedule-strip ${activeBlock ? 'has-active' : ''}`}>
+          {!schedule ? (
+            <div className="dash-sch-left">
+              <span className="dash-sch-badge is-idle">📅 JADWAL</span>
+              <div className="dash-sch-info">
+                <div className="dash-sch-title">Memuat jadwal harian...</div>
+                <div className="dash-sch-meta">Ritme harianmu akan tampil di sini</div>
+              </div>
+            </div>
+          ) : activeBlock ? (
+            <>
+              <div className="dash-sch-left">
+                <span className="dash-sch-badge">⏰ SEKARANG</span>
+                <div className="dash-sch-info">
+                  <div className="dash-sch-title">
+                    {activeBlock.start_time}–{activeBlock.end_time} • {activeBlock.title}
+                  </div>
+                  <div className="dash-sch-meta">
+                    {nextBlock ? `Berikutnya ${nextBlock.start_time}: ${nextBlock.title}` : 'Blok terakhir hari ini'} • Teratur hari ini:{' '}
+                    <strong>
+                      {schStats.doneCount}/{schStats.total}
+                    </strong>{' '}
+                    ({schStats.pct}%)
+                  </div>
+                </div>
+              </div>
+              <div className="dash-sch-actions">
+                <button
+                  type="button"
+                  className={schStats.doneSet.has(activeBlock.id) ? 'btn-secondary' : 'btn-primary'}
+                  onClick={() => void toggleScheduleBlock(activeBlock.id, today)}
+                >
+                  {schStats.doneSet.has(activeBlock.id) ? '✓ Sudah Selesai' : '✓ Tandai Selesai'}
+                </button>
+                <button type="button" className="btn-subtle-pill" onClick={() => switchView('schedule')}>
+                  Kalender →
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="dash-sch-left">
+                <span className="dash-sch-badge is-idle">{isBedtime ? '🌙 WAKTU TIDUR' : '💡 WAKTU LUANG'}</span>
+                <div className="dash-sch-info">
+                  <div className="dash-sch-title">
+                    {nextBlock
+                      ? `Sedang jeda sebelum ${nextBlock.start_time} (${nextBlock.title})`
+                      : isBedtime
+                        ? 'Sudah lewat jam tidur target (22:00) — waktunya istirahat'
+                        : 'Tidak ada jadwal tersisa hari ini'}
+                  </div>
+                  <div className="dash-sch-meta">
+                    {isBedtime ? 'Jaga konsistensi tidur malammu' : freeHint} • Teratur hari ini:{' '}
+                    <strong>
+                      {schStats.doneCount}/{schStats.total}
+                    </strong>{' '}
+                    ({schStats.pct}%)
+                  </div>
+                </div>
+              </div>
+              <div className="dash-sch-actions">
+                <button type="button" className="btn-subtle-pill" onClick={() => switchView('schedule')}>
+                  Buka Kalender →
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Quad Feature Grid */}
+        <div className="dash-quad-grid">
+          {/* Card 1: Ibadah */}
+          <div className="dash-quad-card">
+            <div className="dash-card-header">
+              <div className="dash-card-title-group">
+                <span className="dash-card-icon">🕌</span>
+                <div>
+                  <h3 className="dash-card-title">Sholat &amp; Ibadah Hari Ini</h3>
+                  <span className="dash-card-sub">Sholat 5 Waktu &amp; Sunnah</span>
+                </div>
+              </div>
+              <span className="dash-card-counter-badge">{completedWajib}/5</span>
+            </div>
+
+            <div className="progress-box" style={{ margin: '4px 0 12px' }}>
+              <div className="progress-track">
+                <div className="progress-bar-fill" style={{ width: `${ibadahPct}%` }} />
+              </div>
+            </div>
+
+            <IbadahChecklist variant="dashboard" />
+
+            <div className="dash-card-footer-action" onClick={() => switchView('prayers')}>
+              <span>Buka Panduan Dzikir &amp; Doa Lengkap</span>
+              <span className="footer-arrow">→</span>
+            </div>
+          </div>
+
+          {/* Card 2: Tasks */}
+          <div className="dash-quad-card">
+            <div className="dash-card-header">
+              <div className="dash-card-title-group">
+                <span className="dash-card-icon">📋</span>
+                <div>
+                  <h3 className="dash-card-title">Tugas &amp; Prioritas</h3>
+                  <span className="dash-card-sub">To-Do List Aktif Hari Ini</span>
+                </div>
+              </div>
+              <span className="dash-card-counter-badge">{activeTasks.length} tugas</span>
+            </div>
+
+            <div className="dash-task-quick-add">
+              <input
+                type="text"
+                placeholder="Tambah tugas baru..."
+                value={quickTaskText}
+                onChange={(e) => setQuickTaskText(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleQuickTask()}
+              />
+              <select
+                className="priority-select"
+                value={quickTaskPrio}
+                onChange={(e) => setQuickTaskPrio(e.target.value as TaskPriority)}
+              >
+                <option value="P0">P0</option>
+                <option value="P1">P1</option>
+                <option value="P2">P2</option>
+              </select>
+              <button type="button" className="btn-primary" onClick={handleQuickTask}>
+                + Tambah
+              </button>
+            </div>
+
+            <div className="dash-tasks-mini-list">
+              {activeTasks.length === 0 ? (
+                <div style={{ padding: '14px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                  Semua tugas beres! 🎉
+                </div>
+              ) : (
+                activeTasks.slice(0, 5).map((t) => (
+                  <div key={t.id} className="dash-mini-task-item">
+                    <div
+                      className={`dash-mini-task-checkbox ${t.completed ? 'checked' : ''}`}
+                      onClick={() => toggleTask(t.id)}
+                    >
+                      {t.completed ? '✓' : ''}
+                    </div>
+                    <span className={`task-badge-pill ${t.priority}`} style={{ padding: '1px 6px', fontSize: '0.68rem' }}>
+                      {t.priority}
+                    </span>
+                    <span className="dash-mini-task-title" title={t.text}>
+                      {t.text}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="dash-card-footer-action" onClick={() => switchView('bank')}>
+              <span>Buka Bank Task (Riwayat Selesai)</span>
+              <span className="footer-arrow">→</span>
+            </div>
+          </div>
+
+          {/* Card 2.5: Career Daily Targets */}
+          <div className="dash-quad-card dash-card-wide">
+            <div className="dash-card-header" style={{ gap: '12px', flexWrap: 'wrap' }}>
+              <div className="dash-card-title-group">
+                <span className="dash-card-icon">🧭</span>
+                <div>
+                  <h3 className="dash-card-title">Target Karier Hari Ini</h3>
+                  <span className="dash-card-sub">
+                    Reset otomatis tiap hari • {activeBranch ? activeBranch.title : 'Fase 1: Fondasi Harian'}
+                  </span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span className="dash-card-pill-badge dash-career-streak-pill">🔥 {careerStreak} Hari</span>
+                <span className="dash-card-counter-badge">
+                  {careerStats.doneCount}/{careerStats.totalCount}
+                </span>
+              </div>
+            </div>
+
+            <div className="progress-box" style={{ margin: '2px 0 4px' }}>
+              <div className="progress-track">
+                <div className="progress-bar-fill" style={{ width: `${careerStats.pct}%` }} />
+              </div>
+            </div>
+
+            <div className="dash-career-daily-grid">
+              {!careerRoadmap ? (
+                <div style={{ gridColumn: '1/-1', padding: '12px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                  Memuat target harian karier...
+                </div>
+              ) : careerStats.targets.length === 0 ? (
+                <div
+                  style={{
+                    gridColumn: '1/-1',
+                    padding: '14px',
+                    textAlign: 'center',
+                    color: 'var(--text-muted)',
+                    fontSize: '0.82rem',
+                    background: 'var(--bg-subtle)',
+                    borderRadius: 'var(--radius-md)',
+                    cursor: 'pointer',
+                  }}
+                  onClick={() => setModal({ type: 'careerTarget' })}
+                >
+                  Belum ada target harian karier. <strong>＋ Tambah target pertamamu</strong>
+                </div>
+              ) : (
+                careerStats.targets.map((item) => {
+                  const isDone = careerStats.doneSet.has(item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`dash-career-target-chip ${isDone ? 'done' : ''}`}
+                      onClick={() => void toggleCareerDailyTarget(item.id)}
+                    >
+                      <div className={`dash-health-checkbox ${isDone ? 'checked' : ''}`}>{isDone ? '✓' : ''}</div>
+                      <div className="dash-career-chip-body">
+                        {(item.tag || item.target_note) && (
+                          <div className="dash-career-chip-meta">
+                            {item.tag && <span className="dash-career-chip-tag">{item.tag}</span>}
+                            {item.target_note && <span className="dash-career-chip-note">{item.target_note}</span>}
+                          </div>
+                        )}
+                        <div className="dash-career-chip-title">{item.title}</div>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div
+              className="dash-card-footer-row"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginTop: 'auto',
+                paddingTop: '10px',
+                borderTop: '1px solid var(--border-subtle)',
+                gap: '8px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div
+                className="dash-card-footer-action"
+                style={{ margin: 0, padding: 0, border: 'none' }}
+                onClick={() => switchView('career')}
+              >
+                <span>Buka Mind Map Karier</span>
+                <span className="footer-arrow">→</span>
+              </div>
+              <button
+                type="button"
+                className="btn-subtle-pill"
+                onClick={() => setModal({ type: 'careerTarget' })}
+                title="Tambah target harian baru ke Tahap 1"
+              >
+                <span>＋ Tambah Target</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Card 3: Health Roadmap */}
+          <div className="dash-quad-card">
+            <div className="dash-card-header">
+              <div className="dash-card-title-group">
+                <span className="dash-card-icon">🩺</span>
+                <div>
+                  <h3 className="dash-card-title">Roadmap Kesehatan</h3>
+                  <span className="dash-card-sub">{activeHealthPhase?.name || 'Fase 1: Fondasi Harian'}</span>
+                </div>
+              </div>
+              <span className="dash-card-pill-badge">
+                {healthItems.length > 0 ? `${healthDoneCount}/${healthItems.length} Target Tercapai` : 'Sedang Berjalan'}
+              </span>
+            </div>
+
+            <div className="dash-health-target-row">
+              <span className="health-target-icon">⚖️</span>
+              <span className="health-target-text">
+                Target Bobot: <strong>{weightLabel}</strong>
+              </span>
+            </div>
+
+            <div className="dash-health-items-list">
+              {healthItems.map((item) => (
+                <div
+                  key={item.id}
+                  className={`dash-health-item ${item.done ? 'completed' : ''}`}
+                  onClick={() => void toggleHealthActionItem(item.id)}
+                >
+                  <div className={`dash-health-checkbox ${item.done ? 'checked' : ''}`}>{item.done ? '✓' : ''}</div>
+                  <div>
+                    <strong>{item.category}:</strong> {item.text}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div
+              className="dash-card-footer-row"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginTop: 'auto',
+                paddingTop: '10px',
+                borderTop: '1px solid var(--border-subtle)',
+                gap: '6px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div
+                className="dash-card-footer-action"
+                style={{ margin: 0, padding: 0, border: 'none' }}
+                onClick={() => switchView('health', { tab: 'roadmap' })}
+              >
+                <span>Detail 4 Fase</span>
+                <span className="footer-arrow">→</span>
+              </div>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                <button
+                  type="button"
+                  className="btn-subtle-pill"
+                  onClick={() => switchView('health', { tab: 'pmo' })}
+                  title="Buka Tracker Bebas PMO & Pemulihan"
+                >
+                  <span>⚔️ No-PMO</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-subtle-pill"
+                  onClick={() => switchView('health', { tab: 'immunity' })}
+                  title="Buka 4 Pilar Peningkat Imunitas"
+                >
+                  <span>🛡️ Imun</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 4: Last Journal Entry */}
+          <div className="dash-quad-card">
+            <div className="dash-card-header">
+              <div className="dash-card-title-group">
+                <span className="dash-card-icon">📖</span>
+                <div>
+                  <h3 className="dash-card-title">Catatan Terakhir</h3>
+                  <span className="dash-card-sub">
+                    {lastJournal ? `📅 ${formatFriendlyDate(lastJournal.date)}` : 'Memori Terkini'}
+                  </span>
+                </div>
+              </div>
+              <span className="dash-card-pill-badge">
+                {lastJournal && clampedMood ? '★'.repeat(clampedMood) + '☆'.repeat(5 - clampedMood) : 'Catatan'}
+              </span>
+            </div>
+
+            <div className="dash-journal-snippet-box">
+              <div className="dash-snippet-title">{lastJournal ? lastJournal.title || 'Catatan Tanpa Judul' : 'Mulai Menulis Jurnal'}</div>
+              <div className="dash-snippet-body">
+                {lastJournal
+                  ? lastJournal.snippet || '(Klik untuk membuka atau melanjutkan catatan ini)'
+                  : 'Belum ada catatan jurnal. Klik tombol "Tulis Jurnal Hari Ini" untuk memulai!'}
+              </div>
+              <div className="dash-snippet-tags">
+                {lastJournal &&
+                  Array.isArray(lastJournal.tags) &&
+                  lastJournal.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="badge"
+                      style={{
+                        fontSize: '0.7rem',
+                        padding: '2px 7px',
+                        background: 'var(--accent-subtle)',
+                        color: 'var(--accent-primary)',
+                        borderRadius: '6px',
+                        fontFamily: 'var(--font-mono)',
+                      }}
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+              </div>
+            </div>
+
+            <div
+              className="dash-card-footer-action"
+              onClick={() => switchView('journal', { date: lastJournal ? lastJournal.date : getTodayDate() })}
+            >
+              <span>Lanjutkan Membaca / Edit Catatan</span>
+              <span className="footer-arrow">→</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

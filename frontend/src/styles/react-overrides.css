@@ -1,0 +1,71 @@
+#root {
+  height: 100%;
+  width: 100%;
+}
+
+.hidden {
+  display: none !important;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+[inert],
+[inert] * {
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Header single-line stability across tablet & laptop widths */
+#app-header {
+  gap: 8px;
+}
+
+.header-left,
+.header-right {
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.header-center {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.header-date-pill,
+.header-pmo-pill,
+.digital-clock-pill,
+.sync-pill,
+.weather-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.weather-pill {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 1220px) {
+  .header-hijri,
+  .header-date-dot {
+    display: none;
+  }
+  .sync-pill .sync-text {
+    display: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .clock-seconds-wrap {
+    display: none;
+  }
+  .header-pmo-pill {
+    padding: 0 8px;
+    font-size: 0.72rem;
+  }
+}
