@@ -1,0 +1,74 @@
+"""FastAPI router for Ibadah, Tasks, Wishlist, and Prayers."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+from fastapi import APIRouter, Body
+
+from backend.repositories.trackers import (
+    get_ibadah_db,
+    get_prayers_db,
+    get_tasks_db,
+    get_wishlist_db,
+    save_ibadah_db,
+    save_prayers_db,
+    save_tasks_db,
+    save_wishlist_db,
+    update_prayer_single_db,
+)
+from backend.utils import run_db_action, validate_date
+
+router = APIRouter(tags=["trackers"])
+
+
+@router.get("/api/ibadah/{date}")
+async def get_ibadah(date: str):
+    validate_date(date)
+    return run_db_action(get_ibadah_db, date)
+
+
+@router.post("/api/ibadah/{date}")
+async def save_ibadah(date: str, payload: Dict[str, Any] = Body(...)):
+    validate_date(date)
+    run_db_action(save_ibadah_db, date, payload)
+    return {"saved": True}
+
+
+@router.get("/api/tasks")
+async def get_tasks():
+    return run_db_action(get_tasks_db)
+
+
+@router.post("/api/tasks")
+async def save_tasks(payload: List[Dict[str, Any]] = Body(...)):
+    run_db_action(save_tasks_db, payload)
+    return {"saved": True}
+
+
+@router.get("/api/wishlist")
+async def get_wishlist():
+    return run_db_action(get_wishlist_db)
+
+
+@router.post("/api/wishlist")
+async def save_wishlist(payload: List[Dict[str, Any]] = Body(...)):
+    run_db_action(save_wishlist_db, payload)
+    return {"saved": True}
+
+
+@router.get("/api/prayers")
+async def get_prayers():
+    return run_db_action(get_prayers_db)
+
+
+@router.post("/api/prayers")
+async def save_prayers(payload: Dict[str, Any] = Body(...)):
+    run_db_action(save_prayers_db, payload)
+    return {"saved": True}
+
+
+@router.post("/api/prayers/{sholat_key}")
+async def update_prayer(sholat_key: str, payload: Dict[str, Any] = Body(...)):
+    run_db_action(update_prayer_single_db, sholat_key, payload)
+    return {"saved": True, "sholat_key": sholat_key}
