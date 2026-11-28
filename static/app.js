@@ -354,7 +354,7 @@ function switchView(viewName, params = {}) {
   const app = document.getElementById('app');
 
   // Handle wide view layout for spacious hubs
-  if (viewName === 'career' || viewName === 'health' || viewName === 'prayers' || viewName === 'wishlist' || viewName === 'bank' || viewName === 'comics') {
+  if (viewName === 'schedule' || viewName === 'career' || viewName === 'health' || viewName === 'prayers' || viewName === 'wishlist' || viewName === 'bank' || viewName === 'comics') {
     if (app) app.classList.add('view-expanded');
   } else {
     if (app && isRightSidebarVisible) {
@@ -377,6 +377,13 @@ function switchView(viewName, params = {}) {
     loadOnThisDay();
     const editorArea = document.getElementById('editor-area');
     if (editorArea) editorArea.scrollTop = 0;
+  } else if (viewName === 'schedule') {
+    initHeader();
+    if (!scheduleData) {
+      loadSchedule();
+    } else {
+      renderSchedulePage();
+    }
   } else if (viewName === 'comics') {
     initHeader();
     loadComics();
@@ -589,7 +596,9 @@ function loadDashboard() {
   const dashWeatherInline = document.getElementById('dash-weather-inline');
   if (dashWeatherInline) dashWeatherInline.textContent = `📍 ${liveWeatherString}`;
 
-  // Sync Quad Cards
+  // Sync Quad Cards & Schedule Strip
+  renderDashboardScheduleStrip();
+  if (!scheduleData) loadSchedule();
   renderIbadah();
   renderDashboardTasksMini();
   renderDashboardCareerCard();
@@ -668,6 +677,7 @@ function updateThemeButton(theme) {
 
 let clockFormat = localStorage.getItem('journal_clock_format') || '24h'; // '24h' | '12h'
 let lastClockDateStr = getTodayDate();
+let lastClockMinuteStr = '';
 
 function initClock() {
   lastClockDateStr = getTodayDate();
@@ -685,7 +695,22 @@ function updateClock() {
     if (typeof resetComicBtOnDayChange === 'function') {
       resetComicBtOnDayChange(nowDateStr);
     }
+    if (typeof resetScheduleOnDayChange === 'function') {
+      resetScheduleOnDayChange(nowDateStr);
+    }
   }
+
+  const now = new Date();
+  const minKey = `${now.getHours()}:${now.getMinutes()}`;
+  if (lastClockMinuteStr && minKey !== lastClockMinuteStr) {
+    if (typeof renderDashboardScheduleStrip === 'function' && currentView === 'dashboard') {
+      renderDashboardScheduleStrip();
+    }
+    if (typeof renderScheduleTimeline === 'function' && currentView === 'schedule' && scheduleSelectedDate === nowDateStr) {
+      renderScheduleTimeline();
+    }
+  }
+  lastClockMinuteStr = minKey;
 
   const hoursEl = document.getElementById('clock-hours');
   const minutesEl = document.getElementById('clock-minutes');
@@ -693,7 +718,6 @@ function updateClock() {
   const badgeEl = document.getElementById('clock-format-badge');
   if (!hoursEl || !minutesEl || !secondsEl) return;
 
-  const now = new Date();
   let hours = now.getHours();
   const minutes = String(now.getMinutes()).padStart(2, '0');
   const seconds = String(now.getSeconds()).padStart(2, '0');
@@ -4173,6 +4197,11 @@ document.addEventListener('keydown', (e) => {
       closeCareerDailyTargetModal();
       return;
     }
+    const scheduleModal = document.getElementById('modal-schedule-block');
+    if (scheduleModal && !scheduleModal.classList.contains('hidden')) {
+      closeScheduleBlockModal();
+      return;
+    }
     const relapseModal = document.getElementById('modal-pmo-relapse');
     if (relapseModal && !relapseModal.classList.contains('hidden')) {
       closePmoRelapseModal();
@@ -4204,7 +4233,7 @@ document.addEventListener('keydown', (e) => {
       return;
     }
 
-    if (['career', 'health', 'prayers', 'wishlist', 'bank', 'comics'].includes(currentView)) {
+    if (['schedule', 'career', 'health', 'prayers', 'wishlist', 'bank', 'comics'].includes(currentView)) {
       switchView('dashboard');
       return;
     }
@@ -6030,6 +6059,679 @@ function onCareerNotesInput(val) {
   }, 500);
 }
 
+// ─── SECTION 13.8: SCHEDULE & CONSISTENCY CALENDAR ────────────
+
+let scheduleData = null;
+let scheduleActiveTab = 'monthly'; // 'monthly' | 'weekly'
+let scheduleSelectedDate = getTodayDate();
+let scheduleViewYear = new Date().getFullYear();
+let scheduleViewMonth = new Date().getMonth(); // 0..11
+let scheduleNotesTimer = null;
+let scheduleModalRepeatType = 'weekly';
+let scheduleModalDays = new Set(['sen', 'sel', 'rab', 'kam', 'jum', 'sab', 'min']);
+
+const SCH_WEEKDAY_FROM_JS = ['min', 'sen', 'sel', 'rab', 'kam', 'jum', 'sab'];
+const SCH_WEEKDAY_ORDER = ['sen', 'sel', 'rab', 'kam', 'jum', 'sab', 'min'];
+const SCH_WEEKDAY_LABELS = {
+  sen: 'Senin', sel: 'Selasa', rab: 'Rabu', kam: 'Kamis', jum: 'Jumat', sab: 'Sabtu', min: 'Minggu'
+};
+const SCH_CATEGORY_META = {
+  ibadah: { label: 'Ibadah', cls: 'sch-cat-ibadah' },
+  karier: { label: 'Karier', cls: 'sch-cat-karier' },
+  kesehatan: { label: 'Kesehatan', cls: 'sch-cat-kesehatan' },
+  agenda: { label: 'Agenda', cls: 'sch-cat-agenda' },
+  santai: { label: 'Santai', cls: 'sch-cat-santai' },
+  pribadi: { label: 'Pribadi', cls: 'sch-cat-pribadi' }
+};
+
+function _formatLocalYYYYMMDD(dt) {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function _parseLocalYYYYMMDD(dateStr) {
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+function getScheduleWeekdayCode(dateStr) {
+  return SCH_WEEKDAY_FROM_JS[_parseLocalYYYYMMDD(dateStr).getDay()];
+}
+
+function _getNowHHMM() {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
+function getScheduleBlocksForDate(dateStr) {
+  const blocks = (scheduleData && Array.isArray(scheduleData.blocks)) ? scheduleData.blocks : [];
+  const wday = getScheduleWeekdayCode(dateStr);
+  return blocks
+    .filter(b => (b.repeat_type === 'once' ? b.date === dateStr : Array.isArray(b.days) && b.days.includes(wday)))
+    .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || '') || (a.end_time || '').localeCompare(b.end_time || ''));
+}
+
+function getScheduleDayStats(dateStr) {
+  const blocks = getScheduleBlocksForDate(dateStr);
+  const compMap = (scheduleData && scheduleData.completions) || {};
+  const doneSet = new Set(Array.isArray(compMap[dateStr]) ? compMap[dateStr] : []);
+  const total = blocks.length;
+  const doneCount = blocks.filter(b => doneSet.has(b.id)).length;
+  const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+  return { blocks, doneSet, doneCount, total, pct };
+}
+
+function _getEarliestTrackedScheduleDate() {
+  const compMap = (scheduleData && scheduleData.completions) || {};
+  const keys = Object.keys(compMap).filter(k => Array.isArray(compMap[k]) && compMap[k].length > 0).sort();
+  return keys.length > 0 ? keys[0] : null;
+}
+
+function getScheduleStreak() {
+  if (!scheduleData) return 0;
+  const todayStr = getTodayDate();
+  let streak = 0;
+  let cursor = _parseLocalYYYYMMDD(todayStr);
+
+  // Check today first; if today not yet >=80%, evaluate streak ending yesterday
+  const todayStats = getScheduleDayStats(todayStr);
+  if (todayStats.total > 0 && todayStats.pct >= 80) {
+    streak = 1;
+  }
+  cursor.setDate(cursor.getDate() - 1);
+
+  for (let i = 0; i < 365; i++) {
+    const dStr = _formatLocalYYYYMMDD(cursor);
+    const st = getScheduleDayStats(dStr);
+    if (st.total > 0 && st.pct >= 80) {
+      streak++;
+      cursor.setDate(cursor.getDate() - 1);
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+function loadSchedule() {
+  return fetch(`${API_BASE}/api/schedule`)
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(data => {
+      scheduleData = data;
+      renderDashboardScheduleStrip();
+      renderSchedulePage();
+    })
+    .catch(err => console.error('loadSchedule error:', err));
+}
+
+function resetScheduleOnDayChange(newDate) {
+  scheduleSelectedDate = newDate || getTodayDate();
+  const dt = _parseLocalYYYYMMDD(scheduleSelectedDate);
+  scheduleViewYear = dt.getFullYear();
+  scheduleViewMonth = dt.getMonth();
+  renderDashboardScheduleStrip();
+  renderSchedulePage();
+}
+
+function switchScheduleTab(tab) {
+  scheduleActiveTab = tab === 'weekly' ? 'weekly' : 'monthly';
+  const mBtn = document.getElementById('sch-tab-btn-monthly');
+  const wBtn = document.getElementById('sch-tab-btn-weekly');
+  const mPane = document.getElementById('schedule-tab-monthly');
+  const wPane = document.getElementById('schedule-tab-weekly');
+
+  if (mBtn) mBtn.classList.toggle('active', scheduleActiveTab === 'monthly');
+  if (wBtn) wBtn.classList.toggle('active', scheduleActiveTab === 'weekly');
+  if (mPane) mPane.classList.toggle('hidden', scheduleActiveTab !== 'monthly');
+  if (wPane) wPane.classList.toggle('hidden', scheduleActiveTab !== 'weekly');
+
+  renderSchedulePage();
+}
+
+function renderSchedulePage() {
+  if (!scheduleData) return;
+  const streak = getScheduleStreak();
+  const badge = document.getElementById('schedule-header-streak-badge');
+  if (badge) badge.textContent = `🔥 ${streak} Hari Teratur`;
+
+  const notesEl = document.getElementById('sch-freenotes-textarea');
+  if (notesEl && document.activeElement !== notesEl) {
+    notesEl.value = scheduleData.free_time_notes || '';
+  }
+
+  if (scheduleActiveTab === 'monthly') {
+    renderScheduleCalendar();
+    renderScheduleTimeline();
+  } else {
+    renderScheduleWeekly();
+  }
+}
+
+function renderDashboardScheduleStrip() {
+  const strip = document.getElementById('dash-schedule-strip');
+  if (!strip) return;
+
+  if (!scheduleData) {
+    strip.className = 'dash-schedule-strip';
+    strip.innerHTML = `
+      <div class="dash-sch-left">
+        <span class="dash-sch-badge is-idle">📅 JADWAL</span>
+        <div class="dash-sch-info">
+          <div class="dash-sch-title">Memuat jadwal harian...</div>
+          <div class="dash-sch-meta">Ritme harianmu akan tampil di sini</div>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const todayStr = getTodayDate();
+  const { blocks, doneSet, doneCount, total, pct } = getScheduleDayStats(todayStr);
+  const nowHHMM = _getNowHHMM();
+  const activeBlock = blocks.find(b => b.start_time <= nowHHMM && nowHHMM < b.end_time) || null;
+  const nextBlock = blocks.find(b => b.start_time > nowHHMM) || null;
+
+  if (activeBlock) {
+    const isDone = doneSet.has(activeBlock.id);
+    const nextText = nextBlock ? `Berikutnya ${escapeHTML(nextBlock.start_time)}: ${escapeHTML(nextBlock.title)}` : 'Blok terakhir hari ini';
+    strip.className = 'dash-schedule-strip has-active';
+    strip.innerHTML = `
+      <div class="dash-sch-left">
+        <span class="dash-sch-badge">⏰ SEKARANG</span>
+        <div class="dash-sch-info">
+          <div class="dash-sch-title">${escapeHTML(activeBlock.start_time)}–${escapeHTML(activeBlock.end_time)} • ${escapeHTML(activeBlock.title)}</div>
+          <div class="dash-sch-meta">${nextText} • Teratur hari ini: <strong>${doneCount}/${total}</strong> (${pct}%)</div>
+        </div>
+      </div>
+      <div class="dash-sch-actions">
+        <button type="button" class="${isDone ? 'btn-secondary' : 'btn-primary'}" onclick="toggleScheduleBlock('${escapeHTML(activeBlock.id)}', '${escapeHTML(todayStr)}')">
+          ${isDone ? '✓ Sudah Selesai' : '✓ Tandai Selesai'}
+        </button>
+        <button type="button" class="btn-subtle-pill" onclick="switchView('schedule')">Kalender →</button>
+      </div>
+    `;
+    return;
+  }
+
+  const freeHint = (scheduleData.free_time_notes || '').split('\n').map(s => s.trim()).find(Boolean) || 'Baca buku / cicil tugas bermanfaat';
+  strip.className = 'dash-schedule-strip';
+  strip.innerHTML = `
+    <div class="dash-sch-left">
+      <span class="dash-sch-badge is-idle">${nextBlock ? '💡 WAKTU LUANG' : '🌙 WAKTU TIDUR'}</span>
+      <div class="dash-sch-info">
+        <div class="dash-sch-title">${nextBlock ? `Sedang jeda sebelum ${escapeHTML(nextBlock.start_time)} (${escapeHTML(nextBlock.title)})` : 'Sudah lewat jam tidur target (22:00) — waktunya istirahat'}</div>
+        <div class="dash-sch-meta">${nextBlock ? escapeHTML(freeHint) : 'Jaga konsistensi tidur malammu'} • Teratur hari ini: <strong>${doneCount}/${total}</strong> (${pct}%)</div>
+      </div>
+    </div>
+    <div class="dash-sch-actions">
+      <button type="button" class="btn-subtle-pill" onclick="switchView('schedule')">Buka Kalender →</button>
+    </div>
+  `;
+}
+
+function renderScheduleCalendar() {
+  const gridEl = document.getElementById('sch-cal-grid');
+  const monthLabelEl = document.getElementById('sch-cal-month-label');
+  const summaryEl = document.getElementById('sch-month-summary');
+  if (!gridEl) return;
+
+  const monthNames = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+  if (monthLabelEl) monthLabelEl.textContent = `${monthNames[scheduleViewMonth]} ${scheduleViewYear}`;
+
+  const firstDay = new Date(scheduleViewYear, scheduleViewMonth, 1);
+  const daysInMonth = new Date(scheduleViewYear, scheduleViewMonth + 1, 0).getDate();
+  const offset = (firstDay.getDay() + 6) % 7; // Monday = 0 .. Sunday = 6
+  const todayStr = getTodayDate();
+  const earliestTracked = _getEarliestTrackedScheduleDate();
+
+  let html = '';
+  for (let i = 0; i < offset; i++) {
+    html += '<div class="sch-cal-empty"></div>';
+  }
+
+  let disciplinedDays = 0;
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dt = new Date(scheduleViewYear, scheduleViewMonth, day);
+    const dStr = _formatLocalYYYYMMDD(dt);
+    const { doneCount, total, pct } = getScheduleDayStats(dStr);
+
+    if (total > 0 && pct >= 80) disciplinedDays++;
+
+    let heatClass = 'heat-none';
+    if (doneCount > 0) {
+      heatClass = pct >= 80 ? 'heat-high' : (pct >= 50 ? 'heat-mid' : 'heat-low');
+    } else if (earliestTracked && dStr >= earliestTracked && dStr < todayStr && total > 0) {
+      heatClass = 'heat-low';
+    }
+
+    const isToday = dStr === todayStr;
+    const isSel = dStr === scheduleSelectedDate;
+    html += `
+      <button type="button" class="sch-cal-day ${isToday ? 'is-today' : ''} ${isSel ? 'is-selected' : ''}" onclick="selectScheduleDate('${dStr}')" title="${dStr}${total > 0 ? ` (${doneCount}/${total} terlaksana)` : ''}">
+        <span>${day}</span>
+        <span class="sch-dot ${heatClass}"></span>
+      </button>
+    `;
+  }
+
+  gridEl.innerHTML = html;
+  if (summaryEl) {
+    summaryEl.textContent = `${disciplinedDays} hari disiplin (≥80%) bulan ini`;
+  }
+}
+
+function _formatScheduleDaysTag(b) {
+  if (b.repeat_type === 'once') return 'Khusus Tanggal';
+  const days = SCH_WEEKDAY_ORDER.filter(d => Array.isArray(b.days) && b.days.includes(d));
+  if (days.length === 7) return 'Setiap Hari';
+  const key = days.join(',');
+  if (key === 'sel,rab,kam,jum') return 'Sel–Jum';
+  if (key === 'sen,sab') return 'Sen & Sab';
+  if (key === 'sen,sel,rab,kam,jum,sab') return 'Sen–Sab';
+  if (days.length === 1) return SCH_WEEKDAY_LABELS[days[0]] || days[0];
+  return days.map(d => (SCH_WEEKDAY_LABELS[d] || d).slice(0, 3)).join(', ');
+}
+
+function renderScheduleTimeline() {
+  const listEl = document.getElementById('sch-timeline-list');
+  const titleEl = document.getElementById('sch-day-title');
+  const subEl = document.getElementById('sch-day-subtitle');
+  const pillEl = document.getElementById('sch-day-score-pill');
+  const barEl = document.getElementById('sch-day-bar');
+  if (!listEl) return;
+
+  const dt = _parseLocalYYYYMMDD(scheduleSelectedDate);
+  const dayNames = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
+  const todayStr = getTodayDate();
+  const isToday = scheduleSelectedDate === todayStr;
+  if (titleEl) {
+    titleEl.textContent = `${dayNames[dt.getDay()]}, ${formatDateDisplay(scheduleSelectedDate)}${isToday ? ' (Hari Ini)' : ''}`;
+  }
+
+  const { blocks, doneSet, doneCount, total, pct } = getScheduleDayStats(scheduleSelectedDate);
+  if (subEl) subEl.textContent = `${doneCount}/${total} blok jadwal terlaksana`;
+  if (barEl) barEl.style.width = `${pct}%`;
+  if (pillEl) {
+    pillEl.textContent = `${pct}% Teratur`;
+    pillEl.className = `sch-score-pill ${pct >= 80 ? 'score-high' : (pct >= 50 ? 'score-mid' : 'score-low')}`;
+  }
+
+  if (total === 0) {
+    listEl.innerHTML = `
+      <div class="bt-empty-state">
+        <div class="bt-empty-icon">📅</div>
+        <h3 class="bt-empty-title">Belum ada blok jadwal di tanggal ini</h3>
+        <p class="bt-empty-desc">Klik <strong>＋ Tambah di Tanggal Ini</strong> untuk menjadwalkan kegiatan.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const nowHHMM = _getNowHHMM();
+  listEl.innerHTML = blocks.map(b => {
+    const isDone = doneSet.has(b.id);
+    const isActiveNow = isToday && b.start_time <= nowHHMM && nowHHMM < b.end_time;
+    const catMeta = SCH_CATEGORY_META[b.category] || SCH_CATEGORY_META.pribadi;
+    const safeId = escapeHTML(b.id);
+    const repeatTag = _formatScheduleDaysTag(b);
+
+    return `
+      <div class="sch-block-row ${isActiveNow ? 'is-active-now' : ''} ${isDone ? 'is-done' : ''}">
+        <div class="sch-block-left" onclick="toggleScheduleBlock('${safeId}', '${escapeHTML(scheduleSelectedDate)}')">
+          <span class="sch-check-btn ${isDone ? 'checked' : ''}">${isDone ? '✓' : ''}</span>
+          <div class="sch-block-body">
+            <div class="sch-block-top">
+              <span class="sch-time-label">${escapeHTML(b.start_time)} – ${escapeHTML(b.end_time)}</span>
+              ${isActiveNow ? '<span class="sch-now-pill">SEKARANG</span>' : ''}
+              <span class="sch-cat-tag ${catMeta.cls}">${catMeta.label}</span>
+              <span class="sch-time-label" style="font-weight:500;font-size:0.7rem;">• ${repeatTag}</span>
+            </div>
+            <div class="sch-block-title">${escapeHTML(b.title)}</div>
+            ${b.notes ? `<div class="sch-block-note">${escapeHTML(b.notes)}</div>` : ''}
+          </div>
+        </div>
+        <div class="sch-block-right">
+          <button type="button" class="btn-check-icon" onclick="openScheduleBlockModal('${safeId}')" title="Edit Jadwal">✎</button>
+          <button type="button" class="btn-check-icon is-danger" onclick="deleteScheduleBlock('${safeId}')" title="Hapus Jadwal">✕</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderScheduleWeekly() {
+  const gridEl = document.getElementById('sch-weekly-grid');
+  const rangeEl = document.getElementById('sch-week-range-label');
+  if (!gridEl) return;
+
+  const anchor = _parseLocalYYYYMMDD(scheduleSelectedDate);
+  const mondayOffset = (anchor.getDay() + 6) % 7;
+  const monday = new Date(anchor);
+  monday.setDate(anchor.getDate() - mondayOffset);
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+
+  if (rangeEl) {
+    rangeEl.textContent = `${formatDateDisplay(_formatLocalYYYYMMDD(monday))} – ${formatDateDisplay(_formatLocalYYYYMMDD(sunday))}`;
+  }
+
+  const todayStr = getTodayDate();
+  const shortDays = ['Sen','Sel','Rab','Kam','Jum','Sab','Min'];
+  let colsHtml = '';
+
+  for (let i = 0; i < 7; i++) {
+    const dt = new Date(monday);
+    dt.setDate(monday.getDate() + i);
+    const dStr = _formatLocalYYYYMMDD(dt);
+    const { blocks, doneSet, doneCount, total, pct } = getScheduleDayStats(dStr);
+    const isToday = dStr === todayStr;
+
+    const slotsHtml = blocks.length > 0
+      ? blocks.map(b => {
+          const isDone = doneSet.has(b.id);
+          return `
+            <div class="sch-week-slot ${isDone ? 'is-done' : ''}" onclick="toggleScheduleBlock('${escapeHTML(b.id)}', '${dStr}')" title="${escapeHTML(b.start_time)}–${escapeHTML(b.end_time)}: ${escapeHTML(b.title)}">
+              <span class="sch-week-slot-time">${escapeHTML(b.start_time)} ${isDone ? '✓' : ''}</span>
+              <span class="sch-week-slot-title">${escapeHTML(b.title)}</span>
+            </div>
+          `;
+        }).join('')
+      : '<div class="sch-block-note" style="text-align:center;padding:8px 0;">Kosong</div>';
+
+    colsHtml += `
+      <div class="sch-week-col ${isToday ? 'is-today' : ''}">
+        <div class="sch-week-col-head" onclick="selectScheduleDate('${dStr}'); switchScheduleTab('monthly');" title="Lihat detail ${dStr}">
+          <div class="sch-week-day-name">${shortDays[i]} ${dt.getDate()}</div>
+          <div class="sch-week-day-pct">${total > 0 ? `${doneCount}/${total} (${pct}%)` : '0 blok'}</div>
+        </div>
+        ${slotsHtml}
+      </div>
+    `;
+  }
+
+  gridEl.innerHTML = colsHtml;
+}
+
+function selectScheduleDate(dateStr) {
+  scheduleSelectedDate = dateStr;
+  const dt = _parseLocalYYYYMMDD(dateStr);
+  scheduleViewYear = dt.getFullYear();
+  scheduleViewMonth = dt.getMonth();
+  renderSchedulePage();
+}
+
+function changeScheduleMonth(delta) {
+  const d = new Date(scheduleViewYear, scheduleViewMonth + delta, 1);
+  scheduleViewYear = d.getFullYear();
+  scheduleViewMonth = d.getMonth();
+  renderScheduleCalendar();
+}
+
+function changeScheduleWeek(deltaDays) {
+  const dt = _parseLocalYYYYMMDD(scheduleSelectedDate);
+  dt.setDate(dt.getDate() + deltaDays);
+  selectScheduleDate(_formatLocalYYYYMMDD(dt));
+}
+
+function jumpScheduleToday() {
+  selectScheduleDate(getTodayDate());
+}
+
+function toggleScheduleBlock(blockId, dateStr) {
+  if (!scheduleData) return;
+  const targetDate = dateStr || scheduleSelectedDate || getTodayDate();
+
+  // Optimistic toggle
+  const comp = scheduleData.completions || (scheduleData.completions = {});
+  const cur = Array.isArray(comp[targetDate]) ? [...comp[targetDate]] : [];
+  if (cur.includes(blockId)) {
+    const next = cur.filter(x => x !== blockId);
+    if (next.length) comp[targetDate] = next;
+    else delete comp[targetDate];
+  } else {
+    cur.push(blockId);
+    comp[targetDate] = cur;
+  }
+
+  playHapticSound('check');
+  renderDashboardScheduleStrip();
+  renderSchedulePage();
+
+  return fetch(`${API_BASE}/api/schedule/toggle`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ block_id: blockId, date: targetDate })
+  })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(res => {
+      if (res && res.data) {
+        scheduleData = res.data;
+        renderDashboardScheduleStrip();
+        renderSchedulePage();
+      }
+    })
+    .catch(err => {
+      console.error('toggleScheduleBlock error:', err);
+      loadSchedule();
+    });
+}
+
+function onScheduleFreeNotesInput(val) {
+  if (!scheduleData) return;
+  scheduleData.free_time_notes = val;
+  const statusEl = document.getElementById('sch-notes-status');
+  if (statusEl) statusEl.textContent = 'Menyimpan...';
+
+  if (scheduleNotesTimer) clearTimeout(scheduleNotesTimer);
+  scheduleNotesTimer = setTimeout(() => {
+    fetch(`${API_BASE}/api/schedule/notes`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ free_time_notes: val })
+    })
+      .then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then(res => {
+        if (res && res.data) scheduleData = res.data;
+        if (statusEl) statusEl.textContent = '✓ Tersimpan';
+        renderDashboardScheduleStrip();
+      })
+      .catch(err => {
+        console.error('onScheduleFreeNotesInput error:', err);
+        if (statusEl) statusEl.textContent = 'Gagal menyimpan';
+      });
+  }, 500);
+}
+
+function setScheduleRepeatType(rtype) {
+  scheduleModalRepeatType = rtype === 'once' ? 'once' : 'weekly';
+  const wBtn = document.getElementById('sch-repeat-btn-weekly');
+  const oBtn = document.getElementById('sch-repeat-btn-once');
+  const wWrap = document.getElementById('sch-form-weekly-wrap');
+  const oWrap = document.getElementById('sch-form-once-wrap');
+
+  if (wBtn) wBtn.classList.toggle('active', scheduleModalRepeatType === 'weekly');
+  if (oBtn) oBtn.classList.toggle('active', scheduleModalRepeatType === 'once');
+  if (wWrap) wWrap.classList.toggle('hidden', scheduleModalRepeatType !== 'weekly');
+  if (oWrap) oWrap.classList.toggle('hidden', scheduleModalRepeatType !== 'once');
+}
+
+function _syncScheduleWeekdayChips() {
+  document.querySelectorAll('#sch-weekday-picker .sch-day-chip').forEach(btn => {
+    btn.classList.toggle('active', scheduleModalDays.has(btn.dataset.day));
+  });
+}
+
+function toggleScheduleWeekdayChip(dayCode) {
+  if (scheduleModalDays.has(dayCode)) {
+    scheduleModalDays.delete(dayCode);
+  } else {
+    scheduleModalDays.add(dayCode);
+  }
+  _syncScheduleWeekdayChips();
+}
+
+function applyScheduleDayPreset(presetKey) {
+  const presets = {
+    all: ['sen', 'sel', 'rab', 'kam', 'jum', 'sab', 'min'],
+    tue_fri: ['sel', 'rab', 'kam', 'jum'],
+    mon_sat: ['sen', 'sab'],
+    sun: ['min']
+  };
+  scheduleModalDays = new Set(presets[presetKey] || presets.all);
+  _syncScheduleWeekdayChips();
+}
+
+function openScheduleBlockModal(blockId = null, targetDate = null) {
+  const modal = document.getElementById('modal-schedule-block');
+  if (!modal) return;
+
+  const titleHead = document.getElementById('sch-modal-title');
+  const idInput = document.getElementById('sch-form-id');
+  const titleInput = document.getElementById('sch-form-title');
+  const startInput = document.getElementById('sch-form-start');
+  const endInput = document.getElementById('sch-form-end');
+  const catSelect = document.getElementById('sch-form-category');
+  const dateInput = document.getElementById('sch-form-date');
+  const notesInput = document.getElementById('sch-form-notes');
+
+  const blocks = (scheduleData && Array.isArray(scheduleData.blocks)) ? scheduleData.blocks : [];
+  const existing = blockId ? blocks.find(b => b.id === blockId) : null;
+
+  if (existing) {
+    if (titleHead) titleHead.textContent = '✎ Edit Blok Jadwal';
+    if (idInput) idInput.value = existing.id;
+    if (titleInput) titleInput.value = existing.title || '';
+    if (startInput) startInput.value = existing.start_time || '08:00';
+    if (endInput) endInput.value = existing.end_time || '09:00';
+    if (catSelect) catSelect.value = existing.category || 'karier';
+    if (dateInput) dateInput.value = existing.date || scheduleSelectedDate || getTodayDate();
+    if (notesInput) notesInput.value = existing.notes || '';
+    scheduleModalDays = new Set(Array.isArray(existing.days) && existing.days.length ? existing.days : SCH_WEEKDAY_ORDER);
+    setScheduleRepeatType(existing.repeat_type === 'once' ? 'once' : 'weekly');
+  } else {
+    if (titleHead) titleHead.textContent = '📅 Tambah Blok Jadwal';
+    if (idInput) idInput.value = '';
+    if (titleInput) titleInput.value = '';
+    if (startInput) startInput.value = '09:00';
+    if (endInput) endInput.value = '10:00';
+    if (catSelect) catSelect.value = 'karier';
+    if (dateInput) dateInput.value = targetDate || scheduleSelectedDate || getTodayDate();
+    if (notesInput) notesInput.value = '';
+    scheduleModalDays = new Set(SCH_WEEKDAY_ORDER);
+    setScheduleRepeatType(targetDate ? 'once' : 'weekly');
+  }
+
+  _syncScheduleWeekdayChips();
+  modal.classList.remove('hidden');
+  if (titleInput) setTimeout(() => titleInput.focus(), 40);
+}
+
+function closeScheduleBlockModal() {
+  const modal = document.getElementById('modal-schedule-block');
+  if (modal) modal.classList.add('hidden');
+}
+
+function submitScheduleBlockForm() {
+  const id = (document.getElementById('sch-form-id').value || '').trim();
+  const title = (document.getElementById('sch-form-title').value || '').trim();
+  const start_time = (document.getElementById('sch-form-start').value || '').trim();
+  const end_time = (document.getElementById('sch-form-end').value || '').trim();
+  const category = (document.getElementById('sch-form-category').value || 'pribadi').trim();
+  const dateVal = (document.getElementById('sch-form-date').value || '').trim();
+  const notes = (document.getElementById('sch-form-notes').value || '').trim();
+
+  if (!title) {
+    showToast('Nama kegiatan wajib diisi.');
+    return;
+  }
+  if (!start_time || !end_time || end_time <= start_time) {
+    showToast('Jam selesai harus lebih akhir dari jam mulai.');
+    return;
+  }
+  if (scheduleModalRepeatType === 'weekly' && scheduleModalDays.size === 0) {
+    showToast('Pilih minimal 1 hari pengulangan.');
+    return;
+  }
+  if (scheduleModalRepeatType === 'once' && !dateVal) {
+    showToast('Pilih tanggal agenda terlebih dahulu.');
+    return;
+  }
+
+  const payload = {
+    title,
+    start_time,
+    end_time,
+    category,
+    repeat_type: scheduleModalRepeatType,
+    days: scheduleModalRepeatType === 'weekly' ? SCH_WEEKDAY_ORDER.filter(d => scheduleModalDays.has(d)) : [],
+    date: scheduleModalRepeatType === 'once' ? dateVal : '',
+    notes
+  };
+  if (id) payload.id = id;
+
+  return fetch(`${API_BASE}/api/schedule/blocks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(res => {
+      if (res && res.data) scheduleData = res.data;
+      if (scheduleModalRepeatType === 'once' && dateVal) {
+        selectScheduleDate(dateVal);
+      } else {
+        renderSchedulePage();
+      }
+      renderDashboardScheduleStrip();
+      closeScheduleBlockModal();
+      playHapticSound('check');
+      showToast(id ? '✓ Jadwal diperbarui!' : '✓ Blok jadwal baru ditambahkan!');
+    })
+    .catch(err => {
+      console.error('submitScheduleBlockForm error:', err);
+      showToast('Gagal menyimpan jadwal.');
+    });
+}
+
+function deleteScheduleBlock(blockId) {
+  const blocks = (scheduleData && Array.isArray(scheduleData.blocks)) ? scheduleData.blocks : [];
+  const target = blocks.find(b => b.id === blockId);
+  if (!target) return;
+  if (!window.confirm(`Hapus jadwal "${target.title}"?`)) return;
+
+  return fetch(`${API_BASE}/api/schedule/blocks/${encodeURIComponent(blockId)}`, {
+    method: 'DELETE'
+  })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(res => {
+      if (res && res.data) scheduleData = res.data;
+      renderDashboardScheduleStrip();
+      renderSchedulePage();
+      showToast(`🗑️ Jadwal "${target.title}" dihapus`);
+    })
+    .catch(err => {
+      console.error('deleteScheduleBlock error:', err);
+      showToast('Gagal menghapus jadwal.');
+    });
+}
+
 // ─── SECTION 14: INITIALIZATION ───────────────────────────────
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -6046,6 +6748,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadComicBt();
   loadHealthRoadmap();
   loadCareerRoadmap();
+  loadSchedule();
   setupEditorListeners();
   switchView('dashboard'); // Calls initHeader(), loadIbadah(), loadDashboard() -> loadPmoTracker()
 });

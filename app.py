@@ -31,6 +31,7 @@ from database import (
     delete_comic_db,
     delete_journal_db,
     delete_pmo_relapse_db,
+    delete_schedule_block_db,
     get_all_ibadah_db,
     get_career_roadmap_db,
     get_comic_bt_db,
@@ -41,6 +42,7 @@ from database import (
     get_on_this_day_db,
     get_pmo_tracker_db,
     get_prayers_db,
+    get_schedule_db,
     get_tasks_db,
     get_wishlist_db,
     init_db,
@@ -52,16 +54,19 @@ from database import (
     save_ibadah_db,
     save_journal_db,
     save_prayers_db,
+    save_schedule_notes_db,
     save_tasks_db,
     save_wishlist_db,
     search_journals_db,
     toggle_career_daily_target_db,
     toggle_career_item_db,
     toggle_health_item_db,
+    toggle_schedule_completion_db,
     update_comic_chapter_db,
     update_health_weight_db,
     update_pmo_clean_since_db,
     update_prayer_single_db,
+    upsert_schedule_block_db,
 )
 
 # ---------------------------------------------------------------------------
@@ -837,6 +842,69 @@ async def toggle_career_daily_target(payload: Dict[str, Any] = Body(...)):
     try:
         updated = toggle_career_daily_target_db(target_id, date_str)
         return {"saved": True, "target_id": target_id, "date": date_str, "data": updated}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+# ---------------------------------------------------------------------------
+# Schedule & Consistency Calendar API
+# ---------------------------------------------------------------------------
+
+@app.get("/api/schedule")
+async def get_schedule():
+    """Ambil template jadwal, catatan waktu kosong, dan riwayat penyelesaian."""
+    try:
+        return get_schedule_db()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/schedule/blocks")
+async def save_schedule_block(payload: Dict[str, Any] = Body(...)):
+    """Tambah atau perbarui 1 blok jadwal (rutin atau khusus tanggal)."""
+    try:
+        return upsert_schedule_block_db(payload)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.delete("/api/schedule/blocks/{block_id}")
+async def delete_schedule_block(block_id: str):
+    """Hapus blok jadwal berdasarkan ID."""
+    try:
+        res = delete_schedule_block_db(block_id)
+        if not res["deleted"]:
+            raise HTTPException(status_code=404, detail="Blok jadwal tidak ditemukan")
+        return res
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/schedule/toggle")
+async def toggle_schedule_completion(payload: Dict[str, Any] = Body(...)):
+    """Toggle status terlaksana suatu blok jadwal pada tanggal YYYY-MM-DD."""
+    block_id = str(payload.get("block_id") or "").strip()
+    if not block_id:
+        raise HTTPException(status_code=400, detail="block_id wajib diisi")
+    date_str = str(payload.get("date") or "").strip() or datetime.now().strftime("%Y-%m-%d")
+    try:
+        return toggle_schedule_completion_db(block_id, date_str)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.patch("/api/schedule/notes")
+async def update_schedule_notes(payload: Dict[str, Any] = Body(...)):
+    """Simpan catatan pengisi waktu kosong."""
+    try:
+        notes = str(payload.get("free_time_notes") or "")
+        return save_schedule_notes_db(notes)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
