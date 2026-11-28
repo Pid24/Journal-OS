@@ -351,17 +351,17 @@ html, body {
   font-size: 0.85rem;
 }
 
-#dash-weather-inline {
-  transition: color 0.15s ease, opacity 0.15s ease;
+.header-date-nav.is-static .btn-header-arrow {
+  display: none;
 }
 
-#dash-weather-inline:hover {
-  color: var(--text-main);
+.header-date-nav.is-static .header-date-pill {
+  cursor: default;
 }
 
-#dash-weather-inline.loading {
-  opacity: 0.75;
-  cursor: wait !important;
+.header-date-nav.is-static .header-date-pill:hover {
+  background: transparent;
+  border-color: transparent;
 }
 
 /* Right: Subtle Status, Clock & Icon Actions */
@@ -3329,7 +3329,7 @@ html, body {
   }
 }
 
-.bank-modal-badge {
+.bank-page-badge {
   background: rgba(16, 185, 129, 0.12);
   color: #10B981;
   font-size: 0.72rem;
@@ -3362,13 +3362,15 @@ html, body {
   border-color: var(--border-focus);
 }
 
-.bank-modal-toolbar {
-  padding: 14px 24px;
-  border-bottom: 1px solid var(--border-light);
+.bank-toolbar {
+  padding: 14px 20px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: var(--bg-subtle);
+  background: var(--bg-surface);
+  margin-bottom: 14px;
 }
 
 .bank-search-wrap {
@@ -3815,8 +3817,8 @@ html, body {
   border-color: var(--border-mid);
 }
 
-/* Modal Body */
-.prayer-modal-body {
+/* Page Body */
+.prayer-page-body {
   flex: 1;
   overflow-y: auto;
   padding: 20px 24px;
@@ -4591,8 +4593,8 @@ html, body {
   color: #18181B;
 }
 
-/* Modal Body */
-.health-modal-body {
+/* Page Body */
+.health-phase-body {
   padding: 24px 26px;
   overflow-y: auto;
   flex: 1;
@@ -5146,8 +5148,8 @@ html, body {
 }
 
 /* Page Containers Body adjustments */
-.page-container .health-modal-body,
-.page-container .prayer-modal-body {
+.page-container .health-phase-body,
+.page-container .prayer-page-body {
   padding: 0;
   overflow: visible;
   flex: none;
@@ -6127,52 +6129,6 @@ html, body {
 .subnav-pill-tag.tag-amber {
   background: rgba(245, 158, 11, 0.14);
   color: #f59e0b;
-}
-
-/* Dashboard PMO Streak Row */
-.dash-pmo-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: rgba(245, 158, 11, 0.08);
-  border: 1px solid rgba(245, 158, 11, 0.22);
-  border-radius: var(--radius-md);
-  margin-bottom: 12px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  user-select: none;
-}
-
-.dash-pmo-row:hover {
-  background: rgba(245, 158, 11, 0.14);
-  border-color: rgba(245, 158, 11, 0.4);
-  transform: translateY(-1px);
-}
-
-.dash-pmo-icon {
-  font-size: 1.1rem;
-}
-
-.dash-pmo-text {
-  font-size: 0.8rem;
-  color: var(--text-main);
-  flex: 1;
-}
-
-.dash-pmo-text strong {
-  color: #f59e0b;
-  font-family: var(--font-mono);
-  font-weight: 700;
-}
-
-.dash-pmo-subtag {
-  font-size: 0.65rem;
-  font-weight: 700;
-  padding: 2px 6px;
-  background: rgba(245, 158, 11, 0.2);
-  color: #d97706;
-  border-radius: var(--radius-xs);
 }
 
 /* PMO Hero Card */
@@ -7936,6 +7892,16 @@ html, body {
   border-radius: var(--radius-full);
   background: var(--accent-primary);
   color: var(--text-inverse);
+}
+
+.sch-sync-pill {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--success);
+  border: 1px solid rgba(16, 185, 129, 0.28);
 }
 
 .sch-block-title {

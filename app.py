@@ -32,7 +32,6 @@ from database import (
     delete_journal_db,
     delete_pmo_relapse_db,
     delete_schedule_block_db,
-    get_all_ibadah_db,
     get_career_roadmap_db,
     get_comic_bt_db,
     get_comics_db,
@@ -59,7 +58,6 @@ from database import (
     save_wishlist_db,
     search_journals_db,
     toggle_career_daily_target_db,
-    toggle_career_item_db,
     toggle_health_item_db,
     toggle_schedule_completion_db,
     update_comic_chapter_db,
@@ -79,12 +77,6 @@ JOURNALS_DIR = DATA_DIR / "journals"
 MEDIA_DIR = DATA_DIR / "media"
 STATIC_DIR = BASE_DIR / "static"
 TRASH_DIR = DATA_DIR / "trash"
-
-IBADAH_FILE = DATA_DIR / "ibadah.json"
-TASKS_FILE = DATA_DIR / "tasks.json"
-WISHLIST_FILE = DATA_DIR / "wishlist.json"
-PRAYERS_FILE = DATA_DIR / "prayers.json"
-HEALTH_FILE = DATA_DIR / "health_roadmap.json"
 
 # Auto-initialize SQLite database schema on startup
 init_db()
@@ -246,24 +238,6 @@ def build_md(
         front["images"] = images
     frontmatter = yaml.dump(front, allow_unicode=True, default_flow_style=False).strip()
     return f"---\n{frontmatter}\n---\n{body}"
-
-
-# ---------------------------------------------------------------------------
-# Generic async JSON helpers
-# ---------------------------------------------------------------------------
-
-async def write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = path.with_suffix(f".tmp.{datetime.now().strftime('%f')}")
-    serialized = json.dumps(data, ensure_ascii=False, indent=2)
-    try:
-        async with aiofiles.open(temp_path, "w", encoding="utf-8") as f:
-            await f.write(serialized)
-        os.replace(temp_path, path)
-    except Exception:
-        if temp_path.exists():
-            temp_path.unlink(missing_ok=True)
-        raise
 
 
 # ---------------------------------------------------------------------------
@@ -505,17 +479,9 @@ async def save_ibadah(date: str, payload: Dict[str, Any] = Body(...)):
     validate_date(date)
     try:
         save_ibadah_db(date, payload)
-        # Background sync dual JSON file for backup
-        try:
-            all_ibadah = get_all_ibadah_db()
-            await write_json(IBADAH_FILE, all_ibadah)
-        except Exception:
-            pass
         return {"saved": True}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
-
-
 
 
 # ---------------------------------------------------------------------------
@@ -534,16 +500,9 @@ async def get_tasks():
 async def save_tasks(payload: List[Dict[str, Any]] = Body(...)):
     try:
         save_tasks_db(payload)
-        # Dual-write JSON backup
-        try:
-            await write_json(TASKS_FILE, payload)
-        except Exception:
-            pass
         return {"saved": True}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
-
-
 
 
 # ---------------------------------------------------------------------------
@@ -562,11 +521,6 @@ async def get_wishlist():
 async def save_wishlist(payload: List[Dict[str, Any]] = Body(...)):
     try:
         save_wishlist_db(payload)
-        # Dual-write JSON backup
-        try:
-            await write_json(WISHLIST_FILE, payload)
-        except Exception:
-            pass
         return {"saved": True}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
@@ -700,26 +654,15 @@ async def get_prayers():
 async def save_prayers(payload: Dict[str, Any] = Body(...)):
     try:
         save_prayers_db(payload)
-        try:
-            await write_json(PRAYERS_FILE, payload)
-        except Exception:
-            pass
         return {"saved": True}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
-
-
 
 
 @app.post("/api/prayers/{sholat_key}")
 async def update_prayer(sholat_key: str, payload: Dict[str, Any] = Body(...)):
     try:
         update_prayer_single_db(sholat_key, payload)
-        try:
-            all_prayers = get_prayers_db()
-            await write_json(PRAYERS_FILE, all_prayers)
-        except Exception:
-            pass
         return {"saved": True, "sholat_key": sholat_key}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
@@ -741,15 +684,9 @@ async def get_health_roadmap():
 async def save_health_roadmap(payload: Dict[str, Any] = Body(...)):
     try:
         save_health_roadmap_db(payload)
-        try:
-            await write_json(HEALTH_FILE, payload)
-        except Exception:
-            pass
         return {"saved": True}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
-
-
 
 
 @app.post("/api/health-roadmap/toggle")
@@ -759,12 +696,6 @@ async def toggle_roadmap_item(payload: Dict[str, Any] = Body(...)):
         raise HTTPException(status_code=400, detail="item_id required")
     try:
         ok = toggle_health_item_db(item_id)
-        if ok:
-            try:
-                curr = get_health_roadmap_db()
-                await write_json(HEALTH_FILE, curr)
-            except Exception:
-                pass
         return {"saved": ok, "item_id": item_id}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
@@ -781,10 +712,6 @@ async def update_health_weight(payload: Dict[str, Any] = Body(...)):
         raise HTTPException(status_code=400, detail="Rentang berat badan harus antara 30–300 kg.")
     try:
         updated = update_health_weight_db(weight_val)
-        try:
-            await write_json(HEALTH_FILE, updated)
-        except Exception:
-            pass
         return {"saved": True, "current_weight": updated.get("current_weight"), "data": updated}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
@@ -811,18 +738,6 @@ async def save_career_roadmap(payload: Dict[str, Any] = Body(...)):
         raise HTTPException(status_code=500, detail=str(exc))
 
 
-@app.post("/api/career-roadmap/toggle")
-async def toggle_career_roadmap_item(payload: Dict[str, Any] = Body(...)):
-    item_id = payload.get("item_id")
-    if not item_id:
-        raise HTTPException(status_code=400, detail="item_id required")
-    try:
-        updated = toggle_career_item_db(item_id)
-        return {"saved": True, "item_id": item_id, "data": updated}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
-
-
 @app.post("/api/career-roadmap/daily-toggle")
 async def toggle_career_daily_target(payload: Dict[str, Any] = Body(...)):
     target_id = str(payload.get("target_id") or "").strip()
@@ -839,8 +754,12 @@ async def toggle_career_daily_target(payload: Dict[str, Any] = Body(...)):
     else:
         date_str = datetime.now().strftime("%Y-%m-%d")
 
+    completed_flag = payload.get("completed")
+    if completed_flag is not None:
+        completed_flag = bool(completed_flag)
+
     try:
-        updated = toggle_career_daily_target_db(target_id, date_str)
+        updated = toggle_career_daily_target_db(target_id, date_str, completed=completed_flag)
         return {"saved": True, "target_id": target_id, "date": date_str, "data": updated}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
@@ -886,13 +805,16 @@ async def delete_schedule_block(block_id: str):
 
 @app.post("/api/schedule/toggle")
 async def toggle_schedule_completion(payload: Dict[str, Any] = Body(...)):
-    """Toggle status terlaksana suatu blok jadwal pada tanggal YYYY-MM-DD."""
+    """Toggle atau set status terlaksana suatu blok jadwal pada tanggal YYYY-MM-DD."""
     block_id = str(payload.get("block_id") or "").strip()
     if not block_id:
         raise HTTPException(status_code=400, detail="block_id wajib diisi")
     date_str = str(payload.get("date") or "").strip() or datetime.now().strftime("%Y-%m-%d")
+    completed_flag = payload.get("completed")
+    if completed_flag is not None:
+        completed_flag = bool(completed_flag)
     try:
-        return toggle_schedule_completion_db(block_id, date_str)
+        return toggle_schedule_completion_db(block_id, date_str, completed=completed_flag)
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
@@ -1275,12 +1197,19 @@ async def export_backup(background_tasks: BackgroundTasks):
     with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp_zip:
         tmp_zip_path = Path(tmp_zip.name)
 
+    legacy_json_files = {"ibadah.json", "tasks.json", "wishlist.json", "prayers.json", "health_roadmap.json"}
     try:
         with zipfile.ZipFile(tmp_zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
             for root, dirs, files in os.walk(DATA_DIR):
+                # Exclude legacy pre-SQLite snapshot directories from clean backup archives
+                dirs[:] = [d for d in dirs if not d.startswith("backup_pre_sqlite_")]
+                rel_dir = Path(root).relative_to(DATA_DIR)
+                is_data_root = rel_dir == Path(".")
                 for file in files:
                     full_path = Path(root) / file
                     if file.startswith(".tmp") or file.endswith(".tmp") or ".tmp." in file:
+                        continue
+                    if is_data_root and file in legacy_json_files:
                         continue
                     arcname = full_path.relative_to(BASE_DIR)
                     zf.write(full_path, arcname)

@@ -1752,30 +1752,30 @@ def save_career_roadmap_db(payload: Dict[str, Any]) -> Dict[str, Any]:
     return payload
 
 
-def toggle_career_item_db(item_id: str) -> Dict[str, Any]:
-    """Toggle completion status of a legacy Phase 1 action item."""
-    data = get_career_roadmap_db()
-    phase1 = data.get("phase1", {})
-    for item in phase1.get("action_items", []):
-        if item.get("id") == item_id:
-            item["done"] = not bool(item.get("done"))
-            break
-    save_career_roadmap_db(data)
-    return data
+def _apply_daily_id_state(day_done: List[str], item_id: str, completed: Optional[bool] = None) -> List[str]:
+    """Add, remove, or toggle item_id inside a per-date list of completed IDs."""
+    items = [str(x) for x in day_done]
+    exists = item_id in items
+    should_complete = (not exists) if completed is None else bool(completed)
+    if should_complete and not exists:
+        items.append(item_id)
+    elif not should_complete and exists:
+        items = [x for x in items if x != item_id]
+    return items
 
 
-def toggle_career_daily_target_db(target_id: str, date_str: str) -> Dict[str, Any]:
-    """Atomically toggle a Phase 1 daily target for a specific YYYY-MM-DD date."""
+def toggle_career_daily_target_db(
+    target_id: str,
+    date_str: str,
+    completed: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Atomically set or toggle a Phase 1 daily target for a specific YYYY-MM-DD date."""
     now_iso = datetime.now().isoformat()
     with get_db() as con:
         row = con.execute("SELECT value FROM app_settings WHERE key = 'career_roadmap'").fetchone()
         data = _normalize_career_payload(_load_val(row[0]) if row else None)
         daily_logs = data.setdefault("daily_logs", {})
-        day_done = [str(x) for x in (daily_logs.get(date_str) or [])]
-        if target_id in day_done:
-            day_done = [x for x in day_done if x != target_id]
-        else:
-            day_done.append(target_id)
+        day_done = _apply_daily_id_state(daily_logs.get(date_str) or [], target_id, completed)
         if day_done:
             daily_logs[date_str] = day_done
         else:
@@ -2138,8 +2138,12 @@ def delete_schedule_block_db(block_id: str) -> Dict[str, Any]:
     return {"deleted": True, "id": block_id, "data": saved}
 
 
-def toggle_schedule_completion_db(block_id: str, date_str: str) -> Dict[str, Any]:
-    """Atomically toggle completion of a schedule block on a YYYY-MM-DD date."""
+def toggle_schedule_completion_db(
+    block_id: str,
+    date_str: str,
+    completed: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Atomically set or toggle completion of a schedule block on a YYYY-MM-DD date."""
     try:
         datetime.strptime(date_str, "%Y-%m-%d")
     except ValueError as exc:
@@ -2151,11 +2155,7 @@ def toggle_schedule_completion_db(block_id: str, date_str: str) -> Dict[str, Any
             raise ValueError("Blok jadwal tidak ditemukan")
 
         comp = data.setdefault("completions", {})
-        day_done = [str(x) for x in (comp.get(date_str) or [])]
-        if block_id in day_done:
-            day_done = [x for x in day_done if x != block_id]
-        else:
-            day_done.append(block_id)
+        day_done = _apply_daily_id_state(comp.get(date_str) or [], block_id, completed)
         if day_done:
             comp[date_str] = day_done
         else:

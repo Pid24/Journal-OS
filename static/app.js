@@ -427,7 +427,7 @@ function switchView(viewName, params = {}) {
     loadWishlist();
   } else if (viewName === 'bank') {
     initHeader();
-    renderBankTasks();
+    switchTasksTab(params.tab === 'archive' ? 'archive' : activeTasksSubTab);
     updateBankTaskBadge();
   }
 }
@@ -546,11 +546,13 @@ function onEditorDateChange(newDateStr) {
 }
 
 function navigateDay(offsetDays) {
+  if (currentView !== 'journal') return;
   const targetDate = getOffsetDate(currentDate, offsetDays);
   showEditor(targetDate);
 }
 
-function triggerHeaderDatePicker() {
+function onHeaderDatePillClick() {
+  if (currentView !== 'journal') return;
   const picker = document.getElementById('header-date-input');
   if (picker) {
     if (typeof picker.showPicker === 'function') {
@@ -562,7 +564,7 @@ function triggerHeaderDatePicker() {
 }
 
 function onHeaderDateSelected(newDateStr) {
-  if (newDateStr) {
+  if (newDateStr && currentView === 'journal') {
     showEditor(newDateStr);
   }
 }
@@ -591,10 +593,6 @@ function loadDashboard() {
   if (greetEl) greetEl.textContent = greeting;
   if (dateEl) dateEl.textContent = dateLabel;
   if (hijriEl) hijriEl.textContent = hijriDate(d);
-
-  // Weather inline
-  const dashWeatherInline = document.getElementById('dash-weather-inline');
-  if (dashWeatherInline) dashWeatherInline.textContent = `📍 ${liveWeatherString}`;
 
   // Sync Quad Cards & Schedule Strip
   renderDashboardScheduleStrip();
@@ -770,12 +768,20 @@ function initHeader() {
   const dayLabel = document.getElementById('header-day-label');
   const hijri = document.getElementById('header-hijri');
   const headerDateInput = document.getElementById('header-date-input');
+  const headerDateNav = document.getElementById('header-date-nav');
+  const headerDatePill = document.getElementById('header-date-pill');
 
-  if (dateDisplay) dateDisplay.textContent = formatDateDisplay(currentDate);
-  if (dayLabel) dayLabel.textContent = formatDayLabel(currentDate);
-  if (headerDateInput) headerDateInput.value = currentDate;
+  const isJournal = currentView === 'journal';
+  const shownDate = isJournal ? currentDate : getTodayDate();
+
+  if (headerDateNav) headerDateNav.classList.toggle('is-static', !isJournal);
+  if (headerDatePill) headerDatePill.title = isJournal ? 'Klik untuk pilih tanggal Jurnal' : 'Tanggal Hari Ini';
+
+  if (dateDisplay) dateDisplay.textContent = formatDateDisplay(shownDate);
+  if (dayLabel) dayLabel.textContent = formatDayLabel(shownDate);
+  if (headerDateInput) headerDateInput.value = shownDate;
   if (hijri) {
-    const d = new Date(currentDate + 'T12:00:00');
+    const d = new Date(shownDate + 'T12:00:00');
     hijri.textContent = hijriDate(d);
   }
 }
@@ -895,25 +901,19 @@ function _getValidLocationCache() {
   return null;
 }
 
-/** Atur status visual loading di header pill & dashboard widget. */
+/** Atur status visual loading di header weather pill. */
 function _setWeatherLoading(isLoading) {
   const pill = document.getElementById('header-weather-cell');
   const iconEl = document.getElementById('weather-icon-el');
   const weatherEl = document.getElementById('weather-display');
-  const dashWeather = document.getElementById('dash-weather-inline');
 
   if (isLoading) {
     if (pill) pill.classList.add('loading');
     if (iconEl) iconEl.textContent = '🛰️';
     if (weatherEl) weatherEl.textContent = 'Mendeteksi lokasi...';
-    if (dashWeather) {
-      dashWeather.classList.add('loading');
-      dashWeather.textContent = '🛰️ Mendeteksi lokasi...';
-    }
   } else {
     if (pill) pill.classList.remove('loading');
     if (iconEl) iconEl.textContent = '📍';
-    if (dashWeather) dashWeather.classList.remove('loading');
   }
 }
 
@@ -970,7 +970,6 @@ function _syncWeatherToTodayEntry(locationName, weatherDesc, forceOverwrite = fa
  */
 function fetchWeather(lat, lon, locationName, forceEntrySync = false) {
   const weatherEl = document.getElementById('weather-display');
-  const dashWeather = document.getElementById('dash-weather-inline');
 
   if (lat === undefined || lon === undefined || !locationName) {
     const cached = _getValidLocationCache();
@@ -996,7 +995,6 @@ function fetchWeather(lat, lon, locationName, forceEntrySync = false) {
       liveWeatherString = `${displayLoc} • ${wxText}`;
 
       if (weatherEl) weatherEl.textContent = liveWeatherString;
-      if (dashWeather) dashWeather.textContent = `📍 ${liveWeatherString}`;
       _syncWeatherToTodayEntry(displayLoc, wxText, forceEntrySync);
     })
     .catch(err => {
@@ -1004,7 +1002,6 @@ function fetchWeather(lat, lon, locationName, forceEntrySync = false) {
       const fallbackWx = '28°C — Cerah Berawan';
       liveWeatherString = `${displayLoc} • ${fallbackWx}`;
       if (weatherEl) weatherEl.textContent = liveWeatherString;
-      if (dashWeather) dashWeather.textContent = `📍 ${liveWeatherString}`;
     });
 }
 
@@ -1358,7 +1355,7 @@ function handleSidebarSearch(query) {
   }
 
   // Switch to archive tab automatically to see search results
-  switchLeftTab('archive');
+  switchSidebarSubTab('archive');
 
   // Perform full-text search across backend
   fetch(`${API_BASE}/api/search?q=${encodeURIComponent(currentSearchQuery)}`)
@@ -1830,13 +1827,9 @@ function handleDzuhurOrJumatClick() {
   }
 }
 
-function openDzuhurOrJumatPrayer(inDrawer) {
+function openDzuhurOrJumatPrayer() {
   const key = isCurrentDateFriday() ? 'jumat' : 'dzuhur';
-  if (inDrawer) {
-    openPrayerGuideModal(key);
-  } else {
-    switchView('prayers', { sholatKey: key });
-  }
+  switchView('prayers', { sholatKey: key });
 }
 
 function renderIbadah() {
@@ -1960,6 +1953,9 @@ function toggleIbadah(type, name) {
 
   renderIbadah();
   saveIbadah();
+  if (typeof syncScheduleFromIbadah === 'function') {
+    syncScheduleFromIbadah(currentDate, ibadahState);
+  }
 }
 
 function saveIbadah() {
@@ -1989,10 +1985,6 @@ function loadPrayers() {
       if (currentView === 'prayers') renderPrayerModal();
     })
     .catch(err => console.error('loadPrayers error:', err));
-}
-
-function openPrayerGuideModal(sholatKey) {
-  switchView('prayers', { sholatKey });
 }
 
 function switchPrayerTab(sholatKey) {
@@ -2148,10 +2140,10 @@ function renderPrayerModal() {
   if (!cur) return;
 
   // Header update
-  const iconEl = document.getElementById('prayer-modal-icon');
-  const titleEl = document.getElementById('prayer-modal-title');
+  const iconEl = document.getElementById('prayer-page-icon');
+  const titleEl = document.getElementById('prayer-page-title');
   const themeEl = document.getElementById('prayer-theme-badge');
-  const subtitleEl = document.getElementById('prayer-modal-subtitle');
+  const subtitleEl = document.getElementById('prayer-page-subtitle');
 
   if (iconEl) iconEl.textContent = cur.icon || '🕌';
   if (titleEl) titleEl.textContent = cur.name || 'Panduan Doa Sholat';
@@ -2316,9 +2308,11 @@ function renderTasks() {
   if (sorted.length === 0) {
     const bankCount = getBankTasks().length;
     listEl.innerHTML = bankCount > 0
-      ? `<div class="onthisday-empty">Semua tugas beres! 🎉<br><span style="font-size:0.75rem;color:var(--accent-primary);cursor:pointer;font-weight:600;" onclick="openBankTaskModal()">Lihat ${bankCount} tugas di Bank Task →</span></div>`
+      ? `<div class="onthisday-empty">Semua tugas beres! 🎉<br><span style="font-size:0.75rem;color:var(--accent-primary);cursor:pointer;font-weight:600;" onclick="switchView('bank', { tab: 'archive' })">Lihat ${bankCount} tugas di Bank Task →</span></div>`
       : '<div class="onthisday-empty">Belum ada tugas</div>';
     if (counterEl) counterEl.textContent = '0';
+    renderDashboardTasksMini();
+    if (currentView === 'bank') renderActivePageTasks();
     return;
   }
 
@@ -2367,8 +2361,98 @@ function renderTasks() {
     counterEl.textContent = String(active.length);
   }
 
-  // Also sync Dashboard Mini Tasks list
+  // Sync Dashboard Mini & Halaman Tugas Aktif
   renderDashboardTasksMini();
+  if (currentView === 'bank') renderActivePageTasks();
+}
+
+let activeTasksSubTab = 'active'; // 'active' | 'archive'
+
+function switchTasksTab(tab) {
+  activeTasksSubTab = tab === 'archive' ? 'archive' : 'active';
+  const activeBtn = document.getElementById('bank-tab-btn-active');
+  const archiveBtn = document.getElementById('bank-tab-btn-archive');
+  const activePane = document.getElementById('tasks-tab-active');
+  const archivePane = document.getElementById('tasks-tab-archive');
+  const clearTopBtn = document.getElementById('btn-clear-bank-top');
+
+  if (activeBtn) activeBtn.classList.toggle('active', activeTasksSubTab === 'active');
+  if (archiveBtn) archiveBtn.classList.toggle('active', activeTasksSubTab === 'archive');
+  if (activePane) activePane.classList.toggle('hidden', activeTasksSubTab !== 'active');
+  if (archivePane) archivePane.classList.toggle('hidden', activeTasksSubTab !== 'archive');
+  if (clearTopBtn) clearTopBtn.classList.toggle('hidden', activeTasksSubTab !== 'archive');
+
+  if (activeTasksSubTab === 'active') {
+    renderActivePageTasks();
+  } else {
+    renderBankTasks();
+  }
+}
+
+function renderActivePageTasks() {
+  const listEl = document.getElementById('bank-active-task-list');
+  const countBadge = document.getElementById('bank-count-badge');
+  const active = getSortedTasks(getActiveTasks());
+  const completedCount = getBankTasks().length;
+  if (countBadge) countBadge.textContent = `${active.length} Aktif • ${completedCount} Selesai`;
+  if (!listEl) return;
+
+  listEl.innerHTML = '';
+  if (active.length === 0) {
+    listEl.innerHTML = `
+      <div class="bank-empty-state">
+        <div class="bank-empty-title">Semua tugas aktif beres! 🎉</div>
+        <div class="bank-empty-desc">Tambahkan tugas baru di kotak atas, atau cek tab Riwayat Selesai (Bank).</div>
+      </div>
+    `;
+    return;
+  }
+
+  active.forEach(task => {
+    const item = document.createElement('div');
+    item.className = 'bank-task-item';
+
+    const cb = document.createElement('div');
+    cb.className = 'modern-checkbox';
+    cb.style.cursor = 'pointer';
+    cb.title = 'Tandai selesai';
+    cb.onclick = () => toggleTask(task.id);
+
+    const content = document.createElement('div');
+    content.className = 'bank-task-content';
+    const titleRow = document.createElement('div');
+    titleRow.className = 'bank-task-title-row';
+
+    let badgeText = 'P2 Normal';
+    if (task.priority === 'P0') badgeText = 'P0 Urgent';
+    else if (task.priority === 'P1') badgeText = 'P1 Penting';
+
+    const badge = document.createElement('span');
+    badge.className = `task-badge-pill ${task.priority}`;
+    badge.textContent = badgeText;
+
+    const textSpan = document.createElement('span');
+    textSpan.className = 'bank-task-text';
+    textSpan.textContent = task.text || '';
+
+    titleRow.appendChild(badge);
+    titleRow.appendChild(textSpan);
+    content.appendChild(titleRow);
+
+    const actions = document.createElement('div');
+    actions.className = 'bank-task-actions';
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn-bank-del';
+    delBtn.innerHTML = '✕';
+    delBtn.title = 'Hapus tugas';
+    delBtn.onclick = () => deleteTask(task.id);
+    actions.appendChild(delBtn);
+
+    item.appendChild(cb);
+    item.appendChild(content);
+    item.appendChild(actions);
+    listEl.appendChild(item);
+  });
 }
 
 function renderDashboardTasksMini() {
@@ -2395,54 +2479,41 @@ function renderDashboardTasksMini() {
   `).join('');
 }
 
-function addDashboardTask() {
-  const inputEl = document.getElementById('dash-task-input');
-  const prioEl = document.getElementById('dash-task-prio');
+function _addTaskFromInputs(inputId, prioId, toastMsg = '') {
+  const inputEl = document.getElementById(inputId);
+  const prioEl = document.getElementById(prioId);
   if (!inputEl) return;
 
   const text = inputEl.value.trim();
   if (!text) return;
 
   const priority = prioEl ? prioEl.value : 'P1';
-  const task = {
+  tasks.push({
     id: generateId(),
     text,
     priority,
     completed: false,
     completed_at: null,
     created_at: new Date().toISOString()
-  };
+  });
 
-  tasks.push(task);
   inputEl.value = '';
   renderTasks();
   saveTasks();
-  showToast('Tugas baru berhasil ditambahkan');
+  if (toastMsg) showToast(toastMsg);
+}
+
+function addDashboardTask() {
+  _addTaskFromInputs('dash-task-input', 'dash-task-prio', 'Tugas baru berhasil ditambahkan');
 }
 
 function addTask() {
-  const inputEl = document.getElementById('task-input');
-  const priorityEl = document.getElementById('task-priority-select');
-  if (!inputEl) return;
-
-  const text = inputEl.value.trim();
-  if (!text) return;
-
-  const priority = priorityEl ? priorityEl.value : 'P1';
-  const task = {
-    id: generateId(),
-    text,
-    priority,
-    completed: false,
-    completed_at: null,
-    created_at: new Date().toISOString()
-  };
-
-  tasks.push(task);
-  inputEl.value = '';
-  renderTasks();
-  saveTasks();
+  _addTaskFromInputs('task-input', 'task-priority-select');
   if (currentView === 'dashboard') loadDashboard();
+}
+
+function addActivePageTask() {
+  _addTaskFromInputs('bank-active-task-input', 'bank-active-task-prio', '✓ Tugas baru ditambahkan');
 }
 
 function saveTasks() {
@@ -2500,10 +2571,6 @@ function toggleTask(id) {
 }
 
 // ─── BANK TASK CONTROLLER ─────────────────────────────────────
-
-function openBankTaskModal() {
-  switchView('bank');
-}
 
 function filterBankTasks(filterKey) {
   bankFilter = filterKey;
@@ -2607,12 +2674,12 @@ function formatCompletionMeta(completed_at) {
 
 function renderBankTasks() {
   const listEl = document.getElementById('bank-task-list');
-  const countBadge = document.getElementById('bank-modal-count-badge');
+  const countBadge = document.getElementById('bank-count-badge');
   if (!listEl) return;
 
   const allCompleted = getBankTasks();
   if (countBadge) {
-    countBadge.textContent = `${allCompleted.length} Selesai`;
+    countBadge.textContent = `${getActiveTasks().length} Aktif • ${allCompleted.length} Selesai`;
   }
 
   // Sort completed tasks descending by completed_at or created_at
@@ -2677,7 +2744,11 @@ function renderBankTasks() {
 
     const textSpan = document.createElement('span');
     textSpan.className = 'bank-task-text';
-    textSpan.innerHTML = bankSearchQuery ? highlightMatch(task.text, bankSearchQuery) : task.text;
+    if (bankSearchQuery) {
+      textSpan.innerHTML = highlightMatch(task.text, bankSearchQuery);
+    } else {
+      textSpan.textContent = task.text || '';
+    }
 
     titleRow.appendChild(badge);
     titleRow.appendChild(textSpan);
@@ -3096,17 +3167,6 @@ function loadOnThisDay() {
 
 // ─── SECTION 12: NAVIGATION & TABS ────────────────────────────
 
-function switchLeftTab(tab) {
-  if (tab === 'archive' || tab === 'onthisday') {
-    switchView('journal');
-    switchSidebarSubTab(tab === 'archive' ? 'archive' : 'memori');
-  } else if (tab === 'wishlist') {
-    switchView('wishlist');
-  } else if (tab === 'health') {
-    switchView('health');
-  }
-}
-
 function navigateToDate(date) {
   currentDate = date;
   loadOnThisDay();
@@ -3371,7 +3431,7 @@ function renderHealthModal(phaseIdx = 0) {
   if (!healthRoadmapData || !healthRoadmapData.phases) return;
 
   const stepper = document.getElementById('health-phase-stepper');
-  const body = document.getElementById('health-modal-body');
+  const body = document.getElementById('health-phase-body');
   if (!stepper || !body) return;
 
   const phases = healthRoadmapData.phases;
@@ -3693,21 +3753,7 @@ function updatePmoTimerTick() {
     }
   }
 
-  // 3. Update Dashboard Card live timer (visible on Beranda!)
-  const dashText = document.getElementById('dash-pmo-streak-text');
-  const dashSubtag = document.getElementById('dash-pmo-stage-subtag');
-  if (dashText) {
-    if (days > 0) {
-      dashText.innerHTML = `${days} Hari ${padHours} Jam <span style="color:#f59e0b;font-family:var(--font-mono);">${padMins}m ${padSecs}s</span>`;
-    } else {
-      dashText.innerHTML = `${padHours} Jam ${padMins} Menit <span style="color:#f59e0b;font-family:var(--font-mono);font-weight:800;">${padSecs}s</span>`;
-    }
-  }
-  if (dashSubtag) {
-    dashSubtag.textContent = days < 3 ? 'Chaser Effect' : (days < 7 ? 'Detoks Awal' : (days < 14 ? 'Peak Testo' : (days < 30 ? 'Fokus Tajam' : 'Rewiring')));
-  }
-
-  // 4. Update Subnav tag in Health Hub
+  // 3. Update Subnav tag in Health Hub
   const subnavTag = document.getElementById('subnav-pmo-streak-tag');
   if (subnavTag) {
     subnavTag.textContent = days > 0 ? `${days} Hari` : `${padHours}j ${padMins}m ${padSecs}d`;
@@ -5901,11 +5947,13 @@ function toggleCareerDailyTarget(targetId) {
   renderDashboardCareerCard();
   renderCareerRoadmap();
 
+  if (typeof syncScheduleFromCareer === 'function') syncScheduleFromCareer(today);
+
   const seq = ++careerDailySyncSeq;
   fetch(`${API_BASE}/api/career-roadmap/daily-toggle`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ target_id: targetId, date: today })
+    body: JSON.stringify({ target_id: targetId, date: today, completed: !wasDone })
   })
     .then(r => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -6337,6 +6385,31 @@ function _formatScheduleDaysTag(b) {
   return days.map(d => (SCH_WEEKDAY_LABELS[d] || d).slice(0, 3)).join(', ');
 }
 
+const SCH_SYNC_LINKS = {
+  sch_subuh: { type: 'ibadah', prayers: ['subuh'], label: 'Ibadah Subuh' },
+  sch_dzuhur: { type: 'ibadah', prayers: ['dzuhur'], fridaySunnah: 'jumat', label: 'Ibadah Dzuhur' },
+  sch_ashar_gerak: { type: 'ibadah', prayers: ['ashar'], label: 'Ibadah Ashar' },
+  sch_maghrib_isya: { type: 'ibadah', prayers: ['maghrib', 'isya'], label: 'Ibadah Maghrib & Isya' },
+  sch_cpns_pagi: { type: 'career', targets: ['dt_cpns'], label: 'Target CPNS' },
+  sch_tryout_minggu: { type: 'career', targets: ['dt_cpns'], label: 'Target CPNS' },
+  sch_qa_coding: { type: 'career', targets: ['dt_qa', 'dt_dev'], label: 'Target QA & Dev' }
+};
+
+let scheduleSyncSeq = 0;
+
+function _isDateFriday(dateStr) {
+  if (!dateStr) return false;
+  return _parseLocalYYYYMMDD(dateStr).getDay() === 5;
+}
+
+function _applyDailyListState(list, itemId, completed) {
+  const arr = Array.isArray(list) ? list : [];
+  const exists = arr.includes(itemId);
+  if (completed === true) return exists ? [...arr] : [...arr, itemId];
+  if (completed === false) return exists ? arr.filter(x => x !== itemId) : [...arr];
+  return exists ? arr.filter(x => x !== itemId) : [...arr, itemId];
+}
+
 function renderScheduleTimeline() {
   const listEl = document.getElementById('sch-timeline-list');
   const titleEl = document.getElementById('sch-day-title');
@@ -6379,6 +6452,7 @@ function renderScheduleTimeline() {
     const catMeta = SCH_CATEGORY_META[b.category] || SCH_CATEGORY_META.pribadi;
     const safeId = escapeHTML(b.id);
     const repeatTag = _formatScheduleDaysTag(b);
+    const syncMeta = SCH_SYNC_LINKS[b.id];
 
     return `
       <div class="sch-block-row ${isActiveNow ? 'is-active-now' : ''} ${isDone ? 'is-done' : ''}">
@@ -6389,6 +6463,7 @@ function renderScheduleTimeline() {
               <span class="sch-time-label">${escapeHTML(b.start_time)} – ${escapeHTML(b.end_time)}</span>
               ${isActiveNow ? '<span class="sch-now-pill">SEKARANG</span>' : ''}
               <span class="sch-cat-tag ${catMeta.cls}">${catMeta.label}</span>
+              ${syncMeta ? `<span class="sch-sync-pill" title="Sinkron otomatis 2 arah dengan ${escapeHTML(syncMeta.label)}">🔗 ${escapeHTML(syncMeta.label)}</span>` : ''}
               <span class="sch-time-label" style="font-weight:500;font-size:0.7rem;">• ${repeatTag}</span>
             </div>
             <div class="sch-block-title">${escapeHTML(b.title)}</div>
@@ -6482,37 +6557,233 @@ function jumpScheduleToday() {
   selectScheduleDate(getTodayDate());
 }
 
-function toggleScheduleBlock(blockId, dateStr) {
-  if (!scheduleData) return;
-  const targetDate = dateStr || scheduleSelectedDate || getTodayDate();
-
-  // Optimistic toggle
+function _setScheduleCompletionExplicit(blockId, dateStr, completed) {
+  if (!scheduleData || !blockId || !dateStr) return Promise.resolve(null);
+  const wantDone = !!completed;
   const comp = scheduleData.completions || (scheduleData.completions = {});
-  const cur = Array.isArray(comp[targetDate]) ? [...comp[targetDate]] : [];
-  if (cur.includes(blockId)) {
-    const next = cur.filter(x => x !== blockId);
-    if (next.length) comp[targetDate] = next;
-    else delete comp[targetDate];
-  } else {
-    cur.push(blockId);
-    comp[targetDate] = cur;
-  }
+  const cur = Array.isArray(comp[dateStr]) ? comp[dateStr] : [];
+  if (cur.includes(blockId) === wantDone) return Promise.resolve(null);
 
-  playHapticSound('check');
+  const next = _applyDailyListState(cur, blockId, wantDone);
+  if (next.length) comp[dateStr] = next;
+  else delete comp[dateStr];
+
   renderDashboardScheduleStrip();
   renderSchedulePage();
 
+  const seq = ++scheduleSyncSeq;
   return fetch(`${API_BASE}/api/schedule/toggle`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ block_id: blockId, date: targetDate })
+    body: JSON.stringify({ block_id: blockId, date: dateStr, completed: wantDone })
   })
     .then(r => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
     })
     .then(res => {
-      if (res && res.data) {
+      if (seq === scheduleSyncSeq && res && res.data) {
+        scheduleData = res.data;
+        renderDashboardScheduleStrip();
+        renderSchedulePage();
+      }
+      return res;
+    })
+    .catch(err => {
+      console.error('_setScheduleCompletionExplicit error:', err);
+      loadSchedule();
+      return null;
+    });
+}
+
+function _applyIbadahSyncFields(targetObj, syncMeta, completed, isFri) {
+  if (!targetObj || typeof targetObj !== 'object') return false;
+  let changed = false;
+  const want = !!completed;
+  const wajib = targetObj.sholat_wajib || (targetObj.sholat_wajib = {});
+  (syncMeta.prayers || []).forEach(p => {
+    if (!!wajib[p] !== want) {
+      wajib[p] = want;
+      changed = true;
+    }
+  });
+  if (isFri && syncMeta.fridaySunnah) {
+    const sunnah = targetObj.sholat_sunnah || (targetObj.sholat_sunnah = {});
+    if (!!sunnah[syncMeta.fridaySunnah] !== want) {
+      sunnah[syncMeta.fridaySunnah] = want;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function _syncIbadahFromSchedule(dateStr, syncMeta, completed) {
+  if (!dateStr || !syncMeta) return;
+  const isFri = _isDateFriday(dateStr);
+
+  if (dateStr === currentDate && typeof ibadahState !== 'undefined' && ibadahState) {
+    if (_applyIbadahSyncFields(ibadahState, syncMeta, completed, isFri)) {
+      if (typeof renderIbadah === 'function') renderIbadah();
+      if (typeof saveIbadah === 'function') saveIbadah();
+    }
+    return;
+  }
+
+  // Tanggal lain (misal ceklis riwayat di Kalender Jadwal): sinkronkan diam-diam ke DB tanpa mengganggu state header
+  fetch(`${API_BASE}/api/ibadah/${encodeURIComponent(dateStr)}`)
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(raw => {
+      const base = (raw && raw.sholat_wajib)
+        ? raw
+        : (raw && raw.data && raw.data.sholat_wajib ? raw.data : { sholat_wajib: {}, sholat_sunnah: {} });
+      const payload = {
+        sholat_wajib: Object.assign({}, base.sholat_wajib || {}),
+        sholat_sunnah: Object.assign({}, base.sholat_sunnah || {})
+      };
+      if (!_applyIbadahSyncFields(payload, syncMeta, completed, isFri)) return null;
+      return fetch(`${API_BASE}/api/ibadah/${encodeURIComponent(dateStr)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    })
+    .catch(err => console.error('_syncIbadahFromSchedule error:', err));
+}
+
+function _syncCareerTargetsFromSchedule(dateStr, targetIds, completed) {
+  if (!dateStr || !Array.isArray(targetIds) || !targetIds.length) return;
+  const wantDone = !!completed;
+  const toPersist = [];
+
+  if (typeof careerRoadmapData !== 'undefined' && careerRoadmapData) {
+    const logs = careerRoadmapData.daily_logs || (careerRoadmapData.daily_logs = {});
+    const cur = Array.isArray(logs[dateStr]) ? logs[dateStr] : [];
+    let next = [...cur];
+    targetIds.forEach(tid => {
+      if (next.includes(tid) !== wantDone) {
+        next = _applyDailyListState(next, tid, wantDone);
+        toPersist.push(tid);
+      }
+    });
+    if (!toPersist.length) return;
+    if (next.length) logs[dateStr] = next;
+    else delete logs[dateStr];
+    if (typeof renderDashboardCareerCard === 'function') renderDashboardCareerCard();
+    if (typeof renderCareerRoadmap === 'function') renderCareerRoadmap();
+  } else {
+    targetIds.forEach(tid => toPersist.push(tid));
+  }
+
+  let chain = Promise.resolve();
+  let lastSeq = careerDailySyncSeq;
+  toPersist.forEach(tid => {
+    chain = chain.then(() => {
+      const seq = ++careerDailySyncSeq;
+      lastSeq = seq;
+      return fetch(`${API_BASE}/api/career-roadmap/daily-toggle`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target_id: tid, date: dateStr, completed: wantDone })
+      })
+        .then(r => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then(res => {
+          if (seq === careerDailySyncSeq && seq === lastSeq && res && res.data) {
+            careerRoadmapData = res.data;
+            try {
+              localStorage.setItem('journal_career_roadmap_cache', JSON.stringify(res.data));
+            } catch (e) {}
+            if (typeof renderDashboardCareerCard === 'function') renderDashboardCareerCard();
+            if (typeof renderCareerRoadmap === 'function') renderCareerRoadmap();
+          }
+        });
+    });
+  });
+  chain.catch(err => console.error('_syncCareerTargetsFromSchedule error:', err));
+}
+
+function syncScheduleFromIbadah(dateStr, ibadahObj) {
+  if (!scheduleData || !dateStr || !ibadahObj) return;
+  const wajib = ibadahObj.sholat_wajib || {};
+  const sunnah = ibadahObj.sholat_sunnah || {};
+  const isFri = _isDateFriday(dateStr);
+  const blocksForDate = typeof getScheduleBlocksForDate === 'function'
+    ? getScheduleBlocksForDate(dateStr)
+    : (scheduleData.blocks || []);
+  const activeIds = new Set(blocksForDate.map(b => b.id));
+
+  let chain = Promise.resolve();
+  Object.entries(SCH_SYNC_LINKS).forEach(([blockId, meta]) => {
+    if (meta.type !== 'ibadah' || !activeIds.has(blockId)) return;
+    const desired = (meta.prayers || []).every(p => {
+      if (p === 'dzuhur' && isFri && meta.fridaySunnah) {
+        return !!(wajib.dzuhur || sunnah[meta.fridaySunnah]);
+      }
+      return !!wajib[p];
+    });
+    chain = chain.then(() => _setScheduleCompletionExplicit(blockId, dateStr, desired));
+  });
+}
+
+function syncScheduleFromCareer(dateStr) {
+  if (!scheduleData || !dateStr || typeof careerRoadmapData === 'undefined' || !careerRoadmapData) return;
+  const logs = careerRoadmapData.daily_logs || {};
+  const doneTargets = new Set(Array.isArray(logs[dateStr]) ? logs[dateStr] : []);
+  const blocksForDate = typeof getScheduleBlocksForDate === 'function'
+    ? getScheduleBlocksForDate(dateStr)
+    : (scheduleData.blocks || []);
+  const activeIds = new Set(blocksForDate.map(b => b.id));
+
+  let chain = Promise.resolve();
+  Object.entries(SCH_SYNC_LINKS).forEach(([blockId, meta]) => {
+    if (meta.type !== 'career' || !activeIds.has(blockId)) return;
+    const desired = (meta.targets || []).every(tid => doneTargets.has(tid));
+    chain = chain.then(() => _setScheduleCompletionExplicit(blockId, dateStr, desired));
+  });
+}
+
+function toggleScheduleBlock(blockId, dateStr) {
+  if (!scheduleData) return;
+  const targetDate = dateStr || scheduleSelectedDate || getTodayDate();
+
+  // Optimistic toggle
+  const comp = scheduleData.completions || (scheduleData.completions = {});
+  const cur = Array.isArray(comp[targetDate]) ? comp[targetDate] : [];
+  const willComplete = !cur.includes(blockId);
+  const next = _applyDailyListState(cur, blockId, willComplete);
+  if (next.length) comp[targetDate] = next;
+  else delete comp[targetDate];
+
+  playHapticSound(willComplete ? 'check' : 'uncheck');
+  renderDashboardScheduleStrip();
+  renderSchedulePage();
+
+  const syncMeta = SCH_SYNC_LINKS[blockId];
+  if (syncMeta) {
+    if (syncMeta.type === 'ibadah') {
+      _syncIbadahFromSchedule(targetDate, syncMeta, willComplete);
+    } else if (syncMeta.type === 'career') {
+      _syncCareerTargetsFromSchedule(targetDate, syncMeta.targets, willComplete);
+    }
+  }
+
+  const seq = ++scheduleSyncSeq;
+  return fetch(`${API_BASE}/api/schedule/toggle`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ block_id: blockId, date: targetDate, completed: willComplete })
+  })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then(res => {
+      if (seq === scheduleSyncSeq && res && res.data) {
         scheduleData = res.data;
         renderDashboardScheduleStrip();
         renderSchedulePage();

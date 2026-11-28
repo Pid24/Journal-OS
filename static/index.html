@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=20261128_4">
+  <link rel="stylesheet" href="/static/styles.css?v=20261128_5">
 </head>
 <body>
 
@@ -57,12 +57,12 @@
       <button type="button" id="mobile-menu-btn" class="header-btn header-icon-btn mobile-only-btn" onclick="toggleMobileSidebar()" title="Menu Navigasi">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
-      <div class="header-date-nav">
-        <button type="button" class="btn-header-arrow" onclick="navigateDay(-1)" title="Hari Sebelumnya (Kemarin)">
+      <div class="header-date-nav" id="header-date-nav">
+        <button type="button" id="header-date-prev" class="btn-header-arrow" onclick="navigateDay(-1)" title="Hari Sebelumnya (Kemarin)">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
         </button>
 
-        <div class="header-date-pill" onclick="triggerHeaderDatePicker()" title="Klik untuk pilih tanggal (Kalender)">
+        <div class="header-date-pill" id="header-date-pill" onclick="onHeaderDatePillClick()" title="Klik untuk pilih tanggal">
           <span class="header-day-tag" id="header-day-label">JUMAT // 20</span>
           <span class="header-date" id="header-date-display">20 Nov 2026</span>
           <span class="header-date-dot">•</span>
@@ -70,7 +70,7 @@
           <input type="date" id="header-date-input" class="hidden-date-input" onchange="onHeaderDateSelected(this.value)">
         </div>
 
-        <button type="button" class="btn-header-arrow" onclick="navigateDay(1)" title="Hari Berikutnya (Besok)">
+        <button type="button" id="header-date-next" class="btn-header-arrow" onclick="navigateDay(1)" title="Hari Berikutnya (Besok)">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
         </button>
       </div>
@@ -243,8 +243,6 @@
             <span id="dashboard-date">Kamis, 19 November 2026</span>
             <span class="dash-sub-sep">•</span>
             <span id="dashboard-hijri-dash">9 Jumadilakhir 1448 H</span>
-            <span class="dash-sub-sep">•</span>
-            <span id="dash-weather-inline" onclick="refreshLocationWeather()" style="cursor: pointer;" title="Klik untuk refresh lokasi &amp; cuaca sekarang">📍 Memuat cuaca...</span>
           </p>
         </div>
 
@@ -449,12 +447,6 @@
             <div class="dash-health-target-row">
               <span class="health-target-icon">⚖️</span>
               <span class="health-target-text">Target Bobot: <strong id="dash-health-weight-val">104 kg ➔ 70–75 kg</strong></span>
-            </div>
-
-            <div class="dash-pmo-row" onclick="switchView('health', { tab: 'pmo' })" title="Buka Tracker Bebas PMO & Pemulihan">
-              <span class="dash-pmo-icon">⚔️</span>
-              <span class="dash-pmo-text">Bebas PMO: <strong id="dash-pmo-streak-text">0 Hari 0 Jam</strong></span>
-              <span class="dash-pmo-subtag" id="dash-pmo-stage-subtag">Fase 1</span>
             </div>
 
             <!-- 4 Checklist Items for Fase 1 -->
@@ -894,7 +886,7 @@
           </div>
 
           <!-- Phase Content & Action Checklist Container -->
-          <div class="health-modal-body" id="health-modal-body">
+          <div class="health-phase-body" id="health-phase-body">
             <!-- Populated by JS -->
           </div>
         </div>
@@ -919,12 +911,17 @@
         <!-- TAB 3: RITME TIDUR & SIRKADIAN -->
         <div id="health-tab-circadian" class="health-tab-pane hidden">
           <!-- Circadian Intro Callout -->
-          <div class="circadian-intro-card">
-            <div class="circadian-intro-icon">⏰</div>
-            <div class="circadian-intro-text">
-              <h4>Sinkronisasi Jam Biologis (Circadian Rhythm)</h4>
-              <p id="circadian-intro-text">Panduan kebiasaan harian dari pagi hingga kasur untuk memulihkan kualitas tidur, meredakan lendir sinus &amp; ngorok, menjaga asam lambung tetap tenang, serta menghentikan siklus begadang.</p>
+          <div class="circadian-intro-card" style="align-items: center; justify-content: space-between; flex-wrap: wrap;">
+            <div style="display: flex; align-items: flex-start; gap: 14px; flex: 1; min-width: 240px;">
+              <div class="circadian-intro-icon">⏰</div>
+              <div class="circadian-intro-text">
+                <h4>Sinkronisasi Jam Biologis (Circadian Rhythm)</h4>
+                <p id="circadian-intro-text">Panduan kebiasaan harian dari pagi hingga kasur untuk memulihkan kualitas tidur, meredakan lendir sinus &amp; ngorok, menjaga asam lambung tetap tenang, serta menghentikan siklus begadang.</p>
+              </div>
             </div>
+            <button type="button" class="btn-primary" style="flex-shrink: 0;" onclick="switchView('schedule')" title="Lihat pelaksanaan jam harian & target tidur jam 22:00">
+              <span>📅 Buka Jadwal Harian (Tidur 22:00) →</span>
+            </button>
           </div>
 
           <!-- Timeline Grid of 4 Stages -->
@@ -1086,13 +1083,13 @@
         <div class="page-header">
           <div class="page-title-group">
             <div class="page-title-row">
-              <span class="page-title-icon" id="prayer-modal-icon">🌅</span>
+              <span class="page-title-icon" id="prayer-page-icon">🌅</span>
               <div>
                 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                  <h1 class="page-title" id="prayer-modal-title">Panduan Bacaan &amp; Doa</h1>
+                  <h1 class="page-title" id="prayer-page-title">Panduan Bacaan &amp; Doa</h1>
                   <span class="prayer-theme-badge" id="prayer-theme-badge">Rezeki Pagi &amp; CPNS</span>
                 </div>
-                <p class="page-subtitle" id="prayer-modal-subtitle">Dzikir sunnah (latin) &amp; curahan doa pribadi terpadu pasca sholat</p>
+                <p class="page-subtitle" id="prayer-page-subtitle">Dzikir sunnah (latin) &amp; curahan doa pribadi terpadu pasca sholat</p>
               </div>
             </div>
           </div>
@@ -1114,7 +1111,7 @@
         </div>
 
         <!-- Scrollable Content -->
-        <div class="prayer-modal-body" id="prayer-modal-body">
+        <div class="prayer-page-body" id="prayer-page-body">
           <!-- Section 1: Dzikir & Doa Sunnah (Latin) -->
           <div class="prayer-section">
             <div class="prayer-section-header">
@@ -1261,7 +1258,7 @@
       </div>
     </div>
 
-    <!-- ═══════════════ PAGE 6: BANK TUGAS (ARSIP TUGAS SELESAI) ═══════════════ -->
+    <!-- ═══════════════ PAGE 6: TUGAS AKTIF & BANK TASK ═══════════════ -->
     <div id="view-bank" class="app-view hidden">
       <div class="page-container">
         <!-- Page Header -->
@@ -1270,40 +1267,69 @@
             <div class="page-title-row">
               <span class="page-title-icon">🏦</span>
               <div>
-                <div style="display: flex; align-items: center; gap: 10px;">
-                  <h1 class="page-title">Bank Task</h1>
-                  <span class="bank-modal-badge" id="bank-modal-count-badge">0 Selesai</span>
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                  <h1 class="page-title">Tugas &amp; Bank Task</h1>
+                  <span class="bank-page-badge" id="bank-count-badge">0 Selesai</span>
                 </div>
-                <p class="page-subtitle">Riwayat &amp; pencapaian semua tugas yang telah diselesaikan</p>
+                <p class="page-subtitle">Kelola daftar tugas aktif harian dan arsip pencapaian tugas yang telah selesai</p>
               </div>
             </div>
           </div>
           <div class="page-header-actions">
-            <button type="button" class="btn-clear-bank" onclick="confirmClearBankTasks()" title="Hapus semua riwayat tugas selesai">
+            <button type="button" id="btn-clear-bank-top" class="btn-clear-bank hidden" onclick="confirmClearBankTasks()" title="Hapus semua riwayat tugas selesai">
               🗑️ Bersihkan Semua
             </button>
           </div>
         </div>
 
-        <!-- Toolbar: Search & Filter -->
-        <div class="bank-modal-toolbar">
-          <div class="bank-search-wrap">
-            <span class="bank-search-icon">🔍</span>
-            <input type="text" id="bank-search-input" class="bank-search-input" placeholder="Cari riwayat tugas selesai..." oninput="handleBankSearch(this.value)">
-            <button id="bank-search-clear" class="bank-search-clear hidden" onclick="clearBankSearch()">✕</button>
+        <!-- Sub-Tab Switcher: Tugas Aktif vs Riwayat Bank -->
+        <div class="health-subnav-bar comics-subnav-bar">
+          <button type="button" class="health-subnav-btn active" id="bank-tab-btn-active" onclick="switchTasksTab('active')">
+            <span>📋 Tugas Aktif</span>
+          </button>
+          <button type="button" class="health-subnav-btn" id="bank-tab-btn-archive" onclick="switchTasksTab('archive')">
+            <span>🏦 Riwayat Selesai (Bank)</span>
+          </button>
+        </div>
+
+        <!-- TAB 1: TUGAS AKTIF -->
+        <div id="tasks-tab-active" class="comics-tab-pane">
+          <div class="dash-task-quick-add" style="margin-bottom: 16px;">
+            <input type="text" id="bank-active-task-input" placeholder="Tambah tugas aktif baru (P0 / P1 / P2)..." onkeydown="if(event.key==='Enter') addActivePageTask()">
+            <select id="bank-active-task-prio" class="priority-select">
+              <option value="P0">P0 Urgent</option>
+              <option value="P1" selected>P1 Penting</option>
+              <option value="P2">P2 Normal</option>
+            </select>
+            <button type="button" class="btn-primary" onclick="addActivePageTask()">+ Tambah</button>
           </div>
-          <div class="bank-filter-pills">
-            <button type="button" class="bank-filter-btn active" data-filter="all" onclick="filterBankTasks('all')">Semua</button>
-            <button type="button" class="bank-filter-btn" data-filter="today" onclick="filterBankTasks('today')">Hari Ini</button>
-            <button type="button" class="bank-filter-btn" data-filter="P0" onclick="filterBankTasks('P0')">P0 Urgent</button>
-            <button type="button" class="bank-filter-btn" data-filter="P1" onclick="filterBankTasks('P1')">P1 Penting</button>
-            <button type="button" class="bank-filter-btn" data-filter="P2" onclick="filterBankTasks('P2')">P2 Normal</button>
+          <div class="bank-task-list" id="bank-active-task-list">
+            <!-- Populated by renderTasksPage() -->
           </div>
         </div>
 
-        <!-- Bank Task List -->
-        <div class="bank-task-list" id="bank-task-list">
-          <!-- Populated by JS -->
+        <!-- TAB 2: ARSIP TUGAS SELESAI (BANK TASK) -->
+        <div id="tasks-tab-archive" class="comics-tab-pane hidden">
+          <!-- Toolbar: Search & Filter -->
+          <div class="bank-toolbar">
+            <div class="bank-search-wrap">
+              <span class="bank-search-icon">🔍</span>
+              <input type="text" id="bank-search-input" class="bank-search-input" placeholder="Cari riwayat tugas selesai..." oninput="handleBankSearch(this.value)">
+              <button id="bank-search-clear" class="bank-search-clear hidden" onclick="clearBankSearch()">✕</button>
+            </div>
+            <div class="bank-filter-pills">
+              <button type="button" class="bank-filter-btn active" data-filter="all" onclick="filterBankTasks('all')">Semua</button>
+              <button type="button" class="bank-filter-btn" data-filter="today" onclick="filterBankTasks('today')">Hari Ini</button>
+              <button type="button" class="bank-filter-btn" data-filter="P0" onclick="filterBankTasks('P0')">P0 Urgent</button>
+              <button type="button" class="bank-filter-btn" data-filter="P1" onclick="filterBankTasks('P1')">P1 Penting</button>
+              <button type="button" class="bank-filter-btn" data-filter="P2" onclick="filterBankTasks('P2')">P2 Normal</button>
+            </div>
+          </div>
+
+          <!-- Bank Task List -->
+          <div class="bank-task-list" id="bank-task-list">
+            <!-- Populated by JS -->
+          </div>
         </div>
       </div>
     </div>
@@ -1621,7 +1647,7 @@
           <span class="module-title">Ibadah Harian</span>
         </div>
         <div class="module-header-actions">
-          <button type="button" class="btn-prayer-guide" onclick="openPrayerGuideModal()" title="Buka Panduan Dzikir &amp; Doa Sholat">
+          <button type="button" class="btn-prayer-guide" onclick="switchView('prayers')" title="Buka Panduan Dzikir &amp; Doa Sholat">
             <span>📖 Doa &amp; Dzikir</span>
           </button>
           <span class="module-badge" id="ibadah-counter">0/5</span>
@@ -1635,7 +1661,7 @@
           <div class="prayer-chip" onclick="toggleIbadah('wajib','subuh')" id="ibadah-wajib-subuh">
             <div class="modern-checkbox" id="cb-wajib-subuh"></div>
             <span class="prayer-name">Subuh</span>
-            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('subuh')" title="Lihat Dzikir &amp; Doa Subuh">📖</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'subuh' })" title="Lihat Dzikir &amp; Doa Subuh">📖</span>
           </div>
           <div class="prayer-chip" onclick="handleDzuhurOrJumatClick()" id="ibadah-wajib-dzuhur">
             <div class="modern-checkbox" id="cb-wajib-dzuhur"></div>
@@ -1645,17 +1671,17 @@
           <div class="prayer-chip" onclick="toggleIbadah('wajib','ashar')" id="ibadah-wajib-ashar">
             <div class="modern-checkbox" id="cb-wajib-ashar"></div>
             <span class="prayer-name">Ashar</span>
-            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('ashar')" title="Lihat Dzikir &amp; Doa Ashar">📖</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'ashar' })" title="Lihat Dzikir &amp; Doa Ashar">📖</span>
           </div>
           <div class="prayer-chip" onclick="toggleIbadah('wajib','maghrib')" id="ibadah-wajib-maghrib">
             <div class="modern-checkbox" id="cb-wajib-maghrib"></div>
             <span class="prayer-name">Maghrib</span>
-            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('maghrib')" title="Lihat Dzikir &amp; Doa Maghrib">📖</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'maghrib' })" title="Lihat Dzikir &amp; Doa Maghrib">📖</span>
           </div>
           <div class="prayer-chip" onclick="toggleIbadah('wajib','isya')" id="ibadah-wajib-isya">
             <div class="modern-checkbox" id="cb-wajib-isya"></div>
             <span class="prayer-name">Isya</span>
-            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('isya')" title="Lihat Dzikir &amp; Doa Isya">📖</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'isya' })" title="Lihat Dzikir &amp; Doa Isya">📖</span>
           </div>
         </div>
 
@@ -1676,22 +1702,22 @@
           <div class="prayer-chip" onclick="toggleIbadah('sunnah','tahajud')" id="ibadah-sunnah-tahajud">
             <div class="modern-checkbox" id="cb-sunnah-tahajud"></div>
             <span class="prayer-name">Tahajud</span>
-            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('tahajud')" title="Lihat Doa Tahajud">📖</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'tahajud' })" title="Lihat Doa Tahajud">📖</span>
           </div>
           <div class="prayer-chip" onclick="toggleIbadah('sunnah','dhuha')" id="ibadah-sunnah-dhuha">
             <div class="modern-checkbox" id="cb-sunnah-dhuha"></div>
             <span class="prayer-name">Dhuha</span>
-            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('dhuha')" title="Lihat Doa Dhuha">📖</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'dhuha' })" title="Lihat Doa Dhuha">📖</span>
           </div>
           <div class="prayer-chip" onclick="toggleIbadah('sunnah','taubat')" id="ibadah-sunnah-taubat">
             <div class="modern-checkbox" id="cb-sunnah-taubat"></div>
             <span class="prayer-name">Taubat</span>
-            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('taubat')" title="Lihat Doa Taubat">📖</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'taubat' })" title="Lihat Doa Taubat">📖</span>
           </div>
           <div class="prayer-chip" onclick="toggleIbadah('sunnah','hajat')" id="ibadah-sunnah-hajat">
             <div class="modern-checkbox" id="cb-sunnah-hajat"></div>
             <span class="prayer-name">Hajat</span>
-            <span class="chip-book-icon" onclick="event.stopPropagation(); openPrayerGuideModal('hajat')" title="Lihat Doa Hajat">📖</span>
+            <span class="chip-book-icon" onclick="event.stopPropagation(); switchView('prayers', { sholatKey: 'hajat' })" title="Lihat Doa Hajat">📖</span>
           </div>
         </div>
       </div>
@@ -1705,7 +1731,7 @@
           <span class="module-title">Tugas &amp; Prioritas</span>
         </div>
         <div class="module-header-actions">
-          <button type="button" class="btn-bank-task" onclick="openBankTaskModal()" title="Buka Bank Task (Riwayat Tugas Selesai)">
+          <button type="button" class="btn-bank-task" onclick="switchView('bank', { tab: 'archive' })" title="Buka Bank Task (Riwayat Tugas Selesai)">
             <span>🏦 Bank</span>
             <span class="bank-task-badge" id="bank-task-badge">0</span>
           </button>
@@ -2125,9 +2151,9 @@
 <div id="app-toast" class="app-toast hidden">
   <span class="toast-icon">✓</span>
   <span class="toast-msg" id="toast-msg">Tugas masuk ke Bank Task</span>
-  <button type="button" class="toast-action-btn" id="toast-action-btn" onclick="openBankTaskModal()">Lihat Bank</button>
+  <button type="button" class="toast-action-btn" id="toast-action-btn" onclick="switchView('bank', { tab: 'archive' })">Lihat Bank</button>
 </div>
 
-<script src="/static/app.js?v=20261128_4" defer></script>
+<script src="/static/app.js?v=20261128_5" defer></script>
 </body>
 </html>
