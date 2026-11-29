@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { SHOLAT_ORDER } from '../data/presets';
 import { useApp } from '../state/AppContext';
+import type { BacaanSunnahItem } from '../types/models';
 import { copyToClipboard } from '../utils/sound';
 
 const PRAYER_FALLBACK_META: Record<string, { name: string; icon: string }> = {
@@ -8,11 +9,11 @@ const PRAYER_FALLBACK_META: Record<string, { name: string; icon: string }> = {
   dzuhur: { name: 'Sholat Dzuhur', icon: '☀️' },
   ashar: { name: 'Sholat Ashar', icon: '🌤️' },
   maghrib: { name: 'Sholat Maghrib', icon: '🌆' },
-  isya: { name: 'Sholat Isya', icon: '🌙' },
-  tahajud: { name: 'Sholat Tahajud', icon: '🌌' },
-  dhuha: { name: 'Sholat Dhuha', icon: '🌞' },
-  hajat: { name: 'Sholat Hajat', icon: '🤲' },
-  taubat: { name: 'Sholat Taubat', icon: '💧' },
+  isya: { name: 'Sholat Isya', icon: '🌌' },
+  tahajud: { name: 'Sholat Tahajud (+ Witir)', icon: '🌙' },
+  dhuha: { name: 'Sholat Dhuha', icon: '🌅' },
+  hajat: { name: 'Sholat Hajat', icon: '🎯' },
+  taubat: { name: 'Sholat Taubat', icon: '🌿' },
   jumat: { name: 'Sholat Jumat', icon: '🕌' },
 };
 
@@ -30,6 +31,32 @@ function renderInlineEmphasis(text: string): React.ReactNode[] {
   });
 }
 
+function isDzikirSection(sec?: string): boolean {
+  return String(sec || '').toUpperCase().startsWith('DZIKIR BA');
+}
+
+function formatBacaanCopyBlock(items: BacaanSunnahItem[]): string {
+  let out = '';
+  let lastSec: string | null = null;
+  items.forEach((item, idx) => {
+    if (item.section && item.section !== lastSec) {
+      lastSec = item.section;
+      out += `[ ${item.section} ]\n`;
+    }
+    const rawTitle = String(item.title || `Bacaan ${idx + 1}`);
+    out += (/^\d+\.\s/.test(rawTitle) ? rawTitle : `${idx + 1}. ${rawTitle}`) + '\n';
+    const rawLatin = String(item.latin || '');
+    out += (rawLatin.startsWith('"') || rawLatin.startsWith('(') || rawLatin.startsWith('-') || rawLatin.startsWith('*')
+      ? rawLatin
+      : `"${rawLatin}"`) + '\n';
+    if (item.arti && !rawLatin.includes(item.arti)) {
+      out += `Artinya: ${item.arti}\n`;
+    }
+    out += '\n';
+  });
+  return out;
+}
+
 export const PrayersPage: React.FC = () => {
   const { prayers, activePrayerKey, setActivePrayerKey, saveCustomPrayer, showToast } = useApp();
   const [editing, setEditing] = useState(false);
@@ -44,10 +71,17 @@ export const PrayersPage: React.FC = () => {
   }, [activePrayerKey, cur?.doa_khusus]);
 
   const penutup = cur?.doa_penutup || {
-    title: 'Doa Sapu Jagat (QS. Al-Baqarah: 201)',
-    latin: "Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina 'adzaban-nar.",
-    arti: 'Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka.',
+    title: 'Doa Penutup',
+    latin:
+      '"Rabbana atina fid-dunya hasanah, wa fil-akhirati hasanah, wa qina \'adzaban-nar."\n"Washallallahu \'ala nabiyyina Muhammad, walhamdulillahi rabbil \'alamin. Aamiin."',
+    arti: 'Ya Tuhan kami, berikanlah kami kebaikan di dunia dan kebaikan di akhirat, dan lindungilah kami dari siksa api neraka. Semoga shalawat tercurah kepada Nabi kami Muhammad, dan segala puji bagi Allah Tuhan semesta alam.',
   };
+
+  const allBacaan = Array.isArray(cur?.bacaan_sunnah) ? cur.bacaan_sunnah : [];
+  const hasUnifiedSplit = allBacaan.some((it) => isDzikirSection(it?.section)) && allBacaan.some((it) => it?.section && !isDzikirSection(it.section));
+  const dzikirItems = hasUnifiedSplit ? allBacaan.filter((it) => isDzikirSection(it?.section)) : allBacaan;
+  const doaSunnahItems = hasUnifiedSplit ? allBacaan.filter((it) => !isDzikirSection(it?.section)) : [];
+  const doaSunnahLabel = doaSunnahItems[0]?.section || 'DOA SUNNAH PILIHAN';
 
   const handleCopyAll = async () => {
     if (!cur) return;
@@ -55,35 +89,29 @@ export const PrayersPage: React.FC = () => {
     let text = `=== PANDUAN BACAAN & DOA: ${titleName} ===\n`;
     if (cur.theme) text += `Tema: ${cur.theme}\n\n`;
 
-    if (Array.isArray(cur.bacaan_sunnah) && cur.bacaan_sunnah.length > 0) {
-      let lastSection: string | null = null;
-      const hasExplicitSections = cur.bacaan_sunnah.some((it) => it?.section);
-      if (!hasExplicitSections) text += '[ DZIKIR & DOA SUNNAH (LATIN) ]\n';
-
-      cur.bacaan_sunnah.forEach((item, idx) => {
-        if (item.section && item.section !== lastSection) {
-          lastSection = item.section;
-          text += `[ ${item.section} ]\n`;
-        }
-        const rawTitle = String(item.title || `Bacaan ${idx + 1}`);
-        text += (/^\d+\.\s/.test(rawTitle) ? rawTitle : `${idx + 1}. ${rawTitle}`) + '\n';
-        const rawLatin = String(item.latin || '');
-        text += (rawLatin.startsWith('"') || rawLatin.startsWith('(') || rawLatin.startsWith('-') ? rawLatin : `"${rawLatin}"`) + '\n';
-        if (item.arti && !rawLatin.includes(item.arti)) text += `Artinya: ${item.arti}\n`;
-        text += '\n';
-      });
-    }
-
-    if (cur.pembuka_doa && activePrayerKey === 'ashar') {
-      text += `[ DOA KHUSUS PRIBADI ]\n(Pembuka: "${cur.pembuka_doa}")\n\n`;
-      if (cur.doa_khusus) text += `${cur.doa_khusus}\n\n`;
+    if (hasUnifiedSplit) {
+      if (dzikirItems.length > 0) {
+        text += formatBacaanCopyBlock(dzikirItems);
+      }
+      if (cur.pembuka_doa) {
+        text += `[ PEMBUKA DOA ]\n"${cur.pembuka_doa}"\n\n`;
+      }
+      if (doaSunnahItems.length > 0) {
+        text += formatBacaanCopyBlock(doaSunnahItems);
+      }
+      if (cur.doa_khusus) {
+        text += `[ DOA KHUSUS PRIBADI ]\n${cur.doa_khusus}\n\n`;
+      }
     } else {
+      if (allBacaan.length > 0) {
+        if (!allBacaan.some((it) => it?.section)) text += '[ DZIKIR & DOA SUNNAH (LATIN) ]\n';
+        text += formatBacaanCopyBlock(allBacaan);
+      }
       if (cur.pembuka_doa) text += `[ PEMBUKA DOA ]\n"${cur.pembuka_doa}"\n\n`;
       if (cur.doa_khusus) text += `[ DOA KHUSUS PRIBADI ]\n${cur.doa_khusus}\n\n`;
     }
 
-    const isDzuhur = cur.theme && cur.theme.includes('CPNS, Kepasrahan');
-    text += `${isDzuhur ? '[ DOA PENUTUP (DOA SAPU JAGAT — QS. AL-BAQARAH: 201) ]' : '[ DOA PENUTUP ]'}\n`;
+    text += '[ DOA PENUTUP ]\n';
     const pLatin = String(penutup.latin || '');
     text += (pLatin.startsWith('"') || pLatin.startsWith('-') ? pLatin : `"${pLatin}"`) + '\n';
     if (penutup.arti) {
@@ -104,7 +132,27 @@ export const PrayersPage: React.FC = () => {
     }
   };
 
-  let lastSection: string | null = null;
+  const renderBacaanCards = (items: BacaanSunnahItem[], showSubSections: boolean) => {
+    let lastSec: string | null = null;
+    return items.map((item, idx) => {
+      const showHeader = showSubSections && item.section && item.section !== lastSec;
+      if (item.section) lastSec = item.section;
+      return (
+        <React.Fragment key={`${idx}-${item.title}`}>
+          {showHeader && <div className="sunnah-section-header">{item.section}</div>}
+          <div className="sunnah-prayer-card">
+            <div className="sunnah-card-title">{renderInlineEmphasis(item.title)}</div>
+            <div className="sunnah-card-latin" style={{ whiteSpace: 'pre-line' }}>
+              {renderInlineEmphasis(item.latin)}
+            </div>
+            {item.arti && !item.latin.includes(item.arti) && (
+              <div className="sunnah-card-arti">Artinya: {renderInlineEmphasis(item.arti)}</div>
+            )}
+          </div>
+        </React.Fragment>
+      );
+    });
+  };
 
   return (
     <div id="view-prayers" className="app-view">
@@ -119,7 +167,7 @@ export const PrayersPage: React.FC = () => {
                   <span className="prayer-theme-badge">{cur?.theme || 'Doa Lengkap'}</span>
                 </div>
                 <p className="page-subtitle">
-                  {cur ? `Dzikir sunnah & doa pribadi pasca ${cur.name.toLowerCase()}` : 'Dzikir sunnah & curahan doa pribadi terpadu pasca sholat'}
+                  {cur ? `Urutan Sunnah Ba'da ${cur.name}: Dzikir → Pembuka → Doa Sunnah → Doa Pribadi → Penutup` : 'Dzikir sunnah & curahan doa pribadi terpadu pasca sholat'}
                 </p>
               </div>
             </div>
@@ -168,44 +216,62 @@ export const PrayersPage: React.FC = () => {
         </div>
 
         <div className="prayer-page-body">
+          {activePrayerKey === 'jumat' && (
+            <div className="prayer-jumat-reminder">
+              <strong>💡 Pengingat Hari Jumat:</strong> Cicil bacaan <strong>Surah Al-Kahfi</strong> sejak Kamis malam hingga Jumat sore, dan luangkan 5 menit di{' '}
+              <strong>waktu mustajab ba&apos;da Ashar menjelang Maghrib</strong> untuk mengulang doa-doa utamamu.
+            </div>
+          )}
+
+          {/* Langkah 1: Dzikir Ba'da Sholat */}
           <div className="prayer-section">
             <div className="prayer-section-header">
-              <span className="section-badge">DZIKIR &amp; DOA SUNNAH (LATIN)</span>
-              <span className="section-hint">Dibaca sesudah salam</span>
+              <span className="section-badge">1. 📿 DZIKIR BA&apos;DA SHOLAT</span>
+              <span className="section-hint">Dibaca langsung setelah salam, tanpa perlu pembuka doa</span>
             </div>
             <div className="prayer-cards-list">
-              {Array.isArray(cur?.bacaan_sunnah) && cur.bacaan_sunnah.length > 0 ? (
-                cur.bacaan_sunnah.map((item, idx) => {
-                  const showHeader = item.section && item.section !== lastSection;
-                  if (item.section) lastSection = item.section;
-                  return (
-                    <React.Fragment key={`${idx}-${item.title}`}>
-                      {showHeader && <div className="sunnah-section-header">{item.section}</div>}
-                      <div className="sunnah-prayer-card">
-                        <div className="sunnah-card-title">{item.title}</div>
-                        <div className="sunnah-card-latin" style={{ whiteSpace: 'pre-line' }}>
-                          {item.latin}
-                        </div>
-                        {item.arti && !item.latin.includes(item.arti) && (
-                          <div className="sunnah-card-arti">Artinya: {item.arti}</div>
-                        )}
-                      </div>
-                    </React.Fragment>
-                  );
-                })
+              {dzikirItems.length > 0 ? (
+                renderBacaanCards(dzikirItems, !hasUnifiedSplit)
               ) : (
                 <div className="onthisday-empty">Belum ada catatan dzikir sunnah untuk sholat ini</div>
               )}
             </div>
           </div>
 
+          {/* Langkah 2: Pembuka Doa (dalam urutan Sunnah setelah Dzikir) */}
+          {hasUnifiedSplit && cur?.pembuka_doa && (
+            <div className="prayer-section">
+              <div className="prayer-section-header">
+                <span className="section-badge">2. 🤲 PEMBUKA DOA (HAMDALAH &amp; SHALAWAT)</span>
+                <span className="section-hint">Mengawali rangkaian doa</span>
+              </div>
+              <div className="pembuka-doa-box" style={{ marginBottom: 0 }}>
+                <p className="pembuka-doa-text">"{cur.pembuka_doa}"</p>
+              </div>
+            </div>
+          )}
+
+          {/* Langkah 3: Doa Sunnah Pilihan */}
+          {doaSunnahItems.length > 0 && (
+            <div className="prayer-section">
+              <div className="prayer-section-header">
+                <span className="section-badge">3. ✨ {doaSunnahLabel}</span>
+                <span className="section-hint">Sesuai tema &amp; waktu sholat</span>
+              </div>
+              <div className="prayer-cards-list">{renderBacaanCards(doaSunnahItems, false)}</div>
+            </div>
+          )}
+
+          {/* Langkah 4: Doa Khusus Pribadi */}
           <div className="prayer-section">
             <div className="prayer-section-header">
-              <span className="section-badge badge-personal">DOA KHUSUS PRIBADIMU</span>
+              <span className="section-badge badge-personal">
+                {hasUnifiedSplit ? '4. 💛 DOA KHUSUS PRIBADIMU' : 'DOA KHUSUS PRIBADIMU'}
+              </span>
               <span className="section-hint">Hajat &amp; curahan hati pribadi</span>
             </div>
 
-            {cur?.pembuka_doa && (
+            {!hasUnifiedSplit && cur?.pembuka_doa && (
               <div className="pembuka-doa-box">
                 <span className="pembuka-doa-label">PEMBUKA DOA</span>
                 <p className="pembuka-doa-text">"{cur.pembuka_doa}"</p>
@@ -244,9 +310,12 @@ export const PrayersPage: React.FC = () => {
             )}
           </div>
 
+          {/* Langkah 5: Doa Penutup */}
           <div className="prayer-section">
             <div className="prayer-section-header">
-              <span className="section-badge badge-closing">🤲 DOA PENUTUP (DOA SAPU JAGAT)</span>
+              <span className="section-badge badge-closing">
+                {hasUnifiedSplit ? '5. 🕊️ DOA PENUTUP (SAPU JAGAT + SHALAWAT)' : '🤲 DOA PENUTUP (DOA SAPU JAGAT)'}
+              </span>
               <span className="section-hint">QS. Al-Baqarah: 201 • Pengunci Seluruh Hajat</span>
             </div>
             <div className="closing-prayer-card">
@@ -259,6 +328,26 @@ export const PrayersPage: React.FC = () => {
                 </div>
               )}
             </div>
+          </div>
+
+          {/* Catatan Praktik Harian */}
+          <div className="prayer-practice-card">
+            <div className="prayer-practice-title">🌟 Catatan Penguat Ijabah Doa (Praktik Harian)</div>
+            <ul className="prayer-practice-list">
+              <li>
+                <strong>Titipkan 1–2 Hajat Inti di Dalam Sholat:</strong> Selipkan doa kesembuhan Ibu dan kelulusan CPNS saat{' '}
+                <strong>sujud terakhir</strong> dan <strong>setelah tasyahud akhir sebelum salam</strong>.
+              </li>
+              <li>
+                <strong>Manfaatkan Jeda Adzan &amp; Iqamah:</strong> Baca singkat 1 tema doa yang paling mendesak saat menunggu iqamah.
+              </li>
+              <li>
+                <strong>Jaga Kehadiran Hati (<em>Hudhurul Qalb</em>):</strong> Lebih utama membaca versi lebih singkat dengan penghayatan penuh daripada cepat tanpa meresapi maknanya.
+              </li>
+              <li>
+                <strong>Kuatkan dengan Sedekah Subuh:</strong> Rutinkan sedekah pagi semampunya dengan niat ikhlas untuk kesembuhan Ibu dan kelapangan rezeki.
+              </li>
+            </ul>
           </div>
         </div>
       </div>
