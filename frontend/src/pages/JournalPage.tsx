@@ -540,7 +540,7 @@ export const JournalPage: React.FC = () => {
               ← Beranda
             </button>
             <button type="button" className="btn-drawer-toggle" onClick={() => setDrawerOpen((o) => !o)} title="Buka Riwayat Catatan & Cari">
-              📂 Riwayat Catatan ({journalArchive.length})
+              📂 Riwayat ({journalArchive.length})
             </button>
             <button
               type="button"
@@ -551,10 +551,10 @@ export const JournalPage: React.FC = () => {
             >
               🕊️ Visi Pasangan
             </button>
-            <button type="button" className="btn-subtle-pill" onClick={handleExportMd} title="Ekspor catatan tanggal ini ke Markdown (.md)">
+            <button type="button" className="btn-subtle-pill editor-util-pill" onClick={handleExportMd} title="Ekspor catatan tanggal ini ke Markdown (.md)">
               ⬇️ .md
             </button>
-            <button type="button" className="btn-subtle-pill is-danger-pill" onClick={() => void handleDeleteCurrent()} title="Hapus catatan tanggal ini">
+            <button type="button" className="btn-subtle-pill editor-util-pill is-danger-pill" onClick={() => void handleDeleteCurrent()} title="Hapus catatan tanggal ini">
               🗑️ Hapus
             </button>
           </div>
@@ -564,20 +564,24 @@ export const JournalPage: React.FC = () => {
               ‹ Kemarin
             </button>
             <div className="editor-date-picker-wrap" title="Klik untuk pilih tanggal">
-              <span>{formatFriendlyDate(currentDate)}</span>
+              <span className="editor-date-pill-icon" aria-hidden="true">📅</span>
+              <span className="editor-date-pill-text">{formatDateDisplay(currentDate)}</span>
               <input
                 type="date"
                 className="editor-native-date-input"
                 value={currentDate}
+                aria-label="Pilih tanggal jurnal"
                 onChange={(e) => e.target.value && switchView('journal', { date: e.target.value })}
               />
             </div>
             <button type="button" className="editor-nav-btn" onClick={() => switchView('journal', { date: getOffsetDate(currentDate, 1) })}>
               Besok ›
             </button>
-            <button type="button" className="editor-today-btn" onClick={() => switchView('journal', { date: getTodayDate() })}>
-              Hari Ini
-            </button>
+            {currentDate !== getTodayDate() && (
+              <button type="button" className="editor-today-btn" onClick={() => switchView('journal', { date: getTodayDate() })}>
+                Hari Ini
+              </button>
+            )}
           </div>
         </div>
 
@@ -693,7 +697,7 @@ export const JournalPage: React.FC = () => {
                       <div className="entry-item-title">
                         {highlightQueryParts(item.title || 'Catatan Tanpa Judul', searchQuery).map((p, idx) =>
                           p.match ? (
-                            <mark key={idx} className="search-highlight">
+                            <mark key={idx} className="search-match">
                               {p.text}
                             </mark>
                           ) : (
@@ -705,7 +709,7 @@ export const JournalPage: React.FC = () => {
                         <div className="entry-item-snippet">
                           {highlightQueryParts(item.snippet, searchQuery).map((p, idx) =>
                             p.match ? (
-                              <mark key={idx} className="search-highlight">
+                              <mark key={idx} className="search-match">
                                 {p.text}
                               </mark>
                             ) : (
@@ -891,11 +895,12 @@ export const JournalPage: React.FC = () => {
               <div className="journal-tags-strip">
                 <div className="tags-list">
                   {entry.tags.map((tag, idx) => (
-                    <span key={`${tag}-${idx}`} className="tag-badge">
-                      #{tag}
+                    <span key={`${tag}-${idx}`} className="tag-pill">
+                      <span>#{tag}</span>
                       <button
                         type="button"
-                        className="tag-remove-btn"
+                        className="tag-del"
+                        title={`Hapus tag #${tag}`}
                         onClick={() => updateField('tags', entry.tags.filter((_, i) => i !== idx))}
                       >
                         ✕

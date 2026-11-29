@@ -70,6 +70,140 @@ button:disabled {
   }
 }
 
+/* Journal Editor Top Bar & Card 0 UI Polish */
+.editor-top-bar {
+  padding: 8px 16px;
+  gap: 10px;
+}
+
+.editor-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.editor-bar-left .btn-back-dashboard,
+.editor-bar-left .btn-drawer-toggle,
+.editor-bar-left .btn-subtle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.editor-bar-left .editor-util-pill {
+  background: var(--bg-subtle);
+  border-color: var(--border-light);
+  color: var(--text-secondary);
+}
+
+.editor-bar-left .editor-util-pill:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-mid);
+  color: var(--text-main);
+}
+
+.editor-date-navigation {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.editor-date-navigation .editor-nav-btn,
+.editor-date-navigation .editor-today-btn {
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 7px;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.editor-date-picker-wrap {
+  position: relative;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  border-radius: 7px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.editor-date-pill-icon {
+  font-size: 0.78rem;
+  line-height: 1;
+}
+
+.editor-date-pill-text {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.editor-native-date-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  margin: 0;
+}
+
+/* Card 0: Meta, Mood, and Tags spacing */
+.card-meta .journal-meta-bar {
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  gap: 8px;
+}
+
+.card-meta .meta-tag-input:first-child input {
+  width: 195px;
+  max-width: 100%;
+}
+
+.card-meta .mood-selector-block {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+  gap: 8px;
+}
+
+.card-meta .star-btn {
+  font-size: 1.25rem;
+  padding: 5px 13px;
+}
+
+.card-meta .journal-tags-strip {
+  margin-top: 14px;
+  padding-top: 14px;
+  margin-bottom: 0;
+  border-top: 1px dashed var(--border-light);
+  gap: 8px;
+}
+
+.card-meta .tag-del {
+  background: transparent;
+  border: none;
+  padding: 0 0 0 2px;
+  line-height: 1;
+  font-size: 0.68rem;
+}
+
 /* Visi Pasangan Modal & Journal Affirmation Controls */
 .pv-top-pill {
   background: var(--bg-accent-subtle, rgba(59, 130, 246, 0.1));
