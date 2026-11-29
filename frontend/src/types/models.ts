@@ -339,3 +339,12 @@ export interface SearchLocationItem {
   lon: number;
   display_name: string;
 }
+
+export interface PartnerVisionData {
+  affirmation: string;
+  core_values: string;
+  daily_fit: string;
+  physical_pref: string;
+  self_readiness: string;
+  updated_at?: string;
+}

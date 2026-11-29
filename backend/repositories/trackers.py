@@ -317,3 +317,58 @@ def update_prayer_single_db(sholat_key: str, payload: Dict[str, Any]) -> None:
                 dump_val(payload.get("doa_penutup")),
                 now_iso,
             ))
+
+
+DEFAULT_PARTNER_VISION: Dict[str, Any] = {
+    "affirmation": "Alhamdulillah, aku semakin tenang, jujur, dan siap dipertemukan dengan pasangan yang tepat serta menerima diriku seutuhnya.",
+    "core_values": "• Menjaga ibadah & punya niat bertumbuh bersama\n• Jujur, dewasa secara emosional, komunikasi tenang saat ada masalah\n• Punya empati & menghargai keluarga",
+    "daily_fit": "• Nyambung diajak ngobrol santai hingga serius\n• Saling dukung tujuan karier, kesehatan, dan hidup sederhana yang berkah\n• Suka suasana rumah yang hangat",
+    "physical_pref": "• Rapi, bersih, menjaga kesehatan diri\n• Pembawaan lembut dan menenangkan saat dilihat",
+    "self_readiness": "• Jaga sholat 5 waktu, bebas PMO, sehat secara medis (cauter & imun)\n• Terbuka soal masa lalu di momen serius dengan kepala tegak & bertanggung jawab",
+    "updated_at": "",
+}
+
+
+def _normalize_partner_vision(raw: Any) -> Dict[str, Any]:
+    """Normalize partner vision payload with safe defaults and bounded text fields."""
+    if not isinstance(raw, dict):
+        return dict(DEFAULT_PARTNER_VISION)
+    return {
+        "affirmation": str(raw.get("affirmation") if raw.get("affirmation") is not None else DEFAULT_PARTNER_VISION["affirmation"]).strip()[:400],
+        "core_values": str(raw.get("core_values") if raw.get("core_values") is not None else DEFAULT_PARTNER_VISION["core_values"]).strip()[:3000],
+        "daily_fit": str(raw.get("daily_fit") if raw.get("daily_fit") is not None else DEFAULT_PARTNER_VISION["daily_fit"]).strip()[:3000],
+        "physical_pref": str(raw.get("physical_pref") if raw.get("physical_pref") is not None else DEFAULT_PARTNER_VISION["physical_pref"]).strip()[:3000],
+        "self_readiness": str(raw.get("self_readiness") if raw.get("self_readiness") is not None else DEFAULT_PARTNER_VISION["self_readiness"]).strip()[:3000],
+        "updated_at": str(raw.get("updated_at") or ""),
+    }
+
+
+def get_partner_vision_db() -> Dict[str, Any]:
+    """Retrieve the partner vision document from app_settings, or defaults if unset."""
+    with get_db(write=False) as con:
+        row = con.execute("SELECT value, updated_at FROM app_settings WHERE key = 'partner_vision'").fetchone()
+        if not row:
+            return dict(DEFAULT_PARTNER_VISION)
+        loaded = load_val(row["value"])
+        normalized = _normalize_partner_vision(loaded)
+        if not normalized["updated_at"] and row["updated_at"]:
+            normalized["updated_at"] = str(row["updated_at"])
+        return normalized
+
+
+def save_partner_vision_db(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Persist validated partner vision document to app_settings."""
+    if not isinstance(payload, dict):
+        raise ValueError("Payload visi pasangan harus berupa objek")
+    now_iso = wib_now().isoformat(timespec="seconds")
+    normalized = _normalize_partner_vision(payload)
+    normalized["updated_at"] = now_iso
+    with get_db() as con:
+        con.execute("""
+            INSERT INTO app_settings (key, value, updated_at)
+            VALUES ('partner_vision', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+        """, (dump_val(normalized), now_iso))
+    return normalized

@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import { api } from '../api/client';
 import {
+  createDefaultPartnerVision,
   createDefaultPmoData,
   createEmptyIbadah,
   findNearestPresetCity,
@@ -29,6 +30,7 @@ import type {
   IbadahState,
   IpDetectedLocation,
   JournalSummary,
+  PartnerVisionData,
   PmoData,
   PrayersMap,
   ScheduleBlock,
@@ -56,6 +58,7 @@ import { generateId, sanitizeSafeMediaUrl } from '../utils/text';
 export type ModalState =
   | { type: 'none' }
   | { type: 'location' }
+  | { type: 'partnerVision' }
   | { type: 'comic'; comicId?: string }
   | { type: 'careerBranch'; branchId?: string }
   | { type: 'careerTarget'; targetId?: string }
@@ -100,6 +103,8 @@ interface AppContextValue {
   toast: ToastState;
   showToast: (message: string, showBankAction?: boolean) => void;
   registerJournalFlush: (fn: (() => void) | null) => void;
+  registerAffirmationInserter: (fn: ((text: string) => boolean) | null) => void;
+  triggerInsertPartnerAffirmation: (text?: string) => boolean;
   openJournalSearchRequest: number;
   triggerOpenJournalSearch: () => void;
 
@@ -137,6 +142,9 @@ interface AppContextValue {
   updateWishlistPhoto: (id: string, url: string) => void;
   prayers: PrayersMap;
   saveCustomPrayer: (key: string, doaKhusus: string) => Promise<boolean>;
+  partnerVision: PartnerVisionData;
+  loadPartnerVision: () => Promise<void>;
+  savePartnerVisionData: (payload: PartnerVisionData) => Promise<boolean>;
   healthRoadmap: HealthRoadmapData | null;
   loadHealthRoadmap: () => Promise<void>;
   toggleHealthActionItem: (itemId: string) => Promise<void>;
@@ -211,6 +219,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toast, setToast] = useState<ToastState>({ visible: false, message: '', showBankAction: false });
   const toastTimerRef = useRef<number | null>(null);
   const journalFlushRef = useRef<(() => void) | null>(null);
+  const affirmationInsertRef = useRef<((text: string) => boolean) | null>(null);
 
   const showToast = useCallback((message: string, showBankAction = false) => {
     setToast({ visible: true, message, showBankAction });
@@ -222,6 +231,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const registerJournalFlush = useCallback((fn: (() => void) | null) => {
     journalFlushRef.current = fn;
+  }, []);
+
+  const registerAffirmationInserter = useCallback((fn: ((text: string) => boolean) | null) => {
+    affirmationInsertRef.current = fn;
   }, []);
 
   useEffect(() => {
@@ -446,6 +459,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [wishlistLoaded, setWishlistLoaded] = useState(false);
 
   const [prayers, setPrayers] = useState<PrayersMap>({});
+  const [partnerVision, setPartnerVision] = useState<PartnerVisionData>(() => createDefaultPartnerVision());
   const [healthRoadmap, setHealthRoadmap] = useState<HealthRoadmapData | null>(null);
   const [pmoData, setPmoData] = useState<PmoData>(() => createDefaultPmoData());
   const [comics, setComics] = useState<ComicItem[]>([]);
@@ -531,6 +545,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // ignore
     }
   }, []);
+
+  const loadPartnerVision = useCallback(async () => {
+    try {
+      const data = await api.getPartnerVision();
+      if (data) setPartnerVision(data);
+    } catch {
+      // keep default
+    }
+  }, []);
+
+  const savePartnerVisionData = useCallback(
+    async (payload: PartnerVisionData): Promise<boolean> => {
+      try {
+        const res = await api.savePartnerVision(payload);
+        if (res?.data) setPartnerVision(res.data);
+        else setPartnerVision(payload);
+        playHapticSound('check');
+        showToast('✓ Visi Pasangan berhasil disimpan!');
+        return true;
+      } catch {
+        showToast('⚠️ Gagal menyimpan Visi Pasangan');
+        return false;
+      }
+    },
+    [showToast],
+  );
+
+  const triggerInsertPartnerAffirmation = useCallback(
+    (explicitText?: string): boolean => {
+      const text = (explicitText ?? partnerVision.affirmation ?? '').trim();
+      if (!text) {
+        showToast('⚠️ Kalimat afirmasi masih kosong — isi dulu di Visi Pasangan.');
+        return false;
+      }
+      if (!affirmationInsertRef.current) {
+        showToast('Buka Jurnal Harian untuk menyisipkan afirmasi ke baris syukur.');
+        return false;
+      }
+      return affirmationInsertRef.current(text);
+    },
+    [partnerVision.affirmation, showToast],
+  );
 
   const loadHealthRoadmap = useCallback(async () => {
     try {
@@ -1469,6 +1525,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     void loadJournalArchive();
     void loadPrayers();
+    void loadPartnerVision();
     void loadTasks();
     void loadWishlist();
     void loadComics();
@@ -1592,6 +1649,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toast,
     showToast,
     registerJournalFlush,
+    registerAffirmationInserter,
+    triggerInsertPartnerAffirmation,
     openJournalSearchRequest,
     triggerOpenJournalSearch,
     liveWeatherString,
@@ -1625,6 +1684,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateWishlistPhoto,
     prayers,
     saveCustomPrayer,
+    partnerVision,
+    loadPartnerVision,
+    savePartnerVisionData,
     healthRoadmap,
     loadHealthRoadmap,
     toggleHealthActionItem,

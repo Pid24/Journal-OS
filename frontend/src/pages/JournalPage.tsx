@@ -45,6 +45,9 @@ export const JournalPage: React.FC = () => {
     journalArchive,
     loadJournalArchive,
     registerJournalFlush,
+    registerAffirmationInserter,
+    partnerVision,
+    setModal,
     openJournalSearchRequest,
     locationNameOnly,
     weatherSummaryOnly,
@@ -211,6 +214,41 @@ export const JournalPage: React.FC = () => {
     },
     [collectLatest, loadJournalArchive, setSyncStatus],
   );
+
+  const insertAffirmationIntoGratitude = useCallback(
+    (text: string): boolean => {
+      const clean = text.trim();
+      if (!clean) {
+        showToast('⚠️ Kalimat afirmasi masih kosong — isi dulu di Visi Pasangan.');
+        return false;
+      }
+      const cur = entryRef.current;
+      const curGrat = [cur.gratitude[0] || '', cur.gratitude[1] || '', cur.gratitude[2] || ''];
+      if (curGrat.some((g) => g.trim() === clean)) {
+        showToast('✓ Afirmasi syukur sudah ada di catatan hari ini');
+        return true;
+      }
+      const targetIdx = curGrat.findIndex((g) => !g.trim());
+      if (targetIdx === -1) {
+        showToast('⚠️ Ketiga baris syukur sudah terisi. Kosongkan satu baris dulu bila ingin menyisipkannya.');
+        return false;
+      }
+      const nextGrat = [...curGrat];
+      nextGrat[targetIdx] = clean;
+      const next = { ...cur, gratitude: nextGrat };
+      setEntry(next);
+      scheduleSave(next);
+      playHapticSound('check');
+      showToast('✨ Afirmasi syukur disisipkan!');
+      return true;
+    },
+    [scheduleSave, showToast],
+  );
+
+  useEffect(() => {
+    registerAffirmationInserter(insertAffirmationIntoGratitude);
+    return () => registerAffirmationInserter(null);
+  }, [insertAffirmationIntoGratitude, registerAffirmationInserter]);
 
   // Flush unsaved draft via sendBeacon on tab close/reload
   useEffect(() => {
@@ -488,6 +526,10 @@ export const JournalPage: React.FC = () => {
 
   const visibleArchive = searchResults !== null ? searchResults : journalArchive;
   const activeMood = hoverMood || entry.mood || 0;
+  const activeAffirmation = (partnerVision.affirmation || '').trim();
+  const insertedAffIdx = activeAffirmation
+    ? [0, 1, 2].findIndex((idx) => (entry.gratitude[idx] || '').trim() === activeAffirmation)
+    : -1;
 
   return (
     <div id="view-journal" className="app-view">
@@ -499,6 +541,15 @@ export const JournalPage: React.FC = () => {
             </button>
             <button type="button" className="btn-drawer-toggle" onClick={() => setDrawerOpen((o) => !o)} title="Buka Riwayat Catatan & Cari">
               📂 Riwayat Catatan ({journalArchive.length})
+            </button>
+            <button
+              type="button"
+              id="btn-open-partner-vision"
+              className="btn-subtle-pill pv-top-pill"
+              onClick={() => setModal({ type: 'partnerVision' })}
+              title="Buka Blok Kriteria & Visi Pasangan (Mode Baca Tenang)"
+            >
+              🕊️ Visi Pasangan
             </button>
             <button type="button" className="btn-subtle-pill" onClick={handleExportMd} title="Ekspor catatan tanggal ini ke Markdown (.md)">
               ⬇️ .md
@@ -899,11 +950,43 @@ export const JournalPage: React.FC = () => {
 
             {/* Card 2: Gratitude */}
             <div className="journal-block-card card-gratitude">
-              <div className="block-card-header">
-                <span className="block-card-icon">🙏</span>
-                <div className="block-card-title-group">
-                  <h3 className="block-card-title">3 Hal yang Saya Syukuri Hari Ini (Gratitude)</h3>
-                  <p className="block-card-subtitle">Sebutkan secara spesifik apa saja yang membuatmu bersyukur hari ini</p>
+              <div className="block-card-header gratitude-card-header">
+                <div className="gratitude-header-left">
+                  <span className="block-card-icon">🙏</span>
+                  <div className="block-card-title-group">
+                    <h3 className="block-card-title">3 Hal yang Saya Syukuri Hari Ini (Gratitude)</h3>
+                    <p className="block-card-subtitle">
+                      Sebutkan secara spesifik apa saja yang membuatmu bersyukur hari ini (afirmasi bersifat opsional)
+                    </p>
+                  </div>
+                </div>
+                <div className="gratitude-header-actions">
+                  {insertedAffIdx === -1 ? (
+                    <button
+                      type="button"
+                      id="btn-insert-affirmation"
+                      className="btn-subtle-pill gratitude-affirmation-btn"
+                      onClick={() => insertAffirmationIntoGratitude(activeAffirmation)}
+                      title="Opsional: sisipkan 1 kalimat afirmasi syukur dari Visi Pasangan"
+                    >
+                      ✨ Sisip Afirmasi
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      id="btn-clear-affirmation"
+                      className="btn-subtle-pill gratitude-affirmation-btn is-inserted"
+                      onClick={() => {
+                        const nextGrat = [...entry.gratitude];
+                        nextGrat[insertedAffIdx] = '';
+                        updateField('gratitude', nextGrat);
+                        showToast('Baris afirmasi dikosongkan');
+                      }}
+                      title="Kosongkan baris afirmasi hari ini"
+                    >
+                      ✓ Tersisip (Hapus)
+                    </button>
+                  )}
                 </div>
               </div>
               <div className="block-card-content gratitude-rows">

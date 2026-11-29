@@ -8,10 +8,12 @@ from fastapi import APIRouter, Body
 
 from backend.repositories.trackers import (
     get_ibadah_db,
+    get_partner_vision_db,
     get_prayers_db,
     get_tasks_db,
     get_wishlist_db,
     save_ibadah_db,
+    save_partner_vision_db,
     save_prayers_db,
     save_tasks_db,
     save_wishlist_db,
@@ -72,3 +74,16 @@ async def save_prayers(payload: Dict[str, Any] = Body(...)):
 async def update_prayer(sholat_key: str, payload: Dict[str, Any] = Body(...)):
     run_db_action(update_prayer_single_db, sholat_key, payload)
     return {"saved": True, "sholat_key": sholat_key}
+
+
+@router.get("/api/partner-vision")
+async def get_partner_vision():
+    """Retrieve Visi Pasangan & daily gratitude affirmation block."""
+    return run_db_action(get_partner_vision_db)
+
+
+@router.post("/api/partner-vision")
+async def save_partner_vision(payload: Dict[str, Any] = Body(...)):
+    """Save Visi Pasangan & daily gratitude affirmation block."""
+    saved = run_db_action(save_partner_vision_db, payload)
+    return {"saved": True, "data": saved}

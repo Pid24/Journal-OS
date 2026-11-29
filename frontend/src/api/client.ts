@@ -10,6 +10,7 @@ import type {
   JournalEntry,
   JournalSummary,
   OnThisDayEntry,
+  PartnerVisionData,
   PmoData,
   PrayersMap,
   ScheduleBlock,
@@ -89,6 +90,13 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ doa_khusus: doaKhusus }),
+    }),
+  getPartnerVision: () => requestJson<PartnerVisionData>('/api/partner-vision'),
+  savePartnerVision: (payload: Partial<PartnerVisionData>) =>
+    requestJson<{ saved: boolean; data: PartnerVisionData }>('/api/partner-vision', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     }),
 
   // Tasks & Wishlist

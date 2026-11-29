@@ -69,3 +69,174 @@ button:disabled {
     font-size: 0.72rem;
   }
 }
+
+/* Visi Pasangan Modal & Journal Affirmation Controls */
+.pv-top-pill {
+  background: var(--bg-accent-subtle, rgba(59, 130, 246, 0.1));
+  border-color: rgba(59, 130, 246, 0.25);
+  color: var(--accent-primary, #60a5fa);
+  font-weight: 600;
+}
+
+.pv-top-pill:hover {
+  border-color: var(--accent-primary, #60a5fa);
+}
+
+.gratitude-card-header {
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.gratitude-header-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1 1 240px;
+}
+
+.gratitude-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.gratitude-affirmation-btn {
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+}
+
+.gratitude-affirmation-btn.is-inserted {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #10b981;
+}
+
+.partner-vision-modal-card {
+  max-width: 720px;
+  width: 94%;
+}
+
+.partner-vision-body {
+  gap: 16px;
+}
+
+.pv-mode-toggle-btn {
+  padding: 6px 12px;
+  font-size: 0.78rem;
+}
+
+.pv-affirmation-box {
+  background: var(--bg-accent-subtle, rgba(59, 130, 246, 0.08));
+  border: 1px solid rgba(59, 130, 246, 0.28);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pv-affirmation-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pv-section-kicker {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--accent-primary, #60a5fa);
+}
+
+.pv-affirmation-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pv-btn-insert-journal {
+  padding: 5px 12px;
+  font-size: 0.76rem;
+}
+
+.pv-affirmation-quote {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  font-style: italic;
+  color: var(--text-main);
+}
+
+.pv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pv-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pv-card-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.pv-card-text {
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: var(--text-main);
+  white-space: pre-line;
+}
+
+.pv-textarea {
+  resize: vertical;
+  line-height: 1.5;
+  min-height: 82px;
+}
+
+.pv-preset-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.pv-preset-label {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.partner-vision-footer {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pv-updated-hint {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+@media (max-width: 640px) {
+  .pv-grid {
+    grid-template-columns: 1fr;
+  }
+}

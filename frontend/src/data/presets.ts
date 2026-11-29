@@ -195,3 +195,24 @@ export function findNearestPresetCity(lat: number, lon: number): string {
   }
   return 'Indonesia';
 }
+
+export const PARTNER_AFFIRMATION_PRESETS: string[] = [
+  'Alhamdulillah, aku semakin tenang, jujur, dan siap dipertemukan dengan pasangan yang tepat serta menerima diriku seutuhnya.',
+  'Alhamdulillah hari ini aku lebih damai membenahi diri; urusan jodoh kuserahkan di waktu terbaik Allah.',
+  'Bersyukur diberi hati yang semakin lapang dan berani berjalan dengan kepala tegak menuju masa depan yang lebih baik.',
+];
+
+export function createDefaultPartnerVision() {
+  return {
+    affirmation: PARTNER_AFFIRMATION_PRESETS[0],
+    core_values:
+      '• Menjaga ibadah & punya niat bertumbuh bersama\n• Jujur, dewasa secara emosional, komunikasi tenang saat ada masalah\n• Punya empati & menghargai keluarga',
+    daily_fit:
+      '• Nyambung diajak ngobrol santai hingga serius\n• Saling dukung tujuan karier, kesehatan, dan hidup sederhana yang berkah\n• Suka suasana rumah yang hangat',
+    physical_pref:
+      '• Rapi, bersih, menjaga kesehatan diri\n• Pembawaan lembut dan menenangkan saat dilihat',
+    self_readiness:
+      '• Jaga sholat 5 waktu, bebas PMO, sehat secara medis (cauter & imun)\n• Terbuka soal masa lalu di momen serius dengan kepala tegak & bertanggung jawab',
+    updated_at: '',
+  };
+}
