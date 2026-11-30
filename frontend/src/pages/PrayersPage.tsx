@@ -336,7 +336,10 @@ export const PrayersPage: React.FC = () => {
             <ul className="prayer-practice-list">
               <li>
                 <strong>Titipkan 1–2 Hajat Inti di Dalam Sholat:</strong> Selipkan doa kesembuhan Ibu dan kelulusan CPNS saat{' '}
-                <strong>sujud terakhir</strong> dan <strong>setelah tasyahud akhir sebelum salam</strong>.
+                <strong>sujud terakhir</strong> dan <strong>setelah tasyahud akhir sebelum salam</strong> (waktu paling dekat dan mustajab).
+              </li>
+              <li>
+                <strong>Awali dengan Syukur &amp; Akhiri dengan <em>Detachment</em>:</strong> Berdoa dengan keyakinan penuh (<em>husnudzon</em>) dari rasa cukup dan syukur, lalu lepaskan kendali soal &ldquo;kapan&rdquo; dan &ldquo;lewat jalan mana&rdquo; sepenuhnya kepada ilmu Allah.
               </li>
               <li>
                 <strong>Manfaatkan Jeda Adzan &amp; Iqamah:</strong> Baca singkat 1 tema doa yang paling mendesak saat menunggu iqamah.
@@ -345,7 +348,7 @@ export const PrayersPage: React.FC = () => {
                 <strong>Jaga Kehadiran Hati (<em>Hudhurul Qalb</em>):</strong> Lebih utama membaca versi lebih singkat dengan penghayatan penuh daripada cepat tanpa meresapi maknanya.
               </li>
               <li>
-                <strong>Kuatkan dengan Sedekah Subuh:</strong> Rutinkan sedekah pagi semampunya dengan niat ikhlas untuk kesembuhan Ibu dan kelapangan rezeki.
+                <strong>Kuatkan dengan Sedekah Subuh:</strong> Rutinkan sedekah pagi semampunya (misalnya via Kitabisa secara anonim) dengan niat ikhlas untuk kesembuhan Ibu dan kelapangan rezeki.
               </li>
             </ul>
           </div>
