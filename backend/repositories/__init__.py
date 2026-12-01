@@ -65,6 +65,7 @@ from backend.repositories.trackers import (
     save_wishlist_db,
     update_prayer_single_db,
 )
+from backend.repositories.analytics import get_analytics_db
 
 __all__ = [
     "DEFAULT_CAREER_DAILY_TARGETS",
@@ -84,6 +85,7 @@ __all__ = [
     "delete_journal_db",
     "delete_pmo_relapse_db",
     "delete_schedule_block_db",
+    "get_analytics_db",
     "get_career_roadmap_db",
     "get_comic_bt_db",
     "get_comics_db",

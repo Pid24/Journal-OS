@@ -1,5 +1,6 @@
 export type ViewName =
   | 'dashboard'
+  | 'analytics'
   | 'journal'
   | 'schedule'
   | 'comics'
@@ -8,6 +9,8 @@ export type ViewName =
   | 'prayers'
   | 'wishlist'
   | 'bank';
+
+export type AnalyticsRange = '7d' | '30d' | '90d' | 'all';
 
 export type HealthTab = 'roadmap' | 'immunity' | 'circadian' | 'pmo';
 export type ComicTab = 'list' | 'bt';
@@ -347,4 +350,169 @@ export interface PartnerVisionData {
   physical_pref: string;
   self_readiness: string;
   updated_at?: string;
+}
+
+export interface AnalyticsSummary {
+  range: AnalyticsRange;
+  range_days: number;
+  tracked_days: number;
+  active_days: number;
+  first_tracked_date: string | null;
+  avg_consistency: number;
+  avg_mood: number | null;
+  mood_days: number;
+  journal_count: number;
+  total_words: number;
+  wajib_completion_pct: number;
+  ibadah_days: number;
+  total_sunnah: number;
+  schedule_completion_pct: number;
+  career_completion_pct: number;
+  current_pmo_streak_hours: number;
+  longest_pmo_streak_hours: number;
+  current_pmo_streak_days: number;
+  longest_pmo_streak_days: number;
+  relapses_in_range: number;
+}
+
+export interface AnalyticsDailyPoint {
+  date: string;
+  consistency_score: number;
+  mood: number;
+  wajib_done: number;
+  sunnah_done: number;
+  schedule_pct: number;
+  career_pct: number;
+  word_count: number;
+  has_journal: boolean;
+  has_activity: boolean;
+  pmo_relapses: number;
+}
+
+export interface AnalyticsHeatmapDay {
+  date: string;
+  weekday_idx: number;
+  score: number;
+  level: number;
+  has_journal: boolean;
+  mood: number;
+  wajib_done: number;
+  sunnah_done: number;
+  schedule_done: number;
+  schedule_total: number;
+  career_done: number;
+  career_total: number;
+  pmo_relapses: number;
+}
+
+export interface AnalyticsComparisonGroup {
+  label: string;
+  avg: number | null;
+  count: number;
+}
+
+export interface AnalyticsHabitImpact {
+  id: string;
+  title: string;
+  subtitle: string;
+  unit: string;
+  group_a: AnalyticsComparisonGroup;
+  group_b: AnalyticsComparisonGroup;
+  diff: number | null;
+  pearson_r: number | null;
+  ready: boolean;
+}
+
+export interface AnalyticsWeekdayStat {
+  weekday_idx: number;
+  name: string;
+  short: string;
+  days: number;
+  avg_consistency: number;
+  avg_mood: number | null;
+  avg_wajib: number | null;
+}
+
+export interface AnalyticsMoodDistItem {
+  rating: number;
+  count: number;
+}
+
+export interface AnalyticsTagStat {
+  tag: string;
+  count: number;
+  avg_mood: number | null;
+}
+
+export interface AnalyticsPmoWindow {
+  key: string;
+  label: string;
+  count: number;
+  pct: number;
+}
+
+export interface AnalyticsLabelCount {
+  label: string;
+  count: number;
+}
+
+export interface AnalyticsPmoPatterns {
+  total_relapses: number;
+  current_streak_hours: number;
+  longest_streak_hours: number;
+  avg_streak_before_relapse_hours: number;
+  peak_window: AnalyticsPmoWindow | null;
+  time_windows: AnalyticsPmoWindow[];
+  top_triggers: AnalyticsLabelCount[];
+  top_moods_before: AnalyticsLabelCount[];
+}
+
+export interface AnalyticsPillarsSnapshot {
+  tasks: { total: number; done: number; active: number; p0_active: number };
+  health: {
+    starting_weight: number;
+    current_weight: number;
+    target_weight: number;
+    items_done: number;
+    items_total: number;
+  };
+  comics: {
+    total: number;
+    reading: number;
+    completed: number;
+    hiatus: number;
+    planned: number;
+    total_chapters: number;
+  };
+  wishlist: { total: number; acquired: number; pending: number };
+  career: { active_branch: string; daily_targets_count: number; logged_days: number };
+}
+
+export interface AnalyticsInsight {
+  tone: 'positive' | 'warning' | 'info' | 'neutral' | string;
+  icon: string;
+  title: string;
+  text: string;
+}
+
+export interface AnalyticsResponse {
+  range: AnalyticsRange;
+  generated_at: string;
+  summary: AnalyticsSummary;
+  daily_series: AnalyticsDailyPoint[];
+  heatmap: {
+    weeks: number;
+    start_date: string;
+    end_date: string;
+    days: AnalyticsHeatmapDay[];
+  };
+  correlations: {
+    habit_impacts: AnalyticsHabitImpact[];
+    weekday_profile: AnalyticsWeekdayStat[];
+    mood_distribution: AnalyticsMoodDistItem[];
+    top_tags: AnalyticsTagStat[];
+  };
+  pmo_patterns: AnalyticsPmoPatterns;
+  pillars_snapshot: AnalyticsPillarsSnapshot;
+  insights: AnalyticsInsight[];
 }

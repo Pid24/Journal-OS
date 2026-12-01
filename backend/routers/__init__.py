@@ -1,5 +1,6 @@
 """FastAPI routers package for Journaling OS."""
 
+from backend.routers.analytics import router as analytics_router
 from backend.routers.career_schedule import router as career_schedule_router
 from backend.routers.comics import router as comics_router
 from backend.routers.health import router as health_router
@@ -13,11 +14,13 @@ ALL_ROUTERS = [
     health_router,
     comics_router,
     career_schedule_router,
+    analytics_router,
     system_router,
 ]
 
 __all__ = [
     "ALL_ROUTERS",
+    "analytics_router",
     "career_schedule_router",
     "comics_router",
     "health_router",

@@ -1,4 +1,6 @@
 import type {
+  AnalyticsRange,
+  AnalyticsResponse,
   CareerRoadmapData,
   ComicBtItem,
   ComicBtState,
@@ -223,6 +225,10 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ free_time_notes: notes }),
     }),
+
+  // Analytics & Insights
+  getAnalytics: (range: AnalyticsRange = '30d') =>
+    requestJson<AnalyticsResponse>(`/api/analytics?range=${encodeURIComponent(range)}`),
 
   // Weather, Geolocation & Backup
   getWeather: (lat: number, lon: number) =>
