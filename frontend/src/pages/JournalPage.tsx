@@ -586,6 +586,11 @@ export const JournalPage: React.FC = () => {
         </div>
 
         {/* Slide-over Archive & Memori Drawer */}
+        <div
+          className={`journal-drawer-backdrop ${drawerOpen ? '' : 'hidden'}`}
+          onClick={() => setDrawerOpen(false)}
+          aria-hidden="true"
+        />
         <div className={`journal-drawer ${drawerOpen ? '' : 'hidden'}`}>
           <div className="drawer-header">
             <div className="drawer-header-title">
@@ -597,49 +602,33 @@ export const JournalPage: React.FC = () => {
             </button>
           </div>
 
-          <div className="drawer-subtabs-nav" style={{ display: 'flex', gap: '8px', padding: '0 16px 12px', borderBottom: '1px solid var(--border-light)' }}>
+          <div className="drawer-subtabs-nav" role="tablist" aria-label="Mode riwayat jurnal">
             <button
               type="button"
+              role="tab"
+              aria-selected={subTab === 'archive'}
               className={`btn-subtab ${subTab === 'archive' ? 'active' : ''}`}
               onClick={() => setSubTab('archive')}
-              style={{
-                flex: 1,
-                padding: '6px 10px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: '6px',
-                cursor: 'pointer',
-                border: 'none',
-                background: subTab === 'archive' ? 'var(--accent-subtle, rgba(59,130,246,0.15))' : 'transparent',
-                color: subTab === 'archive' ? 'var(--accent-primary, #60a5fa)' : 'var(--text-secondary, #94a3b8)',
-              }}
             >
-              📂 Semua Arsip
+              <span aria-hidden="true">📂</span>
+              <span>Semua Arsip</span>
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={subTab === 'memori'}
               className={`btn-subtab ${subTab === 'memori' ? 'active' : ''}`}
               onClick={() => setSubTab('memori')}
-              style={{
-                flex: 1,
-                padding: '6px 10px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: '6px',
-                cursor: 'pointer',
-                border: 'none',
-                background: subTab === 'memori' ? 'var(--accent-subtle, rgba(59,130,246,0.15))' : 'transparent',
-                color: subTab === 'memori' ? 'var(--accent-primary, #60a5fa)' : 'var(--text-secondary, #94a3b8)',
-              }}
             >
-              ✨ Memori Hari Ini
+              <span aria-hidden="true">✨</span>
+              <span>Memori Hari Ini</span>
             </button>
           </div>
 
           {subTab === 'archive' ? (
-            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
+            <div className="drawer-tab-pane">
               <div className="drawer-search-wrap">
-                <span className="drawer-search-icon">🔍</span>
+                <span className="drawer-search-icon" aria-hidden="true">🔍</span>
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -664,10 +653,11 @@ export const JournalPage: React.FC = () => {
               </div>
 
               <div className="drawer-quick-date">
-                <label>📅 Buka Tanggal Apapun:</label>
+                <label htmlFor="drawer-date-jump">📅 Buka Tanggal:</label>
                 <input
+                  id="drawer-date-jump"
                   type="date"
-                  className="modern-input"
+                  className="modern-input drawer-date-input"
                   value={currentDate}
                   onChange={(e) => {
                     if (e.target.value) {
@@ -678,36 +668,61 @@ export const JournalPage: React.FC = () => {
                 />
               </div>
 
+              {searchQuery.trim() && (
+                <div className="drawer-search-status">
+                  Ditemukan <strong>{visibleArchive.length}</strong> catatan untuk &ldquo;{searchQuery.trim()}&rdquo;
+                </div>
+              )}
+
               <div className="drawer-entries-scroll">
                 {visibleArchive.length === 0 ? (
                   <div className="onthisday-empty">
-                    {searchQuery ? `Tidak ada hasil untuk "${searchQuery}"` : 'Belum ada catatan tersimpan'}
+                    <span className="onthisday-empty-icon" aria-hidden="true">🗒️</span>
+                    <span>
+                      {searchQuery ? `Tidak ada hasil untuk "${searchQuery}"` : 'Belum ada catatan tersimpan'}
+                    </span>
                   </div>
                 ) : (
-                  visibleArchive.map((item) => (
-                    <div
-                      key={item.date}
-                      className={`journal-entry-item ${item.date === currentDate ? 'active' : ''}`}
-                      onClick={() => {
-                        switchView('journal', { date: item.date });
-                        setDrawerOpen(false);
-                      }}
-                    >
-                      <div className="entry-item-date">{formatFriendlyDate(item.date)}</div>
-                      <div className="entry-item-title">
-                        {highlightQueryParts(item.title || 'Catatan Tanpa Judul', searchQuery).map((p, idx) =>
-                          p.match ? (
-                            <mark key={idx} className="search-match">
-                              {p.text}
-                            </mark>
-                          ) : (
-                            <React.Fragment key={idx}>{p.text}</React.Fragment>
-                          ),
-                        )}
-                      </div>
-                      {item.snippet && (
-                        <div className="entry-item-snippet">
-                          {highlightQueryParts(item.snippet, searchQuery).map((p, idx) =>
+                  visibleArchive.map((item) => {
+                    const moodVal = Math.max(0, Math.min(5, Math.round(item.mood || 0)));
+                    const displayTitle = item.title || item.focus || 'Catatan Tanpa Judul';
+                    const showFocusSubline = Boolean(
+                      item.focus && item.focus.trim() && item.focus.trim() !== displayTitle.trim(),
+                    );
+                    const tagsList = Array.isArray(item.tags) ? item.tags.filter(Boolean) : [];
+                    const imagesCount = Array.isArray(item.images) ? item.images.length : 0;
+
+                    return (
+                      <div
+                        key={item.date}
+                        className={`journal-entry-item ${item.date === currentDate ? 'active' : ''}`}
+                        onClick={() => {
+                          switchView('journal', { date: item.date });
+                          setDrawerOpen(false);
+                        }}
+                      >
+                        <div className="entry-header-row">
+                          <span className="entry-date">
+                            {item.date === currentDate && <span className="entry-active-dot" aria-hidden="true" />}
+                            {formatFriendlyDate(item.date)}
+                          </span>
+                          <div className="entry-header-badges">
+                            {imagesCount > 0 && (
+                              <span className="entry-photo-badge" title={`${imagesCount} foto terlampir`}>
+                                🖼️ {imagesCount}
+                              </span>
+                            )}
+                            {moodVal > 0 && (
+                              <span className="entry-mood-stars" aria-label={`Suasana hati ${moodVal} dari 5`}>
+                                {'★'.repeat(moodVal)}
+                                <span className="entry-mood-empty">{'☆'.repeat(5 - moodVal)}</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="entry-title">
+                          {highlightQueryParts(displayTitle, searchQuery).map((p, idx) =>
                             p.match ? (
                               <mark key={idx} className="search-match">
                                 {p.text}
@@ -717,32 +732,79 @@ export const JournalPage: React.FC = () => {
                             ),
                           )}
                         </div>
-                      )}
-                    </div>
-                  ))
+
+                        {showFocusSubline && (
+                          <div className="entry-focus-line">
+                            <span aria-hidden="true">🎯</span>
+                            <span className="entry-focus-text">
+                              {highlightQueryParts(item.focus, searchQuery).map((p, idx) =>
+                                p.match ? (
+                                  <mark key={idx} className="search-match">
+                                    {p.text}
+                                  </mark>
+                                ) : (
+                                  <React.Fragment key={idx}>{p.text}</React.Fragment>
+                                ),
+                              )}
+                            </span>
+                          </div>
+                        )}
+
+                        {item.snippet && (
+                          <div className="entry-snippet">
+                            {highlightQueryParts(item.snippet, searchQuery).map((p, idx) =>
+                              p.match ? (
+                                <mark key={idx} className="search-match">
+                                  {p.text}
+                                </mark>
+                              ) : (
+                                <React.Fragment key={idx}>{p.text}</React.Fragment>
+                              ),
+                            )}
+                          </div>
+                        )}
+
+                        {tagsList.length > 0 && (
+                          <div className="entry-mini-tags">
+                            {tagsList.slice(0, 3).map((tag) => (
+                              <span key={tag} className="entry-mini-tag">
+                                #{tag.replace(/^#/, '')}
+                              </span>
+                            ))}
+                            {tagsList.length > 3 && (
+                              <span className="entry-mini-tag entry-mini-tag-more">+{tagsList.length - 3}</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px' }}>
+            <div className="drawer-tab-pane drawer-memori-pane">
+              <div className="drawer-memori-intro">
                 Memori catatan di tanggal yang sama pada tahun-tahun sebelumnya:
               </div>
               <div className="onthisday-entries-scroll">
                 {onThisDayEntries.length === 0 ? (
-                  <div className="onthisday-empty">Belum ada kenangan di tanggal ini pada tahun-tahun sebelumnya.</div>
+                  <div className="onthisday-empty">
+                    <span className="onthisday-empty-icon" aria-hidden="true">🕰️</span>
+                    <span>Belum ada kenangan di tanggal ini pada tahun-tahun sebelumnya.</span>
+                  </div>
                 ) : (
                   onThisDayEntries.map((m) => (
                     <div
                       key={m.date}
-                      className="onthisday-card"
+                      className="onthisday-item"
                       onClick={() => {
                         switchView('journal', { date: m.date });
                         setDrawerOpen(false);
                       }}
                     >
                       <div className="onthisday-year-badge">{formatDateDisplay(m.date)}</div>
-                      <div className="onthisday-title">{m.title}</div>
+                      <div className="onthisday-title">{m.title || 'Catatan Tanpa Judul'}</div>
                       {m.snippet && <div className="onthisday-snippet">{m.snippet}</div>}
                     </div>
                   ))
