@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useApp } from '../state/AppContext';
 import type {
@@ -58,6 +58,14 @@ export const AnalyticsPage: React.FC = () => {
   });
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [hoverHeatDay, setHoverHeatDay] = useState<AnalyticsHeatmapDay | null>(null);
+  const heatmapScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = heatmapScrollRef.current;
+    if (el && data?.heatmap.days.length) {
+      el.scrollLeft = el.scrollWidth;
+    }
+  }, [data?.heatmap.days]);
 
   const loadAnalytics = useCallback(async (selectedRange: AnalyticsRange) => {
     setLoading(true);
@@ -456,6 +464,16 @@ export const AnalyticsPage: React.FC = () => {
                     />
                   )}
 
+                  {/* Active Hover Halo */}
+                  {hoverIdx !== null && activeMetrics.consistency && chartGeom.consistencyLine.dots[hoverIdx] && (
+                    <circle
+                      cx={chartGeom.consistencyLine.dots[hoverIdx].x}
+                      cy={chartGeom.consistencyLine.dots[hoverIdx].y}
+                      r={9}
+                      fill="rgba(59, 130, 246, 0.18)"
+                    />
+                  )}
+
                   {/* Series 1: Consistency */}
                   {activeMetrics.consistency && (
                     <g>
@@ -612,7 +630,7 @@ export const AnalyticsPage: React.FC = () => {
             {/* 4. Contribution Consistency Heatmap */}
             <section className="analytics-card">
               <div className="analytics-card-head">
-                <div>
+                <div className="analytics-card-head-main">
                   <h2 className="analytics-card-title">
                     🗓️ Peta Konsistensi ({data.heatmap.weeks} Minggu Terakhir)
                   </h2>
@@ -632,7 +650,7 @@ export const AnalyticsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="analytics-heatmap-scroll">
+              <div className="analytics-heatmap-scroll" ref={heatmapScrollRef}>
                 <div className="analytics-heatmap-board">
                   <div className="analytics-heatmap-days-col">
                     <div className="analytics-heatmap-month-spacer" />
@@ -693,169 +711,251 @@ export const AnalyticsPage: React.FC = () => {
               )}
             </section>
 
-            {/* 5. Deep Correlations 2x2 Grid */}
-            <div className="analytics-two-col">
-              {/* Panel A: Habit Impact Comparisons */}
-              <section className="analytics-card">
-                <div className="analytics-card-head">
-                  <div>
-                    <h2 className="analytics-card-title">🔗 Korelasi Kebiasaan vs Mood &amp; Ibadah</h2>
-                    <p className="analytics-card-sub">
-                      Perbandingan rata-rata hasil pada hari kebiasaan tercapai vs terlewat
-                    </p>
+            {/* 5. Deep Correlations Balanced 2-Column Stack */}
+            <div className="analytics-masonry-cols">
+              {/* Left Column Stack */}
+              <div className="analytics-col-stack">
+                {/* Panel A: Habit Impact Comparisons */}
+                <section className="analytics-card">
+                  <div className="analytics-card-head">
+                    <div className="analytics-card-head-main">
+                      <h2 className="analytics-card-title">🔗 Korelasi Kebiasaan vs Mood &amp; Ibadah</h2>
+                      <p className="analytics-card-sub">
+                        Perbandingan rata-rata hasil pada hari kebiasaan tercapai vs terlewat
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <div className="analytics-impacts-list">
-                  {data.correlations.habit_impacts.map((comp) => {
-                    const maxVal = comp.unit === '%' ? 100 : 5;
-                    const pctA = comp.group_a.avg !== null ? Math.min(100, Math.round((comp.group_a.avg / maxVal) * 100)) : 0;
-                    const pctB = comp.group_b.avg !== null ? Math.min(100, Math.round((comp.group_b.avg / maxVal) * 100)) : 0;
-                    const diffPositive = comp.diff !== null && comp.diff > 0;
-                    const diffNegative = comp.diff !== null && comp.diff < 0;
+                  <div className="analytics-impacts-list">
+                    {data.correlations.habit_impacts.map((comp) => {
+                      const maxVal = comp.unit === '%' ? 100 : 5;
+                      const pctA = comp.group_a.avg !== null ? Math.min(100, Math.round((comp.group_a.avg / maxVal) * 100)) : 0;
+                      const pctB = comp.group_b.avg !== null ? Math.min(100, Math.round((comp.group_b.avg / maxVal) * 100)) : 0;
+                      const diffPositive = comp.diff !== null && comp.diff > 0;
+                      const diffNegative = comp.diff !== null && comp.diff < 0;
 
-                    return (
-                      <div key={comp.id} className="analytics-impact-item">
-                        <div className="analytics-impact-top">
-                          <div>
-                            <div className="analytics-impact-title">{comp.title}</div>
-                            <div className="analytics-impact-sub">{comp.subtitle}</div>
-                          </div>
-                          <div className="analytics-impact-badges">
-                            {comp.pearson_r !== null && (
-                              <span className="analytics-r-badge" title="Koefisien korelasi linear Pearson (-1 s.d +1)">
-                                r = {comp.pearson_r > 0 ? `+${comp.pearson_r.toFixed(2)}` : comp.pearson_r.toFixed(2)}
-                              </span>
-                            )}
-                            {comp.diff !== null && (
-                              <span
-                                className={`analytics-diff-badge ${
-                                  diffPositive ? 'is-pos' : diffNegative ? 'is-neg' : 'is-neutral'
-                                }`}
-                              >
-                                {diffPositive ? `+${comp.diff.toFixed(2)}` : comp.diff.toFixed(2)} {comp.unit}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="analytics-compare-bars">
-                          <div className="analytics-compare-row">
-                            <span className="compare-label">
-                              {comp.group_a.label} <small>({comp.group_a.count}h)</small>
-                            </span>
-                            <div className="compare-track">
-                              <div className="compare-fill is-primary" style={{ width: `${pctA}%` }} />
-                            </div>
-                            <span className="compare-val">
-                              {comp.group_a.avg !== null ? `${comp.group_a.avg}${comp.unit}` : '—'}
-                            </span>
-                          </div>
-                          <div className="analytics-compare-row">
-                            <span className="compare-label">
-                              {comp.group_b.label} <small>({comp.group_b.count}h)</small>
-                            </span>
-                            <div className="compare-track">
-                              <div className="compare-fill is-secondary" style={{ width: `${pctB}%` }} />
-                            </div>
-                            <span className="compare-val">
-                              {comp.group_b.avg !== null ? `${comp.group_b.avg}${comp.unit}` : 'Belum ada'}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-
-              {/* Panel B: Weekday Rhythm */}
-              <section className="analytics-card">
-                <div className="analytics-card-head">
-                  <div>
-                    <h2 className="analytics-card-title">📆 Ritme Konsistensi &amp; Mood Per Hari</h2>
-                    <p className="analytics-card-sub">
-                      Mendeteksi hari paling produktif dan hari paling rawan drop dalam seminggu
-                    </p>
-                  </div>
-                </div>
-
-                <div className="analytics-weekday-bars">
-                  {data.correlations.weekday_profile.map((w) => {
-                    const isBest = w.avg_consistency > 0 && w.avg_consistency === maxWeekdayScore;
-                    return (
-                      <div key={w.weekday_idx} className={`analytics-wd-col ${isBest ? 'is-best' : ''}`}>
-                        <div className="wd-score-lbl">{w.avg_consistency}%</div>
-                        <div className="wd-bar-track">
-                          <div className="wd-bar-fill" style={{ height: `${Math.max(4, w.avg_consistency)}%` }} />
-                        </div>
-                        <div className="wd-name">{w.short}</div>
-                        <div className="wd-mood-pill" title={`Rata-rata mood hari ${w.name}`}>
-                          {w.avg_mood !== null ? `★ ${w.avg_mood.toFixed(1)}` : '—'}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="analytics-subblock">
-                  <div className="analytics-subblock-title">Distribusi Suasana Hati ({summary.mood_days} hari)</div>
-                  <div className="analytics-mood-dist">
-                    {data.correlations.mood_distribution.map((m) => (
-                      <div key={m.rating} className="mood-dist-row">
-                        <span className="mood-dist-star">{m.rating} ★</span>
-                        <div className="mood-dist-track">
-                          <div
-                            className="mood-dist-fill"
-                            style={{ width: `${Math.round((m.count / maxMoodDist) * 100)}%` }}
-                          />
-                        </div>
-                        <span className="mood-dist-count">{m.count}h</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </section>
-
-              {/* Panel C: PMO Risk Window & Trigger Radar */}
-              <section className="analytics-card">
-                <div className="analytics-card-head">
-                  <div>
-                    <h2 className="analytics-card-title">🛡️ Radar Jam Rawan &amp; Pemicu PMO</h2>
-                    <p className="analytics-card-sub">
-                      Pemetaan waktu &amp; kondisi pemicu dari {data.pmo_patterns.total_relapses} riwayat catatan
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn-subtle-pill"
-                    onClick={() => switchView('health', { tab: 'pmo' })}
-                  >
-                    Buka Tracker PMO →
-                  </button>
-                </div>
-
-                <div className="analytics-subblock">
-                  <div className="analytics-subblock-title">Distribusi Jam Kejadian (WIB)</div>
-                  <div className="analytics-window-list">
-                    {data.pmo_patterns.time_windows.map((tw) => {
-                      const isPeak = data.pmo_patterns.peak_window?.key === tw.key && tw.count > 0;
                       return (
-                        <div key={tw.key} className={`analytics-window-row ${isPeak ? 'is-peak' : ''}`}>
-                          <span className="window-lbl">{tw.label}</span>
-                          <div className="window-track">
-                            <div className="window-fill" style={{ width: `${tw.pct}%` }} />
+                        <div key={comp.id} className="analytics-impact-item">
+                          <div className="analytics-impact-top">
+                            <div>
+                              <div className="analytics-impact-title">{comp.title}</div>
+                              <div className="analytics-impact-sub">{comp.subtitle}</div>
+                            </div>
+                            <div className="analytics-impact-badges">
+                              {comp.pearson_r !== null && (
+                                <span className="analytics-r-badge" title="Koefisien korelasi linear Pearson (-1 s.d +1)">
+                                  r = {comp.pearson_r > 0 ? `+${comp.pearson_r.toFixed(2)}` : comp.pearson_r.toFixed(2)}
+                                </span>
+                              )}
+                              {comp.diff !== null && (
+                                <span
+                                  className={`analytics-diff-badge ${
+                                    diffPositive ? 'is-pos' : diffNegative ? 'is-neg' : 'is-neutral'
+                                  }`}
+                                >
+                                  {diffPositive ? `+${comp.diff.toFixed(2)}` : comp.diff.toFixed(2)} {comp.unit}
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          <span className="window-stat">
-                            {tw.count}x ({tw.pct}%)
-                          </span>
+
+                          <div className="analytics-compare-bars">
+                            <div className="analytics-compare-row">
+                              <span className="compare-label">
+                                {comp.group_a.label} <small>({comp.group_a.count}h)</small>
+                              </span>
+                              <div className="compare-track">
+                                <div className="compare-fill is-primary" style={{ width: `${pctA}%` }} />
+                              </div>
+                              <span className="compare-val">
+                                {comp.group_a.avg !== null ? `${comp.group_a.avg}${comp.unit}` : '—'}
+                              </span>
+                            </div>
+                            <div className="analytics-compare-row">
+                              <span className="compare-label">
+                                {comp.group_b.label} <small>({comp.group_b.count}h)</small>
+                              </span>
+                              <div className="compare-track">
+                                <div className="compare-fill is-secondary" style={{ width: `${pctB}%` }} />
+                              </div>
+                              <span className="compare-val">
+                                {comp.group_b.avg !== null ? `${comp.group_b.avg}${comp.unit}` : '0 hari'}
+                              </span>
+                            </div>
+                          </div>
                         </div>
                       );
                     })}
                   </div>
-                </div>
+                </section>
 
-                <div className="analytics-pmo-lists-grid">
-                  <div>
+                {/* Panel D: Top Tags & 4 Pillars Snapshot */}
+                <section className="analytics-card">
+                  <div className="analytics-card-head">
+                    <div className="analytics-card-head-main">
+                      <h2 className="analytics-card-title">🏷️ Tag Jurnal &amp; Ringkasan Pilar Lainnya</h2>
+                      <p className="analytics-card-sub">
+                        Topik paling sering ditulis beserta rata-rata mood &amp; status modul pendukung
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="analytics-subblock">
+                    <div className="analytics-subblock-title">Top Tag Jurnal vs Rata-rata Mood</div>
+                    {data.correlations.top_tags.length === 0 ? (
+                      <div className="analytics-muted-note">Belum ada tag di catatan jurnal pada rentang ini.</div>
+                    ) : (
+                      <div className="analytics-tag-cloud">
+                        {data.correlations.top_tags.map((t) => (
+                          <div key={t.tag} className="analytics-tag-pill">
+                            <span className="tag-name">#{t.tag}</span>
+                            <span className="tag-count">{t.count}x</span>
+                            {t.avg_mood !== null && <span className="tag-mood">★ {t.avg_mood.toFixed(1)}</span>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="analytics-subblock">
+                    <div className="analytics-subblock-title">Snapshot Lintas Modul</div>
+                    <div className="analytics-pillars-grid">
+                      <button type="button" className="analytics-pillar-tile" onClick={() => switchView('bank')}>
+                        <div className="pillar-head">
+                          <span className="pillar-title-label">✅ Tugas</span>
+                          <strong>
+                            {data.pillars_snapshot.tasks.done}/{data.pillars_snapshot.tasks.total}
+                          </strong>
+                        </div>
+                        <div className="pillar-sub">
+                          {data.pillars_snapshot.tasks.active} aktif ({data.pillars_snapshot.tasks.p0_active} P0)
+                        </div>
+                      </button>
+
+                      <button type="button" className="analytics-pillar-tile" onClick={() => switchView('health')}>
+                        <div className="pillar-head">
+                          <span className="pillar-title-label">💪 Kesehatan</span>
+                          <strong>
+                            {data.pillars_snapshot.health.items_done}/{data.pillars_snapshot.health.items_total}
+                          </strong>
+                        </div>
+                        <div className="pillar-sub">
+                          BB {data.pillars_snapshot.health.current_weight} kg → {data.pillars_snapshot.health.target_weight} kg
+                        </div>
+                      </button>
+
+                      <button type="button" className="analytics-pillar-tile" onClick={() => switchView('comics')}>
+                        <div className="pillar-head">
+                          <span className="pillar-title-label">📚 Komik</span>
+                          <strong>{data.pillars_snapshot.comics.total} judul</strong>
+                        </div>
+                        <div className="pillar-sub">
+                          {data.pillars_snapshot.comics.reading} dibaca • {data.pillars_snapshot.comics.total_chapters.toLocaleString('id-ID')} ch
+                        </div>
+                      </button>
+
+                      <button type="button" className="analytics-pillar-tile" onClick={() => switchView('wishlist')}>
+                        <div className="pillar-head">
+                          <span className="pillar-title-label">🎯 Wishlist</span>
+                          <strong>
+                            {data.pillars_snapshot.wishlist.acquired}/{data.pillars_snapshot.wishlist.total}
+                          </strong>
+                        </div>
+                        <div className="pillar-sub">{data.pillars_snapshot.wishlist.pending} target menanti</div>
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              {/* Right Column Stack */}
+              <div className="analytics-col-stack">
+                {/* Panel B: Weekday Rhythm */}
+                <section className="analytics-card">
+                  <div className="analytics-card-head">
+                    <div className="analytics-card-head-main">
+                      <h2 className="analytics-card-title">📆 Ritme Konsistensi &amp; Mood Per Hari</h2>
+                      <p className="analytics-card-sub">
+                        Mendeteksi hari paling produktif dan hari paling rawan drop dalam seminggu
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="analytics-weekday-bars">
+                    {data.correlations.weekday_profile.map((w) => {
+                      const isBest = w.avg_consistency > 0 && w.avg_consistency === maxWeekdayScore;
+                      return (
+                        <div key={w.weekday_idx} className={`analytics-wd-col ${isBest ? 'is-best' : ''}`}>
+                          <div className="wd-score-lbl">{w.avg_consistency}%</div>
+                          <div className="wd-bar-track">
+                            <div className="wd-bar-fill" style={{ height: `${Math.max(4, w.avg_consistency)}%` }} />
+                          </div>
+                          <div className="wd-name">{w.short}</div>
+                          <div className="wd-mood-pill" title={`Rata-rata mood hari ${w.name}`}>
+                            {w.avg_mood !== null ? `★ ${w.avg_mood.toFixed(1)}` : '—'}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="analytics-subblock">
+                    <div className="analytics-subblock-title">Distribusi Suasana Hati ({summary.mood_days} hari)</div>
+                    <div className="analytics-mood-dist">
+                      {data.correlations.mood_distribution.map((m) => (
+                        <div key={m.rating} className="mood-dist-row">
+                          <span className="mood-dist-star">{m.rating} ★</span>
+                          <div className="mood-dist-track">
+                            <div
+                              className="mood-dist-fill"
+                              style={{ width: `${Math.round((m.count / maxMoodDist) * 100)}%` }}
+                            />
+                          </div>
+                          <span className="mood-dist-count">{m.count}h</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+
+                {/* Panel C: PMO Risk Window & Trigger Radar */}
+                <section className="analytics-card">
+                  <div className="analytics-card-head">
+                    <div className="analytics-card-head-main">
+                      <h2 className="analytics-card-title">🛡️ Radar Jam Rawan &amp; Pemicu PMO</h2>
+                      <p className="analytics-card-sub">
+                        Pemetaan waktu &amp; kondisi pemicu dari {data.pmo_patterns.total_relapses} riwayat catatan
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-subtle-pill analytics-head-action"
+                      onClick={() => switchView('health', { tab: 'pmo' })}
+                    >
+                      Tracker PMO →
+                    </button>
+                  </div>
+
+                  <div className="analytics-subblock">
+                    <div className="analytics-subblock-title">Distribusi Jam Kejadian (WIB)</div>
+                    <div className="analytics-window-list">
+                      {data.pmo_patterns.time_windows.map((tw) => {
+                        const isPeak = data.pmo_patterns.peak_window?.key === tw.key && tw.count > 0;
+                        return (
+                          <div key={tw.key} className={`analytics-window-row ${isPeak ? 'is-peak' : ''}`}>
+                            <span className="window-lbl">{tw.label}</span>
+                            <div className="window-track">
+                              <div className="window-fill" style={{ width: `${tw.pct}%` }} />
+                            </div>
+                            <span className="window-stat">
+                              {tw.count}x ({tw.pct}%)
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="analytics-subblock">
                     <div className="analytics-subblock-title">Pemicu Terbanyak</div>
                     {data.pmo_patterns.top_triggers.length === 0 ? (
                       <div className="analytics-muted-note">Belum ada pemicu tercatat.</div>
@@ -876,100 +976,23 @@ export const AnalyticsPage: React.FC = () => {
                     )}
                   </div>
 
-                  <div>
+                  <div className="analytics-subblock">
                     <div className="analytics-subblock-title">Emosi / Kondisi Sebelumnya</div>
                     {data.pmo_patterns.top_moods_before.length === 0 ? (
                       <div className="analytics-muted-note">Belum ada data emosi tercatat.</div>
                     ) : (
-                      <div className="analytics-chip-cloud">
+                      <div className="analytics-mood-before-list">
                         {data.pmo_patterns.top_moods_before.map((m) => (
-                          <span key={m.label} className="analytics-pmo-chip">
-                            {m.label} <strong>×{m.count}</strong>
-                          </span>
+                          <div key={m.label} className="analytics-mood-before-row">
+                            <span className="mood-before-text">{m.label}</span>
+                            <span className="mood-before-count">×{m.count}</span>
+                          </div>
                         ))}
                       </div>
                     )}
                   </div>
-                </div>
-              </section>
-
-              {/* Panel D: Top Tags & 4 Pillars Snapshot */}
-              <section className="analytics-card">
-                <div className="analytics-card-head">
-                  <div>
-                    <h2 className="analytics-card-title">🏷️ Tag Jurnal &amp; Ringkasan Pilar Lainnya</h2>
-                    <p className="analytics-card-sub">
-                      Topik paling sering ditulis beserta rata-rata mood &amp; status modul pendukung
-                    </p>
-                  </div>
-                </div>
-
-                <div className="analytics-subblock">
-                  <div className="analytics-subblock-title">Top Tag Jurnal vs Rata-rata Mood</div>
-                  {data.correlations.top_tags.length === 0 ? (
-                    <div className="analytics-muted-note">Belum ada tag di catatan jurnal pada rentang ini.</div>
-                  ) : (
-                    <div className="analytics-tag-cloud">
-                      {data.correlations.top_tags.map((t) => (
-                        <div key={t.tag} className="analytics-tag-pill">
-                          <span className="tag-name">#{t.tag}</span>
-                          <span className="tag-count">{t.count}x</span>
-                          {t.avg_mood !== null && <span className="tag-mood">★ {t.avg_mood.toFixed(1)}</span>}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="analytics-subblock">
-                  <div className="analytics-subblock-title">Snapshot Lintas Modul</div>
-                  <div className="analytics-pillars-grid">
-                    <button type="button" className="analytics-pillar-tile" onClick={() => switchView('bank')}>
-                      <div className="pillar-head">
-                        <span>✅ Tugas</span>
-                        <strong>
-                          {data.pillars_snapshot.tasks.done}/{data.pillars_snapshot.tasks.total}
-                        </strong>
-                      </div>
-                      <div className="pillar-sub">
-                        {data.pillars_snapshot.tasks.active} aktif ({data.pillars_snapshot.tasks.p0_active} P0)
-                      </div>
-                    </button>
-
-                    <button type="button" className="analytics-pillar-tile" onClick={() => switchView('health')}>
-                      <div className="pillar-head">
-                        <span>🩺 Kesehatan</span>
-                        <strong>
-                          {data.pillars_snapshot.health.items_done}/{data.pillars_snapshot.health.items_total}
-                        </strong>
-                      </div>
-                      <div className="pillar-sub">
-                        BB {data.pillars_snapshot.health.current_weight} kg → {data.pillars_snapshot.health.target_weight} kg
-                      </div>
-                    </button>
-
-                    <button type="button" className="analytics-pillar-tile" onClick={() => switchView('comics')}>
-                      <div className="pillar-head">
-                        <span>📚 Komik</span>
-                        <strong>{data.pillars_snapshot.comics.total} judul</strong>
-                      </div>
-                      <div className="pillar-sub">
-                        {data.pillars_snapshot.comics.reading} dibaca • {data.pillars_snapshot.comics.total_chapters.toLocaleString('id-ID')} ch
-                      </div>
-                    </button>
-
-                    <button type="button" className="analytics-pillar-tile" onClick={() => switchView('wishlist')}>
-                      <div className="pillar-head">
-                        <span>🎯 Wishlist</span>
-                        <strong>
-                          {data.pillars_snapshot.wishlist.acquired}/{data.pillars_snapshot.wishlist.total}
-                        </strong>
-                      </div>
-                      <div className="pillar-sub">{data.pillars_snapshot.wishlist.pending} target menanti</div>
-                    </button>
-                  </div>
-                </div>
-              </section>
+                </section>
+              </div>
             </div>
           </>
         ) : null}
