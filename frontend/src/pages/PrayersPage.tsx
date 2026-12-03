@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { SHOLAT_ORDER } from '../data/presets';
+import { useNowMs } from '../hooks/useLiveClock';
 import { useApp } from '../state/AppContext';
 import type { BacaanSunnahItem } from '../types/models';
+import { buildPrayerSlots, computeLivePrayerStatus, formatPrayerCountdownClock } from '../utils/prayerTimes';
 import { copyToClipboard } from '../utils/sound';
 
 const PRAYER_FALLBACK_META: Record<string, { name: string; icon: string }> = {
@@ -58,10 +60,24 @@ function formatBacaanCopyBlock(items: BacaanSunnahItem[]): string {
 }
 
 export const PrayersPage: React.FC = () => {
-  const { prayers, activePrayerKey, setActivePrayerKey, saveCustomPrayer, showToast } = useApp();
+  const {
+    prayers,
+    activePrayerKey,
+    setActivePrayerKey,
+    saveCustomPrayer,
+    showToast,
+    prayerTimes,
+    prayerReminderEnabled,
+    togglePrayerReminder,
+    loadPrayerTimes,
+  } = useApp();
   const [editing, setEditing] = useState(false);
   const [draftText, setDraftText] = useState('');
   const [copiedFeedback, setCopiedFeedback] = useState(false);
+  const [refreshingTimes, setRefreshingTimes] = useState(false);
+  const nowMs = useNowMs(1000);
+  const prayerLive = computeLivePrayerStatus(prayerTimes, nowMs);
+  const prayerSlots = prayerTimes ? buildPrayerSlots(prayerTimes, new Date(nowMs).getDay() === 5) : [];
 
   const cur = prayers[activePrayerKey];
 
@@ -196,6 +212,83 @@ export const PrayersPage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {prayerTimes && prayerLive && (
+          <section className="prayer-live-schedule-card" aria-label="Jadwal Sholat Real-Time">
+            <div className="prayer-live-top">
+              <div className="prayer-live-meta">
+                <div className="prayer-live-loc-row">
+                  <span className="prayer-live-loc">📍 {prayerTimes.city || 'Wilayah Aktif'}</span>
+                  <span className="prayer-live-method">{prayerTimes.method}</span>
+                  <span className="prayer-live-window">{prayerLive.currentWindowLabel}</span>
+                </div>
+                <div className="prayer-live-actions">
+                  <button
+                    type="button"
+                    className={`prayer-live-action-btn ${prayerReminderEnabled ? 'active' : ''}`}
+                    onClick={() => void togglePrayerReminder()}
+                    title="Aktifkan/nonaktifkan pengingat toast & notifikasi saat masuk waktu sholat"
+                  >
+                    <span>{prayerReminderEnabled ? '🔔 Pengingat Aktif' : '🔕 Pengingat Mati'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="prayer-live-action-btn"
+                    disabled={refreshingTimes}
+                    onClick={() => {
+                      setRefreshingTimes(true);
+                      void loadPrayerTimes(undefined, undefined, undefined, true).finally(() => {
+                        setRefreshingTimes(false);
+                        showToast('✓ Jadwal sholat disinkronkan!');
+                      });
+                    }}
+                    title="Muat ulang jadwal sholat dari Kemenag RI"
+                  >
+                    <span>{refreshingTimes ? '↻ ...' : '↻ Sinkronkan'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className={`prayer-live-countdown-box ${prayerLive.justEntered ? 'is-entered' : prayerLive.isUrgent ? 'is-urgent' : ''}`}>
+                <div className="prayer-live-cd-label">
+                  {prayerLive.justEntered
+                    ? `🕌 Baru saja masuk waktu ${prayerLive.justEnteredLabel}`
+                    : `Menuju ${prayerLive.nextLabel} (${prayerLive.nextTimeStr})`}
+                </div>
+                <div className="prayer-live-cd-clock">{formatPrayerCountdownClock(prayerLive)}</div>
+              </div>
+            </div>
+
+            <div className="prayer-live-slots-grid">
+              {prayerSlots.map((slot) => {
+                const isNext =
+                  !prayerLive.nextIsTomorrow &&
+                  slot.isWajib &&
+                  (prayerLive.nextKey === slot.key || (slot.key === 'dzuhur' && prayerLive.nextKey === 'jumat'));
+                const isPassed = slot.isWajib && prayerLive.passedWajibKeys.has(slot.key);
+                const isSelected = slot.prayerTabKey && slot.prayerTabKey === activePrayerKey;
+                return (
+                  <button
+                    key={slot.key}
+                    type="button"
+                    disabled={!slot.prayerTabKey}
+                    className={`prayer-slot-tile ${isNext ? 'is-next' : ''} ${isPassed ? 'is-passed' : ''} ${isSelected ? 'is-tab-selected' : ''} ${!slot.prayerTabKey ? 'is-ref-only' : ''}`}
+                    onClick={() => {
+                      if (slot.prayerTabKey) setActivePrayerKey(slot.prayerTabKey);
+                    }}
+                    title={slot.prayerTabKey ? `Lihat panduan bacaan ${slot.label}` : `${slot.label} pukul ${slot.timeStr}`}
+                  >
+                    <span className="prayer-slot-head">
+                      <span>{slot.icon}</span>
+                      <span className="prayer-slot-name">{slot.shortLabel}</span>
+                    </span>
+                    <span className="prayer-slot-time">{slot.timeStr}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         <div className="prayer-tabs-bar">
           {SHOLAT_ORDER.map((key) => {

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { WAJIB_PRAYERS } from '../data/presets';
+import { useNowMs } from '../hooks/useLiveClock';
 import { useApp } from '../state/AppContext';
 import type { TaskPriority } from '../types/models';
 import { getCareerDailyStats, getCareerDailyStreakAndWeek } from '../utils/careerHelpers';
@@ -11,6 +12,7 @@ import {
   getYesterdayDate,
   hijriDate,
 } from '../utils/date';
+import { computeLivePrayerStatus, formatPrayerCountdownClock } from '../utils/prayerTimes';
 import { getScheduleDayStats } from '../utils/scheduleHelpers';
 import { IbadahChecklist } from '../components/shared/IbadahChecklist';
 
@@ -29,10 +31,13 @@ export const DashboardPage: React.FC = () => {
     healthRoadmap,
     toggleHealthActionItem,
     journalArchive,
+    prayerTimes,
   } = useApp();
 
   const [quickTaskText, setQuickTaskText] = useState('');
   const [quickTaskPrio, setQuickTaskPrio] = useState<TaskPriority>('P1');
+  const nowMs = useNowMs(1000);
+  const prayerLive = computeLivePrayerStatus(prayerTimes, nowMs);
 
   const today = getTodayDate();
   const hour = new Date().getHours();
@@ -210,11 +215,52 @@ export const DashboardPage: React.FC = () => {
                 <span className="dash-card-icon">🕌</span>
                 <div>
                   <h3 className="dash-card-title">Sholat &amp; Ibadah Hari Ini</h3>
-                  <span className="dash-card-sub">Sholat 5 Waktu &amp; Sunnah</span>
+                  <span className="dash-card-sub">
+                    {prayerTimes?.city ? `Jadwal ${prayerTimes.city} (Kemenag RI)` : 'Sholat 5 Waktu & Sunnah'}
+                  </span>
                 </div>
               </div>
               <span className="dash-card-counter-badge">{completedWajib}/5</span>
             </div>
+
+            {prayerTimes && prayerLive && (
+              <div className="dash-prayer-times-strip">
+                <div className="dash-pt-head">
+                  <span className={`dash-pt-next ${prayerLive.justEntered ? 'is-entered' : prayerLive.isUrgent ? 'is-urgent' : ''}`}>
+                    {prayerLive.justEntered
+                      ? `🕌 Masuk waktu ${prayerLive.justEnteredLabel}`
+                      : `Berikutnya: ${prayerLive.nextLabel} (${prayerLive.nextTimeStr})`}
+                  </span>
+                  <span className="dash-pt-cd">{formatPrayerCountdownClock(prayerLive)}</span>
+                </div>
+                <div className="dash-pt-chips">
+                  {(
+                    [
+                      ['subuh', 'Subuh', prayerTimes.timings.subuh],
+                      ['dzuhur', new Date(nowMs).getDay() === 5 ? 'Jumat' : 'Dzuhur', prayerTimes.timings.dzuhur],
+                      ['ashar', 'Ashar', prayerTimes.timings.ashar],
+                      ['maghrib', 'Maghrib', prayerTimes.timings.maghrib],
+                      ['isya', 'Isya', prayerTimes.timings.isya],
+                    ] as const
+                  ).map(([k, lbl, hhmm]) => {
+                    const isDone = !!ibadahState.sholat_wajib[k];
+                    const isNext = !prayerLive.nextIsTomorrow && (prayerLive.nextKey === k || (k === 'dzuhur' && prayerLive.nextKey === 'jumat'));
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        className={`dash-pt-chip ${isDone ? 'is-done' : ''} ${isNext ? 'is-next' : ''}`}
+                        onClick={() => switchView('prayers', { sholatKey: k === 'dzuhur' && new Date(nowMs).getDay() === 5 ? 'jumat' : k })}
+                        title={`Buka panduan ${lbl}`}
+                      >
+                        <span className="dash-pt-chip-name">{lbl}</span>
+                        <span className="dash-pt-chip-time">{hhmm}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="progress-box" style={{ margin: '4px 0 12px' }}>
               <div className="progress-track">

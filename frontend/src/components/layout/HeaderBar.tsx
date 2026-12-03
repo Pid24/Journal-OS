@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { computePmoBreakdown, useNowMs } from '../../hooks/useLiveClock';
 import { useApp } from '../../state/AppContext';
 import { formatDateDisplay, formatDayLabel, getOffsetDate, getTodayDate, hijriDate } from '../../utils/date';
+import { computeLivePrayerStatus, formatPrayerCountdownCompact } from '../../utils/prayerTimes';
 import { copyToClipboard } from '../../utils/sound';
 
 export const HeaderBar: React.FC = () => {
@@ -20,6 +21,7 @@ export const HeaderBar: React.FC = () => {
     liveWeatherString,
     isDetectingLocation,
     openLocationModal,
+    prayerTimes,
     pmoData,
     showToast,
   } = useApp();
@@ -42,6 +44,7 @@ export const HeaderBar: React.FC = () => {
   const hoursStr = String(hours).padStart(2, '0');
 
   const pmo = computePmoBreakdown(pmoData.clean_since, nowMs);
+  const prayerLive = computeLivePrayerStatus(prayerTimes, nowMs);
   const pmoHeaderLabel =
     pmo.days > 0
       ? `${pmo.days}h ${String(pmo.hours).padStart(2, '0')}j ${String(pmo.minutes).padStart(2, '0')}m ${String(pmo.seconds).padStart(2, '0')}d`
@@ -188,6 +191,22 @@ export const HeaderBar: React.FC = () => {
           </div>
           <span className="clock-format-badge">{badgeText}</span>
         </div>
+
+        {prayerLive && (
+          <div
+            id="header-prayer-pill"
+            className={`header-prayer-pill ${prayerLive.justEntered ? 'is-entered' : prayerLive.isUrgent ? 'is-urgent' : ''}`}
+            onClick={() => switchView('prayers', { sholatKey: prayerLive.nextTabKey })}
+            title={`Jadwal Sholat (${prayerTimes?.city || 'Lokal'} • ${prayerTimes?.method || 'Kemenag RI'}): ${prayerLive.nextLabel} ${prayerLive.nextTimeStr} • Klik untuk buka Doa & Ibadah`}
+          >
+            <span className="header-prayer-icon" aria-hidden="true">🕌</span>
+            <span className="header-prayer-name">
+              {prayerLive.justEntered ? prayerLive.justEnteredLabel : prayerLive.nextLabel.replace(' (Besok)', '')}
+            </span>
+            <span className="header-prayer-time">{prayerLive.nextTimeStr}</span>
+            <span className="header-prayer-cd">{formatPrayerCountdownCompact(prayerLive)}</span>
+          </div>
+        )}
 
         <div
           id="header-pmo-pill"

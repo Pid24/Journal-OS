@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { SCH_CATEGORY_META, SCH_SYNC_LINKS } from '../data/presets';
+import { useNowMs } from '../hooks/useLiveClock';
 import { useApp } from '../state/AppContext';
 import {
   formatDateDisplay,
@@ -9,6 +10,7 @@ import {
   getTodayDate,
   parseLocalYYYYMMDD,
 } from '../utils/date';
+import { computeLivePrayerStatus, formatPrayerCountdownCompact } from '../utils/prayerTimes';
 import {
   formatScheduleDaysTag,
   getEarliestTrackedScheduleDate,
@@ -29,6 +31,8 @@ export const SchedulePage: React.FC = () => {
     scheduleNotesDirtyRef,
     saveScheduleNotesImmediate,
     setModal,
+    prayerTimes,
+    switchView,
   } = useApp();
 
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDate());
@@ -37,6 +41,8 @@ export const SchedulePage: React.FC = () => {
   const [notesDraft, setNotesDraft] = useState('');
   const [notesStatus, setNotesStatus] = useState('Tersimpan');
   const notesTimerRef = useRef<number | null>(null);
+  const nowMs = useNowMs(1000);
+  const prayerLive = computeLivePrayerStatus(prayerTimes, nowMs);
 
   useEffect(() => {
     if (schedule && !scheduleNotesDirtyRef.current) {
@@ -289,6 +295,25 @@ export const SchedulePage: React.FC = () => {
                       <div className="progress-bar-fill" style={{ width: `${selStats.pct}%` }} />
                     </div>
                   </div>
+
+                  {isSelToday && prayerTimes && prayerLive && (
+                    <div className="schedule-prayer-ref-strip">
+                      <div className="sch-pr-left">
+                        <span className="sch-pr-label">🕌 Adzan {prayerTimes.city || 'Hari Ini'}:</span>
+                        <span className="sch-pr-times">
+                          Subuh <strong>{prayerTimes.timings.subuh}</strong> • Dzuhur <strong>{prayerTimes.timings.dzuhur}</strong> • Ashar <strong>{prayerTimes.timings.ashar}</strong> • Maghrib <strong>{prayerTimes.timings.maghrib}</strong> • Isya <strong>{prayerTimes.timings.isya}</strong>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="sch-pr-next-btn"
+                        onClick={() => switchView('prayers', { sholatKey: prayerLive.nextTabKey })}
+                        title="Lihat jadwal lengkap & panduan doa"
+                      >
+                        {prayerLive.nextLabel.replace(' (Besok)', '')} {formatPrayerCountdownCompact(prayerLive)}
+                      </button>
+                    </div>
+                  )}
 
                   <div className="sch-timeline-list">
                     {selStats.total === 0 ? (

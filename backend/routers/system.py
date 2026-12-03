@@ -9,6 +9,7 @@ import sqlite3
 import sys
 import tempfile
 import zipfile
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -17,7 +18,15 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from backend.db import resolve_app_paths
-from backend.utils import wib_now
+from backend.repositories.prayer_times import (
+    build_offline_prayer_response,
+    calculate_prayer_times_offline,
+    get_cached_prayer_times_db,
+    make_prayer_cache_key,
+    normalize_aladhan_timings,
+    save_prayer_times_batch_db,
+)
+from backend.utils import validate_date, wib_now, wib_today_str
 
 router = APIRouter(tags=["system"])
 
@@ -223,6 +232,99 @@ async def get_weather(
         raise HTTPException(status_code=502, detail=f"Unexpected weather response: {exc}") from exc
 
     return {"temp_c": temp_c, "weather_description": description}
+
+
+@router.get("/api/prayer-times")
+async def get_prayer_times(
+    lat: float = Query(-6.4025, ge=-90.0, le=90.0),
+    lon: float = Query(106.7942, ge=-180.0, le=180.0),
+    date: Optional[str] = Query(None),
+    city: Optional[str] = Query(""),
+    force: bool = Query(False),
+):
+    """Fetch Indonesian (Kemenag RI) prayer times via SQLite monthly cache -> Aladhan API -> offline math."""
+    target_date = str(date or "").strip() or wib_today_str()
+    validate_date(target_date)
+    clean_city = str(city or "").strip()
+
+    if not force:
+        cached = await asyncio.to_thread(get_cached_prayer_times_db, target_date, lat, lon)
+        if cached:
+            cached["city"] = clean_city
+            return cached
+
+    d_obj = datetime.strptime(target_date, "%Y-%m-%d").date()
+    next_obj = d_obj + timedelta(days=1)
+    next_str = next_obj.isoformat()
+    now_iso = wib_now().isoformat(timespec="seconds")
+
+    # Fetch entire month via Aladhan Method 20 (Kemenag RI) for 1-call caching
+    client_cls = _http_client_cls()
+    months_to_fetch = [(d_obj.year, d_obj.month)]
+    if (next_obj.year, next_obj.month) != (d_obj.year, d_obj.month):
+        months_to_fetch.append((next_obj.year, next_obj.month))
+
+    parsed_entries: Dict[str, Dict[str, Any]] = {}
+    try:
+        async with client_cls(timeout=7) as client:
+            for yr, mo in months_to_fetch:
+                cal_url = f"https://api.aladhan.com/v1/calendar/{yr}/{mo}"
+                resp = await client.get(
+                    cal_url,
+                    params={"latitude": lat, "longitude": lon, "method": 20},
+                )
+                if resp.status_code != 200:
+                    continue
+                payload = resp.json()
+                days_list = payload.get("data") if isinstance(payload, dict) else None
+                if not isinstance(days_list, list):
+                    continue
+                for day_item in days_list:
+                    if not isinstance(day_item, dict):
+                        continue
+                    greg_date = ((day_item.get("date") or {}).get("gregorian") or {}).get("date")
+                    if not greg_date or not re.match(r"^\d{2}-\d{2}-\d{4}$", str(greg_date)):
+                        continue
+                    dd, mm, yyyy = str(greg_date).split("-")
+                    iso_d = f"{yyyy}-{mm}-{dd}"
+                    norm = normalize_aladhan_timings(day_item.get("timings") or {})
+                    if not norm:
+                        continue
+                    tz_name = str(((day_item.get("meta") or {}).get("timezone")) or "Asia/Jakarta")
+                    parsed_entries[make_prayer_cache_key(iso_d, lat, lon)] = {
+                        "timings": norm,
+                        "timezone": tz_name,
+                        "fetched_at": now_iso,
+                    }
+    except Exception:
+        parsed_entries = {}
+
+    today_key = make_prayer_cache_key(target_date, lat, lon)
+    if today_key in parsed_entries:
+        await asyncio.to_thread(save_prayer_times_batch_db, parsed_entries)
+        today_entry = parsed_entries[today_key]
+        next_key = make_prayer_cache_key(next_str, lat, lon)
+        next_entry = parsed_entries.get(next_key)
+        tomorrow_subuh = (
+            next_entry["timings"]["subuh"]
+            if next_entry
+            else calculate_prayer_times_offline(next_obj, lat, lon)["timings"]["subuh"]
+        )
+        return {
+            "date": target_date,
+            "lat": float(lat),
+            "lon": float(lon),
+            "city": clean_city,
+            "method": "Kemenag RI",
+            "source": "aladhan_kemenag",
+            "timezone": today_entry["timezone"],
+            "timings": today_entry["timings"],
+            "tomorrow_subuh": tomorrow_subuh,
+            "fetched_at": today_entry["fetched_at"],
+        }
+
+    # Offline / blocked network astronomical fallback (always valid & accurate)
+    return build_offline_prayer_response(target_date, lat, lon, city=clean_city)
 
 
 @router.get("/api/detect-location")

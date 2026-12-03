@@ -14,6 +14,7 @@ import type {
   OnThisDayEntry,
   PartnerVisionData,
   PmoData,
+  PrayerTimesResponse,
   PrayersMap,
   ScheduleBlock,
   ScheduleData,
@@ -230,11 +231,25 @@ export const api = {
   getAnalytics: (range: AnalyticsRange = '30d') =>
     requestJson<AnalyticsResponse>(`/api/analytics?range=${encodeURIComponent(range)}`),
 
-  // Weather, Geolocation & Backup
+  // Weather, Geolocation, Prayer Times & Backup
   getWeather: (lat: number, lon: number) =>
     requestJson<{ temp_c: number; weather_description: string }>(
       `/api/weather?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
     ),
+  getPrayerTimes: (
+    lat: number,
+    lon: number,
+    opts?: { city?: string; date?: string; force?: boolean },
+  ) => {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lon: String(lon),
+    });
+    if (opts?.city) params.set('city', opts.city);
+    if (opts?.date) params.set('date', opts.date);
+    if (opts?.force) params.set('force', 'true');
+    return requestJson<PrayerTimesResponse>(`/api/prayer-times?${params.toString()}`);
+  },
   detectIpLocation: () => requestJson<IpDetectedLocation>('/api/detect-location'),
   reverseGeocode: (lat: number, lon: number) =>
     requestJson<{ kecamatan: string; city: string; location_name: string; source: string }>(

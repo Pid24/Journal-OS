@@ -516,3 +516,27 @@ export interface AnalyticsResponse {
   pillars_snapshot: AnalyticsPillarsSnapshot;
   insights: AnalyticsInsight[];
 }
+
+export interface PrayerTimingsMap {
+  imsak: string;
+  subuh: string;
+  terbit: string;
+  dhuha: string;
+  dzuhur: string;
+  ashar: string;
+  maghrib: string;
+  isya: string;
+}
+
+export interface PrayerTimesResponse {
+  date: string;
+  lat: number;
+  lon: number;
+  city: string;
+  method: string;
+  source: 'aladhan_kemenag' | 'cache' | 'offline_calc' | string;
+  timezone: string;
+  timings: PrayerTimingsMap;
+  tomorrow_subuh: string;
+  fetched_at: string;
+}

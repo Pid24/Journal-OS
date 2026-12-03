@@ -32,6 +32,7 @@ import type {
   JournalSummary,
   PartnerVisionData,
   PmoData,
+  PrayerTimesResponse,
   PrayersMap,
   ScheduleBlock,
   ScheduleData,
@@ -119,6 +120,10 @@ interface AppContextValue {
   forceGpsLocationRefresh: () => Promise<void>;
   useIpNetworkLocation: () => Promise<void>;
   selectManualLocation: (name: string, lat: number, lon: number) => Promise<void>;
+  prayerTimes: PrayerTimesResponse | null;
+  prayerReminderEnabled: boolean;
+  togglePrayerReminder: () => Promise<void>;
+  loadPrayerTimes: (lat?: number, lon?: number, city?: string, force?: boolean) => Promise<void>;
 
   // Stores
   journalArchive: JournalSummary[];
@@ -263,8 +268,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('✓ Kunci dibuka. Selamat datang kembali!');
   }, [showToast]);
 
-  // Location & Weather
+  // Location, Weather & Real-Time Prayer Times
   const [cachedLocation, setCachedLocation] = useState<CachedLocationMeta | null>(() => readCachedLocationRaw());
+  const cachedLocRef = useRef<CachedLocationMeta | null>(cachedLocation);
+  useEffect(() => {
+    cachedLocRef.current = cachedLocation;
+  }, [cachedLocation]);
+
+  const [prayerTimes, setPrayerTimes] = useState<PrayerTimesResponse | null>(null);
+  const prayerTimesSeqRef = useRef(0);
+  const lastNotifiedPrayerRef = useRef<string>('');
+  const [prayerReminderEnabled, setPrayerReminderEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('journal_prayer_reminder') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const loadPrayerTimes = useCallback(
+    async (lat?: number, lon?: number, city?: string, force = false) => {
+      const refLoc = cachedLocRef.current;
+      const targetLat = lat ?? refLoc?.lat ?? -6.4025;
+      const targetLon = lon ?? refLoc?.lon ?? 106.7942;
+      const targetCity = String(city ?? refLoc?.cityName ?? 'Depok').replace(/,\s*ID$/i, '').trim();
+      const seq = ++prayerTimesSeqRef.current;
+      try {
+        const res = await api.getPrayerTimes(targetLat, targetLon, {
+          city: targetCity,
+          date: getTodayDate(),
+          force,
+        });
+        if (seq === prayerTimesSeqRef.current && res?.timings) {
+          setPrayerTimes(res);
+        }
+      } catch {
+        // Keep last loaded prayerTimes gracefully if offline/transient error
+      }
+    },
+    [],
+  );
+
+  const togglePrayerReminder = useCallback(async () => {
+    const next = !prayerReminderEnabled;
+    if (next && typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+      try {
+        await Notification.requestPermission();
+      } catch {
+        // ignore permission prompt error
+      }
+    }
+    setPrayerReminderEnabled(next);
+    try {
+      localStorage.setItem('journal_prayer_reminder', next ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+    showToast(next ? '🔔 Pengingat waktu sholat diaktifkan!' : '🔕 Pengingat waktu sholat dimatikan.');
+  }, [prayerReminderEnabled, showToast]);
+
   const [liveWeatherString, setLiveWeatherString] = useState<string>(() => {
     const raw = readCachedLocationRaw();
     if (raw?.cityName) {
@@ -279,6 +341,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const fetchWeatherCoords = useCallback(
     async (lat: number, lon: number, locationName: string): Promise<boolean> => {
       const displayLoc = String(locationName).replace(/,\s*ID$/i, '').trim();
+      void loadPrayerTimes(lat, lon, displayLoc);
       try {
         const data = await api.getWeather(lat, lon);
         const temp = data.temp_c !== undefined ? `${data.temp_c}°C` : '-';
@@ -290,7 +353,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
     },
-    [],
+    [loadPrayerTimes],
   );
 
   const applyLocation = useCallback(
@@ -1542,9 +1605,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (cached.source === 'Manual' || Date.now() - (cached.updatedAt || 0) < ttl) {
         void fetchWeatherCoords(cached.lat, cached.lon, cached.cityName);
       } else {
+        void loadPrayerTimes(cached.lat, cached.lon, cached.cityName);
         void detectAndUpdateLocation(true);
       }
     } else {
+      void loadPrayerTimes(-6.4025, 106.7942, 'Depok');
       void detectAndUpdateLocation(true);
     }
 
@@ -1557,11 +1622,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         void loadSchedule();
         void loadCareerRoadmap();
         void loadIbadah(nowDay);
+        void loadPrayerTimes();
       }
     }, 5000);
     return () => window.clearInterval(dayTick);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Optional live adzan-time reminder check when user turns on pengingat
+  useEffect(() => {
+    if (!prayerReminderEnabled || !prayerTimes?.timings) return;
+    const checkAdzan = () => {
+      const nowDt = new Date();
+      const todayIso = getTodayDate();
+      if (prayerTimes.date !== todayIso) return;
+      const nowHHMM = `${String(nowDt.getHours()).padStart(2, '0')}:${String(nowDt.getMinutes()).padStart(2, '0')}`;
+      const isFri = nowDt.getDay() === 5;
+      const wajibEntries: Array<[string, string, string]> = [
+        ['subuh', 'Subuh', prayerTimes.timings.subuh],
+        ['dzuhur', isFri ? 'Jumat / Dzuhur' : 'Dzuhur', prayerTimes.timings.dzuhur],
+        ['ashar', 'Ashar', prayerTimes.timings.ashar],
+        ['maghrib', 'Maghrib', prayerTimes.timings.maghrib],
+        ['isya', 'Isya', prayerTimes.timings.isya],
+      ];
+      for (const [k, label, hhmm] of wajibEntries) {
+        if (hhmm === nowHHMM) {
+          const mark = `${todayIso}_${k}`;
+          if (lastNotifiedPrayerRef.current !== mark) {
+            lastNotifiedPrayerRef.current = mark;
+            playHapticSound('unlock');
+            showToast(`🕌 Waktu Sholat ${label} (${hhmm}) telah masuk!`);
+            if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+              try {
+                new Notification(`Waktu Sholat ${label} (${hhmm})`, {
+                  body: prayerTimes.city ? `Wilayah ${prayerTimes.city}` : 'Mari tunaikan sholat tepat waktu.',
+                });
+              } catch {
+                // ignore notification restrictions
+              }
+            }
+          }
+        }
+      }
+    };
+    checkAdzan();
+    const tmr = window.setInterval(checkAdzan, 10000);
+    return () => window.clearInterval(tmr);
+  }, [prayerReminderEnabled, prayerTimes, showToast]);
 
   // Global keyboard shortcuts (Cmd/Ctrl+S, Cmd/Ctrl+K, Escape)
   useEffect(() => {
@@ -1663,6 +1770,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     forceGpsLocationRefresh,
     useIpNetworkLocation,
     selectManualLocation,
+    prayerTimes,
+    prayerReminderEnabled,
+    togglePrayerReminder,
+    loadPrayerTimes,
     journalArchive,
     loadJournalArchive,
     ibadahState,
