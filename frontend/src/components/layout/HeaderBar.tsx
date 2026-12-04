@@ -1,9 +1,49 @@
 import React, { useRef, useState } from 'react';
 import { computePmoBreakdown, useNowMs } from '../../hooks/useLiveClock';
 import { useApp } from '../../state/AppContext';
-import { formatDateDisplay, formatDayLabel, getOffsetDate, getTodayDate, hijriDate } from '../../utils/date';
+import {
+  formatDateDisplay,
+  formatDayLabel,
+  formatLongDateDisplay,
+  getOffsetDate,
+  getTodayDate,
+  hijriDate,
+} from '../../utils/date';
 import { computeLivePrayerStatus, formatPrayerCountdownCompact } from '../../utils/prayerTimes';
 import { copyToClipboard } from '../../utils/sound';
+
+function formatCompactWeatherLabel(liveWeatherString: string, isDetectingLocation: boolean): string {
+  if (isDetectingLocation) return 'Mendeteksi...';
+  const raw = String(liveWeatherString || '').trim();
+  if (!raw) return 'Lokasi';
+
+  const dotIdx = raw.indexOf('•');
+  if (dotIdx === -1) {
+    return raw.toLowerCase().includes('memuat') ? 'Lokasi...' : raw;
+  }
+
+  const locRaw = raw.slice(0, dotIdx).trim();
+  const weatherRaw = raw.slice(dotIdx + 1).trim();
+  const shortLoc = locRaw.split(',')[0].trim() || locRaw;
+
+  const lowerWeather = weatherRaw.toLowerCase();
+  if (!weatherRaw || lowerWeather.includes('tidak tersedia') || lowerWeather.includes('memuat')) {
+    return shortLoc;
+  }
+
+  const tempOnly = weatherRaw.split('—')[0].trim();
+  return tempOnly ? `${shortLoc} • ${tempOnly}` : shortLoc;
+}
+
+function formatCompactPmoLabel(days: number, hours: number, minutes: number): string {
+  if (days > 0) {
+    return `${days}h ${String(hours).padStart(2, '0')}j`;
+  }
+  if (hours > 0) {
+    return `${hours}j ${String(minutes).padStart(2, '0')}m`;
+  }
+  return `${minutes}m`;
+}
 
 export const HeaderBar: React.FC = () => {
   const {
@@ -45,14 +85,20 @@ export const HeaderBar: React.FC = () => {
 
   const pmo = computePmoBreakdown(pmoData.clean_since, nowMs);
   const prayerLive = computeLivePrayerStatus(prayerTimes, nowMs);
-  const pmoHeaderLabel =
-    pmo.days > 0
-      ? `${pmo.days}h ${String(pmo.hours).padStart(2, '0')}j ${String(pmo.minutes).padStart(2, '0')}m ${String(pmo.seconds).padStart(2, '0')}d`
-      : `${String(pmo.hours).padStart(2, '0')}j ${String(pmo.minutes).padStart(2, '0')}m ${String(pmo.seconds).padStart(2, '0')}d`;
+  const pmoHeaderLabel = formatCompactPmoLabel(pmo.days, pmo.hours, pmo.minutes);
 
   const isJournal = currentView === 'journal';
   const shownDate = isJournal ? currentDate : getTodayDate();
+  const dayUpper = formatDayLabel(shownDate).split(' ')[0];
   const hijriStr = hijriDate(new Date(`${shownDate}T12:00:00`));
+  const longGregStr = formatLongDateDisplay(shownDate);
+  const compactWeatherLabel = formatCompactWeatherLabel(liveWeatherString, isDetectingLocation);
+
+  const syncLower = String(syncStatus || '').toLowerCase();
+  const isSyncWorking =
+    syncLower.includes('menyimpan') || syncLower.includes('mengunggah') || syncLower.includes('memuat');
+  const isSyncError = syncLower.includes('gagal');
+  const syncStateClass = isSyncError ? 'is-error' : isSyncWorking ? 'is-syncing' : 'is-idle';
 
   const toggleClockFormat = () => {
     const next = clockFormat === '24h' ? '12h' : '24h';
@@ -122,12 +168,14 @@ export const HeaderBar: React.FC = () => {
           <div
             className="header-date-pill"
             onClick={handleDatePillClick}
-            title={isJournal ? 'Klik untuk pilih tanggal Jurnal' : 'Tanggal Hari Ini'}
+            title={
+              isJournal
+                ? `${longGregStr} • ${hijriStr} — Klik untuk pilih tanggal Jurnal`
+                : `${longGregStr} • ${hijriStr}`
+            }
           >
-            <span className="header-day-tag">{formatDayLabel(shownDate)}</span>
+            <span className="header-day-tag">{dayUpper}</span>
             <span className="header-date">{formatDateDisplay(shownDate)}</span>
-            <span className="header-date-dot">•</span>
-            <span className="header-hijri">{hijriStr}</span>
             <input
               ref={dateInputRef}
               type="date"
@@ -159,52 +207,60 @@ export const HeaderBar: React.FC = () => {
           className={`weather-pill ${isDetectingLocation ? 'loading' : ''}`}
           id="header-weather-cell"
           onClick={openLocationModal}
-          title="Klik untuk cek sumber lokasi, deteksi ulang, atau ganti wilayah manual"
+          title={`${liveWeatherString || 'Lokasi & Cuaca'} — Klik untuk cek sumber lokasi, deteksi ulang, atau ganti wilayah manual`}
         >
           <span className="weather-icon">{isDetectingLocation ? '🛰️' : '📍'}</span>
-          <span id="weather-display">{isDetectingLocation ? 'Mendeteksi lokasi...' : liveWeatherString}</span>
+          <span id="weather-display">{compactWeatherLabel}</span>
         </div>
       </div>
 
       <div className="header-right">
-        <div className="sync-pill" id="sync-status" title="Status Sinkronisasi Otomatis">
-          <span className="sync-indicator" />
-          <span className="sync-text">{syncStatus}</span>
-        </div>
-
-        <div
-          id="digital-clock"
-          className="digital-clock-pill"
-          onClick={toggleClockFormat}
-          onDoubleClick={(e) => void handleCopyClock(e)}
-          title="Waktu Saat Ini • Klik untuk ubah format (24 Jam / 12 Jam) • Dobel klik untuk salin waktu"
-        >
-          <span className="digital-clock-dot" aria-hidden="true" />
-          <div className="digital-clock-display">
-            <span className="clock-num">{hoursStr}</span>
-            <span className="clock-colon">:</span>
-            <span className="clock-num">{minutes}</span>
-            <span className="clock-seconds-wrap">
-              <span className="clock-colon-sec">:</span>
-              <span className="clock-num clock-sec">{seconds}</span>
-            </span>
+        <div className="header-time-sync-pill">
+          <div
+            className={`sync-pill ${syncStateClass}`}
+            id="sync-status"
+            title={`Status Sinkronisasi: ${syncStatus}`}
+          >
+            <span className="sync-indicator" aria-hidden="true" />
+            <span className="sync-text">{syncStatus}</span>
           </div>
-          <span className="clock-format-badge">{badgeText}</span>
+
+          <div
+            id="digital-clock"
+            className="digital-clock-pill"
+            onClick={toggleClockFormat}
+            onDoubleClick={(e) => void handleCopyClock(e)}
+            title={`Waktu Saat Ini: ${hoursStr}:${minutes}:${seconds} ${badgeText} • Klik untuk ubah format (24 Jam / 12 Jam) • Dobel klik untuk salin`}
+          >
+            <div className="digital-clock-display">
+              <span className="clock-num">{hoursStr}</span>
+              <span className="clock-colon">:</span>
+              <span className="clock-num">{minutes}</span>
+            </div>
+            <span className="clock-format-badge">{badgeText}</span>
+          </div>
         </div>
 
         {prayerLive && (
           <div
             id="header-prayer-pill"
             className={`header-prayer-pill ${prayerLive.justEntered ? 'is-entered' : prayerLive.isUrgent ? 'is-urgent' : ''}`}
-            onClick={() => switchView('prayers', { sholatKey: prayerLive.nextTabKey })}
-            title={`Jadwal Sholat (${prayerTimes?.city || 'Lokal'} • ${prayerTimes?.method || 'Kemenag RI'}): ${prayerLive.nextLabel} ${prayerLive.nextTimeStr} • Klik untuk buka Doa & Ibadah`}
+            onClick={() =>
+              switchView('prayers', {
+                sholatKey: prayerLive.justEntered ? prayerLive.justEnteredLabel.toLowerCase() : prayerLive.nextTabKey,
+              })
+            }
+            title={`Jadwal Sholat (${prayerTimes?.city || 'Lokal'} • ${prayerTimes?.method || 'Kemenag RI'}): ${
+              prayerLive.justEntered
+                ? `Telah masuk waktu ${prayerLive.justEnteredLabel}`
+                : `${prayerLive.nextLabel} pukul ${prayerLive.nextTimeStr}`
+            } • Klik untuk buka Doa & Ibadah`}
           >
             <span className="header-prayer-icon" aria-hidden="true">🕌</span>
             <span className="header-prayer-name">
               {prayerLive.justEntered ? prayerLive.justEnteredLabel : prayerLive.nextLabel.replace(' (Besok)', '')}
             </span>
-            <span className="header-prayer-time">{prayerLive.nextTimeStr}</span>
-            <span className="header-prayer-cd">{formatPrayerCountdownCompact(prayerLive)}</span>
+            <span className="header-prayer-cd">{formatPrayerCountdownCompact(prayerLive, false)}</span>
           </div>
         )}
 
@@ -212,7 +268,7 @@ export const HeaderBar: React.FC = () => {
           id="header-pmo-pill"
           className="header-pmo-pill"
           onClick={() => switchView('health', { tab: 'pmo' })}
-          title="Bebas PMO Live • Klik untuk buka Tracker & Bantuan Darurat"
+          title={`Bebas PMO Live: ${pmo.days} hari ${pmo.hours} jam ${pmo.minutes} menit • Klik untuk buka Tracker & Bantuan Darurat`}
         >
           <span className="header-pmo-icon">⚔️</span>
           <span className="header-pmo-label">{pmoHeaderLabel}</span>

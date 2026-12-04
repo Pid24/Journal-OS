@@ -18,9 +18,9 @@ button:disabled {
   user-select: none;
 }
 
-/* Header single-line stability across tablet & laptop widths */
+/* Header single-line stability, compact calm styling & hover tooltips */
 #app-header {
-  gap: 8px;
+  gap: 10px;
 }
 
 .header-left,
@@ -37,6 +37,7 @@ button:disabled {
 
 .header-date-pill,
 .header-pmo-pill,
+.header-time-sync-pill,
 .digital-clock-pill,
 .sync-pill,
 .weather-pill {
@@ -44,29 +45,118 @@ button:disabled {
   flex-shrink: 0;
 }
 
+.header-date-pill {
+  height: 30px;
+  gap: 6px;
+  padding: 0 11px;
+  box-sizing: border-box;
+}
+
+.header-date-nav.is-static .header-date-pill:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-light);
+}
+
 .weather-pill {
+  height: 30px;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-@media (max-width: 1220px) {
-  .header-hijri,
-  .header-date-dot {
-    display: none;
-  }
-  .sync-pill .sync-text {
-    display: none;
+.header-time-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 6px 0 9px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-full);
+  box-sizing: border-box;
+  transition: all 0.15s ease;
+}
+
+.header-time-sync-pill:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-focus);
+}
+
+.header-time-sync-pill .sync-pill {
+  height: 20px;
+  padding: 0;
+  gap: 5px;
+}
+
+.header-time-sync-pill .sync-pill.is-idle .sync-text {
+  display: none;
+}
+
+.header-time-sync-pill .sync-pill.is-syncing,
+.header-time-sync-pill .sync-pill.is-error {
+  padding-right: 6px;
+  border-right: 1px solid var(--border-light);
+}
+
+.header-time-sync-pill .sync-pill.is-syncing .sync-indicator {
+  background: #f59e0b;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.75);
+  animation: digitalClockPulse 1s ease-in-out infinite;
+}
+
+.header-time-sync-pill .sync-pill.is-syncing .sync-text {
+  color: #f59e0b;
+  font-weight: 600;
+}
+
+.header-time-sync-pill .sync-pill.is-error .sync-indicator {
+  background: #ef4444;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.75);
+}
+
+.header-time-sync-pill .sync-pill.is-error .sync-text {
+  color: var(--danger, #f87171);
+  font-weight: 600;
+}
+
+.header-time-sync-pill .digital-clock-pill {
+  height: 100%;
+  padding: 0 3px 0 0;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  transform: none;
+}
+
+.header-time-sync-pill .digital-clock-pill:hover {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+
+.header-time-sync-pill .clock-colon {
+  animation: none;
+  margin: 0 1px;
+}
+
+@media (max-width: 1024px) {
+  .weather-pill {
+    max-width: 240px;
   }
 }
 
 @media (max-width: 960px) {
-  .clock-seconds-wrap {
-    display: none;
-  }
   .header-pmo-pill {
     padding: 0 8px;
     font-size: 0.72rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .header-time-sync-pill {
+    display: none;
   }
 }
 
@@ -2114,19 +2204,9 @@ button:disabled {
   color: #047857;
 }
 
-.header-prayer-time {
-  opacity: 0.78;
-  font-weight: 600;
-}
-
 .header-prayer-cd {
   font-variant-numeric: tabular-nums;
-}
-
-@media (max-width: 1180px) {
-  .header-prayer-time {
-    display: none;
-  }
+  opacity: 0.9;
 }
 
 @media (max-width: 980px) {

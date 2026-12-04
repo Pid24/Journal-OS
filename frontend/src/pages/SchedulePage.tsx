@@ -310,7 +310,9 @@ export const SchedulePage: React.FC = () => {
                         onClick={() => switchView('prayers', { sholatKey: prayerLive.nextTabKey })}
                         title="Lihat jadwal lengkap & panduan doa"
                       >
-                        {prayerLive.nextLabel.replace(' (Besok)', '')} {formatPrayerCountdownCompact(prayerLive)}
+                        {prayerLive.justEntered
+                          ? `Masuk ${prayerLive.justEnteredLabel}!`
+                          : `${prayerLive.nextLabel.replace(' (Besok)', '')} ${formatPrayerCountdownCompact(prayerLive)}`}
                       </button>
                     </div>
                   )}

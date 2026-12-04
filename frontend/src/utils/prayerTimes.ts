@@ -176,17 +176,19 @@ export function computeLivePrayerStatus(
   };
 }
 
-export function formatPrayerCountdownCompact(status: LivePrayerStatus): string {
+export function formatPrayerCountdownCompact(status: LivePrayerStatus, includeSeconds = true): string {
   if (status.justEntered) {
-    return `Masuk ${status.justEnteredLabel}!`;
+    return 'Masuk!';
   }
   if (status.hours > 0) {
     return `-${status.hours}j ${String(status.minutes).padStart(2, '0')}m`;
   }
   if (status.minutes > 0) {
-    return `-${status.minutes}m ${String(status.seconds).padStart(2, '0')}d`;
+    return includeSeconds
+      ? `-${status.minutes}m ${String(status.seconds).padStart(2, '0')}d`
+      : `-${status.minutes}m`;
   }
-  return `-${status.seconds}d`;
+  return includeSeconds ? `-${status.seconds}d` : '< 1m';
 }
 
 export function formatPrayerCountdownClock(status: LivePrayerStatus): string {
