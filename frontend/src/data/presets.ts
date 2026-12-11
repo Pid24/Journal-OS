@@ -86,12 +86,15 @@ export interface SyncLinkMeta {
 export const SCH_SYNC_LINKS: Record<string, SyncLinkMeta> = {
   sch_subuh: { type: 'ibadah', prayers: ['subuh'], label: 'Ibadah Subuh' },
   sch_dzuhur: { type: 'ibadah', prayers: ['dzuhur'], fridaySunnah: 'jumat', label: 'Ibadah Dzuhur' },
+  sch_dzuhur_senin: { type: 'ibadah', prayers: ['dzuhur'], label: 'Ibadah Dzuhur' },
+  sch_dzuhur_sabtu: { type: 'ibadah', prayers: ['dzuhur'], label: 'Ibadah Dzuhur' },
   sch_ashar: { type: 'ibadah', prayers: ['ashar'], label: 'Ibadah Ashar' },
   sch_maghrib: { type: 'ibadah', prayers: ['maghrib'], label: 'Ibadah Maghrib' },
   sch_isya: { type: 'ibadah', prayers: ['isya'], label: 'Ibadah Isya' },
   sch_cpns_pagi: { type: 'career', targets: ['dt_cpns'], label: 'Target CPNS' },
   sch_tryout_minggu: { type: 'career', targets: ['dt_cpns'], label: 'Target CPNS' },
   sch_qa_coding: { type: 'career', targets: ['dt_qa', 'dt_dev'], label: 'Target QA & Dev' },
+  sch_qa_coding_sabtu: { type: 'career', targets: ['dt_qa', 'dt_dev'], label: 'Target QA & Dev' },
 };
 
 export const SCH_CATEGORY_META: Record<string, { label: string; cls: string }> = {

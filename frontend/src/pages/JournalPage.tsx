@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { MOOD_LABELS } from '../data/presets';
 import { useApp } from '../state/AppContext';
 import type { JournalEntry, JournalSummary, OnThisDayEntry } from '../types/models';
+import { JOURNAL_COMPASS_PROMPTS, type JournalCompassPrompt } from '../utils/compassHelpers';
 import {
   formatDateDisplay,
   formatFriendlyDate,
@@ -522,6 +523,24 @@ export const JournalPage: React.FC = () => {
       setSyncStatus('Gagal link');
       showToast('⚠️ Gagal memuat pratinjau link');
     }
+  };
+
+  const insertCompassPrompt = (item: JournalCompassPrompt) => {
+    if (!bodyRef.current) return;
+    const html = `<p><strong>${escapeHTML(item.heading)}</strong><br/><em>${escapeHTML(item.prompt)}</em></p><p><br/></p>`;
+    bodyRef.current.focus();
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !bodyRef.current.contains(sel.anchorNode)) {
+      const range = document.createRange();
+      range.selectNodeContents(bodyRef.current);
+      range.collapse(false);
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
+    document.execCommand('insertHTML', false, html);
+    updateBodyStats();
+    scheduleSave();
+    showToast(`🧭 Prompt "${item.label}" disisipkan`);
   };
 
   const visibleArchive = searchResults !== null ? searchResults : journalArchive;
@@ -1117,6 +1136,20 @@ export const JournalPage: React.FC = () => {
               </div>
 
               <div className="block-card-content">
+                <div className="journal-compass-prompts-bar">
+                  <span className="journal-compass-label">🧭 Prompt Kompas Diri:</span>
+                  {JOURNAL_COMPASS_PROMPTS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="btn-subtle-pill"
+                      onClick={() => insertCompassPrompt(p)}
+                      title={p.prompt}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
                 <div
                   ref={bodyRef}
                   id="journal-body"

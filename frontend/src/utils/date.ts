@@ -49,6 +49,17 @@ export function getOffsetDate(baseDateStr: string, daysOffset: number): string {
   return formatLocalYYYYMMDD(d);
 }
 
+/** Return ISO week key 'YYYY-Www' (Monday-to-Sunday) matching Python date.isocalendar(). */
+export function getIsoWeekKey(dateStr?: string): string {
+  const dt = parseLocalYYYYMMDD(dateStr || getTodayDate());
+  const tmp = new Date(Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()));
+  const dayNum = tmp.getUTCDay() || 7;
+  tmp.setUTCDate(tmp.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((tmp.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${tmp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
 export function formatDateDisplay(dateStr: string): string {
   const [year, month, day] = dateStr.split('-');
   return `${parseInt(day, 10)} ${MONTH_NAMES_SHORT[parseInt(month, 10) - 1]} ${year}`;

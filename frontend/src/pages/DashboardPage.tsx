@@ -2,11 +2,12 @@ import React, { useMemo, useState } from 'react';
 import { WAJIB_PRAYERS } from '../data/presets';
 import { useNowMs } from '../hooks/useLiveClock';
 import { useApp } from '../state/AppContext';
-import type { TaskPriority } from '../types/models';
+import type { TaskFilterMode, TaskType } from '../types/models';
 import { getCareerDailyStats, getCareerDailyStreakAndWeek } from '../utils/careerHelpers';
 import {
   formatFriendlyDate,
   formatLongDateDisplay,
+  getIsoWeekKey,
   getNowHHMM,
   getTodayDate,
   getYesterdayDate,
@@ -14,6 +15,13 @@ import {
 } from '../utils/date';
 import { computeLivePrayerStatus, formatPrayerCountdownClock } from '../utils/prayerTimes';
 import { getScheduleDayStats } from '../utils/scheduleHelpers';
+import {
+  buildSelfCompassAiContext,
+  COMPASS_MODE_LIST,
+  COMPASS_MODE_MAP,
+} from '../utils/compassHelpers';
+import { copyToClipboard } from '../utils/sound';
+import { getTasksForSwitcher, TASK_SWITCHER_FILTERS, TASK_TYPE_META } from '../utils/taskHelpers';
 import { IbadahChecklist } from '../components/shared/IbadahChecklist';
 
 export const DashboardPage: React.FC = () => {
@@ -32,14 +40,23 @@ export const DashboardPage: React.FC = () => {
     toggleHealthActionItem,
     journalArchive,
     prayerTimes,
+    selfCompass,
+    setCompassMode,
+    addSacralCheck,
+    pmoData,
+    showToast,
   } = useApp();
 
   const [quickTaskText, setQuickTaskText] = useState('');
-  const [quickTaskPrio, setQuickTaskPrio] = useState<TaskPriority>('P1');
+  const [quickTaskType, setQuickTaskType] = useState<TaskType>('daily');
+  const [taskFilter, setTaskFilter] = useState<TaskFilterMode>('all');
+  const [sacralInput, setSacralInput] = useState('');
+  const [sacralSaving, setSacralSaving] = useState(false);
   const nowMs = useNowMs(1000);
   const prayerLive = computeLivePrayerStatus(prayerTimes, nowMs);
 
   const today = getTodayDate();
+  const currentWeekKey = getIsoWeekKey(today);
   const hour = new Date().getHours();
   let greeting = 'Selamat Malam';
   if (hour >= 4 && hour < 11) greeting = 'Selamat Pagi';
@@ -58,7 +75,7 @@ export const DashboardPage: React.FC = () => {
     (schedule?.free_time_notes || '')
       .split('\n')
       .map((s) => s.trim())
-      .find(Boolean) || 'Baca buku / cicil tugas bermanfaat';
+      .find(Boolean) || 'Baca buku / istirahat bermanfaat';
   const isBedtime = !nextBlock && nowHHMM >= '21:45';
 
   // Ibadah stats
@@ -66,12 +83,10 @@ export const DashboardPage: React.FC = () => {
   const ibadahPct = Math.round((completedWajib / WAJIB_PRAYERS.length) * 100);
 
   // Tasks stats
-  const activeTasks = useMemo(() => {
-    const order: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
-    return tasks
-      .filter((t) => !t.completed)
-      .sort((a, b) => (order[a.priority] ?? 3) - (order[b.priority] ?? 3));
-  }, [tasks]);
+  const taskSwitchView = useMemo(
+    () => getTasksForSwitcher(tasks, taskFilter, today, currentWeekKey),
+    [currentWeekKey, taskFilter, tasks, today],
+  );
 
   // Career daily stats
   const careerStats = getCareerDailyStats(careerRoadmap, today);
@@ -96,8 +111,15 @@ export const DashboardPage: React.FC = () => {
   const clampedMood = lastJournal ? Math.max(0, Math.min(5, Math.round(lastJournal.mood || 0))) : 0;
 
   const handleQuickTask = () => {
-    if (addTask(quickTaskText, quickTaskPrio, 'Tugas baru berhasil ditambahkan')) {
+    if (addTask(quickTaskText, quickTaskType, 'Tugas baru berhasil ditambahkan')) {
       setQuickTaskText('');
+    }
+  };
+
+  const handleTaskFilterChange = (nextFilter: TaskFilterMode) => {
+    setTaskFilter(nextFilter);
+    if (nextFilter !== 'all') {
+      setQuickTaskType(nextFilter);
     }
   };
 
@@ -282,11 +304,26 @@ export const DashboardPage: React.FC = () => {
               <div className="dash-card-title-group">
                 <span className="dash-card-icon">📋</span>
                 <div>
-                  <h3 className="dash-card-title">Tugas &amp; Prioritas</h3>
-                  <span className="dash-card-sub">To-Do List Aktif Hari Ini</span>
+                  <h3 className="dash-card-title">Tugas</h3>
+                  <span className="dash-card-sub">Harian, Mingguan &amp; Sekali Kelar</span>
                 </div>
               </div>
-              <span className="dash-card-counter-badge">{activeTasks.length} tugas</span>
+              <span className="dash-card-counter-badge">{taskSwitchView.pendingCount} belum beres</span>
+            </div>
+
+            <div className="task-switcher-bar" role="tablist" aria-label="Filter tipe tugas">
+              {TASK_SWITCHER_FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={taskFilter === f.key}
+                  className={`task-switcher-pill ${taskFilter === f.key ? 'active' : ''}`}
+                  onClick={() => handleTaskFilterChange(f.key)}
+                >
+                  {f.label}
+                </button>
+              ))}
             </div>
 
             <div className="dash-task-quick-add">
@@ -299,12 +336,13 @@ export const DashboardPage: React.FC = () => {
               />
               <select
                 className="priority-select"
-                value={quickTaskPrio}
-                onChange={(e) => setQuickTaskPrio(e.target.value as TaskPriority)}
+                value={quickTaskType}
+                onChange={(e) => setQuickTaskType(e.target.value as TaskType)}
+                aria-label="Tipe tugas"
               >
-                <option value="P0">P0</option>
-                <option value="P1">P1</option>
-                <option value="P2">P2</option>
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="once">Sekali</option>
               </select>
               <button type="button" className="btn-primary" onClick={handleQuickTask}>
                 + Tambah
@@ -312,32 +350,33 @@ export const DashboardPage: React.FC = () => {
             </div>
 
             <div className="dash-tasks-mini-list">
-              {activeTasks.length === 0 ? (
+              {taskSwitchView.items.length === 0 ? (
                 <div style={{ padding: '14px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                  Semua tugas beres! 🎉
+                  {taskFilter === 'all' ? 'Semua tugas beres! 🎉' : `Belum ada tugas ${TASK_TYPE_META[taskFilter].shortLabel.toLowerCase()}.`}
                 </div>
               ) : (
-                activeTasks.slice(0, 5).map((t) => (
-                  <div key={t.id} className="dash-mini-task-item">
-                    <div
-                      className={`dash-mini-task-checkbox ${t.completed ? 'checked' : ''}`}
-                      onClick={() => toggleTask(t.id)}
-                    >
-                      {t.completed ? '✓' : ''}
+                taskSwitchView.items.slice(0, 6).map((t) => {
+                  const meta = TASK_TYPE_META[t.task_type];
+                  return (
+                    <div key={t.id} className={`dash-mini-task-item ${t.completed ? 'is-done' : ''}`}>
+                      <div
+                        className={`dash-mini-task-checkbox ${t.completed ? 'checked' : ''}`}
+                        onClick={() => toggleTask(t.id)}
+                      >
+                        {t.completed ? '✓' : ''}
+                      </div>
+                      <span className={`task-type-pill ${meta.badgeCls}`}>{meta.shortLabel}</span>
+                      <span className="dash-mini-task-title" title={t.text}>
+                        {t.text}
+                      </span>
                     </div>
-                    <span className={`task-badge-pill ${t.priority}`} style={{ padding: '1px 6px', fontSize: '0.68rem' }}>
-                      {t.priority}
-                    </span>
-                    <span className="dash-mini-task-title" title={t.text}>
-                      {t.text}
-                    </span>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 
             <div className="dash-card-footer-action" onClick={() => switchView('bank')}>
-              <span>Buka Bank Task (Riwayat Selesai)</span>
+              <span>Buka Halaman Tugas &amp; Bank Task</span>
               <span className="footer-arrow">→</span>
             </div>
           </div>
@@ -580,6 +619,134 @@ export const DashboardPage: React.FC = () => {
               <span className="footer-arrow">→</span>
             </div>
           </div>
+
+          {/* Card 5: Kompas Diri & Sacral Check */}
+          {selfCompass && (
+            <div className="dash-quad-card dash-card-wide dash-compass-card">
+              <div className="dash-card-header" style={{ gap: '12px', flexWrap: 'wrap' }}>
+                <div className="dash-card-title-group">
+                  <span className="dash-card-icon">🧭</span>
+                  <div>
+                    <h3 className="dash-card-title">Kompas Diri — {selfCompass.human_design.type} {selfCompass.human_design.profile.split(' ')[0]}</h3>
+                    <span className="dash-card-sub">
+                      Double 7 • Gui Water • Sacral Authority &amp; Penawar Split Definition
+                    </span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn-subtle-pill"
+                    onClick={() => {
+                      const txt = buildSelfCompassAiContext({
+                        compass: selfCompass,
+                        pmoData,
+                        ibadahState,
+                        schedule,
+                        careerRoadmap,
+                        tasks,
+                        latestJournal: lastJournal,
+                      });
+                      void copyToClipboard(txt).then((ok) =>
+                        showToast(ok ? '🤖 Konteks Diri + Kondisi Hari Ini disalin!' : '⚠️ Gagal menyalin teks.'),
+                      );
+                    }}
+                    title="Salin profil + kondisi Journal OS hari ini untuk ditempel ke AI"
+                  >
+                    🤖 Salin Konteks AI
+                  </button>
+                  <span className="dash-card-counter-badge">
+                    {selfCompass.sacral_checks.length} Sacral Log
+                  </span>
+                </div>
+              </div>
+
+              <div className="compass-mode-pills">
+                {COMPASS_MODE_LIST.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`compass-mode-pill is-sm ${m.toneCls} ${selfCompass.current_mode === m.id ? 'active' : ''}`}
+                    onClick={() => void setCompassMode(m.id)}
+                  >
+                    <span>{m.icon}</span>
+                    <span>{m.shortLabel}</span>
+                  </button>
+                ))}
+              </div>
+
+              {(() => {
+                const activeMode = COMPASS_MODE_MAP[selfCompass.current_mode] || COMPASS_MODE_MAP.flow;
+                return (
+                  <div className={`dash-compass-advice ${activeMode.toneCls}`}>
+                    <div className="dash-compass-advice-text">
+                      <strong>{activeMode.icon} {activeMode.title}:</strong> {activeMode.immediateAction}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-subtle-pill"
+                      style={{ flexShrink: 0 }}
+                      onClick={() => switchView(activeMode.targetView)}
+                    >
+                      {activeMode.targetLabel}
+                    </button>
+                  </div>
+                );
+              })()}
+
+              <div className="dash-sacral-quick-row">
+                <input
+                  type="text"
+                  className="modern-input"
+                  placeholder="Tes insting Sacral (cth: Lamar QA PT X / Kerjakan proyek Y)..."
+                  value={sacralInput}
+                  onChange={(e) => setSacralInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && sacralInput.trim() && !sacralSaving) {
+                      setSacralSaving(true);
+                      void addSacralCheck(sacralInput, 'gas').finally(() => {
+                        setSacralInput('');
+                        setSacralSaving(false);
+                      });
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn-sacral-gas is-compact"
+                  disabled={sacralSaving}
+                  onClick={() => {
+                    if (sacralSaving) return;
+                    setSacralSaving(true);
+                    void addSacralCheck(sacralInput, 'gas').then((ok) => {
+                      if (ok) setSacralInput('');
+                    }).finally(() => setSacralSaving(false));
+                  }}
+                >
+                  🔥 Gas
+                </button>
+                <button
+                  type="button"
+                  className="btn-sacral-berat is-compact"
+                  disabled={sacralSaving}
+                  onClick={() => {
+                    if (sacralSaving) return;
+                    setSacralSaving(true);
+                    void addSacralCheck(sacralInput, 'berat').then((ok) => {
+                      if (ok) setSacralInput('');
+                    }).finally(() => setSacralSaving(false));
+                  }}
+                >
+                  🧱 Berat
+                </button>
+              </div>
+
+              <div className="dash-card-footer-action" onClick={() => switchView('compass')}>
+                <span>Buka Blueprint 7 Sistem, Human Design &amp; Shadow Protocol</span>
+                <span className="footer-arrow">→</span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

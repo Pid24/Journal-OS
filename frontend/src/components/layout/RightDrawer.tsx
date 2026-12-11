@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { WAJIB_PRAYERS } from '../../data/presets';
 import { useApp } from '../../state/AppContext';
-import type { TaskPriority } from '../../types/models';
+import type { TaskFilterMode, TaskType } from '../../types/models';
+import { getIsoWeekKey, getTodayDate } from '../../utils/date';
+import { getTasksForSwitcher, TASK_SWITCHER_FILTERS, TASK_TYPE_META } from '../../utils/taskHelpers';
 import { IbadahChecklist } from '../shared/IbadahChecklist';
 
 export const RightDrawer: React.FC = () => {
@@ -17,7 +19,11 @@ export const RightDrawer: React.FC = () => {
   } = useApp();
 
   const [newTaskText, setNewTaskText] = useState('');
-  const [newTaskPrio, setNewTaskPrio] = useState<TaskPriority>('P1');
+  const [newTaskType, setNewTaskType] = useState<TaskType>('daily');
+  const [taskFilter, setTaskFilter] = useState<TaskFilterMode>('all');
+
+  const today = getTodayDate();
+  const currentWeek = getIsoWeekKey(today);
 
   const wajibCount = useMemo(
     () => WAJIB_PRAYERS.filter((k) => !!ibadahState.sholat_wajib[k]).length,
@@ -25,18 +31,21 @@ export const RightDrawer: React.FC = () => {
   );
   const wajibPct = Math.round((wajibCount / WAJIB_PRAYERS.length) * 100);
 
-  const activeTasks = useMemo(() => {
-    const order: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
-    return tasks
-      .filter((t) => !t.completed)
-      .sort((a, b) => (order[a.priority] ?? 3) - (order[b.priority] ?? 3));
-  }, [tasks]);
-
-  const bankCount = useMemo(() => tasks.filter((t) => t.completed).length, [tasks]);
+  const taskSwitchView = useMemo(
+    () => getTasksForSwitcher(tasks, taskFilter, today, currentWeek),
+    [currentWeek, taskFilter, tasks, today],
+  );
 
   const handleAdd = () => {
-    if (addTask(newTaskText, newTaskPrio)) {
+    if (addTask(newTaskText, newTaskType)) {
       setNewTaskText('');
+    }
+  };
+
+  const handleFilterChange = (nextFilter: TaskFilterMode) => {
+    setTaskFilter(nextFilter);
+    if (nextFilter !== 'all') {
+      setNewTaskType(nextFilter);
     }
   };
 
@@ -91,7 +100,7 @@ export const RightDrawer: React.FC = () => {
           <div className="module-header">
             <div className="module-title-group">
               <span className="module-icon">📋</span>
-              <span className="module-title">Tugas &amp; Prioritas</span>
+              <span className="module-title">Tugas</span>
             </div>
             <div className="module-header-actions">
               <button
@@ -101,12 +110,27 @@ export const RightDrawer: React.FC = () => {
                 title="Buka Bank Task (Riwayat Tugas Selesai)"
               >
                 <span>🏦 Bank</span>
-                <span className="bank-task-badge">{bankCount}</span>
+                <span className="bank-task-badge">{taskSwitchView.bankCount}</span>
               </button>
-              <span className="module-badge" title="Tugas aktif belum selesai">
-                {activeTasks.length}
+              <span className="module-badge" title="Tugas belum selesai">
+                {taskSwitchView.pendingCount}
               </span>
             </div>
+          </div>
+
+          <div className="task-switcher-bar is-compact" role="tablist" aria-label="Filter tipe tugas">
+            {TASK_SWITCHER_FILTERS.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                role="tab"
+                aria-selected={taskFilter === f.key}
+                className={`task-switcher-pill ${taskFilter === f.key ? 'active' : ''}`}
+                onClick={() => handleFilterChange(f.key)}
+              >
+                {f.label}
+              </button>
+            ))}
           </div>
 
           <div className="task-add-container">
@@ -121,12 +145,13 @@ export const RightDrawer: React.FC = () => {
             <div className="task-add-controls">
               <select
                 className="priority-select"
-                value={newTaskPrio}
-                onChange={(e) => setNewTaskPrio(e.target.value as TaskPriority)}
+                value={newTaskType}
+                onChange={(e) => setNewTaskType(e.target.value as TaskType)}
+                aria-label="Tipe tugas"
               >
-                <option value="P0">P0 Urgent</option>
-                <option value="P1">P1 Penting</option>
-                <option value="P2">P2 Normal</option>
+                <option value="daily">☀️ Harian (Daily)</option>
+                <option value="weekly">📆 Mingguan (Weekly)</option>
+                <option value="once">🎯 Sekali Kelar</option>
               </select>
               <button type="button" className="btn-primary" onClick={handleAdd}>
                 + Tambah
@@ -135,8 +160,8 @@ export const RightDrawer: React.FC = () => {
           </div>
 
           <div className="tasks-scroll">
-            {activeTasks.length === 0 ? (
-              bankCount > 0 ? (
+            {taskSwitchView.items.length === 0 ? (
+              taskSwitchView.bankCount > 0 && taskFilter === 'all' ? (
                 <div className="onthisday-empty">
                   Semua tugas beres! 🎉
                   <br />
@@ -144,22 +169,25 @@ export const RightDrawer: React.FC = () => {
                     style={{ fontSize: '0.75rem', color: 'var(--accent-primary)', cursor: 'pointer', fontWeight: 600 }}
                     onClick={() => switchView('bank', { tab: 'archive' })}
                   >
-                    Lihat {bankCount} tugas di Bank Task →
+                    Lihat {taskSwitchView.bankCount} tugas di Bank Task →
                   </span>
                 </div>
               ) : (
-                <div className="onthisday-empty">Belum ada tugas</div>
+                <div className="onthisday-empty">
+                  {taskFilter === 'all'
+                    ? 'Semua tugas beres! 🎉'
+                    : `Belum ada tugas ${TASK_TYPE_META[taskFilter].shortLabel.toLowerCase()}`}
+                </div>
               )
             ) : (
-              activeTasks.map((task) => {
-                const badgeText =
-                  task.priority === 'P0' ? 'P0 Urgent' : task.priority === 'P1' ? 'P1 Penting' : 'P2 Normal';
+              taskSwitchView.items.map((task) => {
+                const meta = TASK_TYPE_META[task.task_type];
                 return (
-                  <div key={task.id} className="task-item">
+                  <div key={task.id} className={`task-item ${task.completed ? 'completed' : ''}`}>
                     <div className="task-checkbox-wrapper" onClick={() => toggleTask(task.id)}>
-                      <div className="modern-checkbox" />
+                      <div className={`modern-checkbox ${task.completed ? 'checked' : ''}`} />
                     </div>
-                    <span className={`task-badge-pill ${task.priority}`}>{badgeText}</span>
+                    <span className={`task-type-pill ${meta.badgeCls}`}>{meta.shortLabel}</span>
                     <span className="task-text">{task.text}</span>
                     <button
                       type="button"

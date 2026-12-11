@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../state/AppContext';
-import type { TaskPriority } from '../types/models';
-import { formatCompletionMeta, isCompletedToday } from '../utils/date';
+import type { TaskItem, TaskType } from '../types/models';
+import { formatCompletionMeta, getIsoWeekKey, getTodayDate, isCompletedToday } from '../utils/date';
+import { partitionTasks, TASK_TYPE_META, TASK_TYPE_ORDER } from '../utils/taskHelpers';
 import { highlightQueryParts } from '../utils/text';
 
 export const TasksPage: React.FC = () => {
@@ -10,6 +11,7 @@ export const TasksPage: React.FC = () => {
     tasksSubTab,
     setTasksSubTab,
     addTask,
+    updateTask,
     toggleTask,
     deleteTask,
     restoreBankTask,
@@ -18,39 +20,86 @@ export const TasksPage: React.FC = () => {
   } = useApp();
 
   const [newText, setNewText] = useState('');
-  const [newPrio, setNewPrio] = useState<TaskPriority>('P1');
-  const [bankFilter, setBankFilter] = useState<'all' | 'today' | 'P0' | 'P1' | 'P2'>('all');
+  const [newType, setNewType] = useState<TaskType>('daily');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
+  const [editType, setEditType] = useState<TaskType>('once');
+  const [bankFilter, setBankFilter] = useState<'all' | 'today'>('all');
   const [bankSearch, setBankSearch] = useState('');
 
-  const activeTasks = useMemo(() => {
-    const order: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
-    return tasks
-      .filter((t) => !t.completed)
-      .sort((a, b) => (order[a.priority] ?? 3) - (order[b.priority] ?? 3));
-  }, [tasks]);
+  const today = getTodayDate();
+  const currentWeek = getIsoWeekKey(today);
 
-  const completedTasks = useMemo(() => tasks.filter((t) => t.completed), [tasks]);
+  const { daily, weekly, onceActive, bankCompleted, pendingTotalCount } = useMemo(
+    () => partitionTasks(tasks, today, currentWeek),
+    [currentWeek, tasks, today],
+  );
 
   const filteredBank = useMemo(() => {
-    let list = [...completedTasks].sort((a, b) => {
+    let list = [...bankCompleted].sort((a, b) => {
       const da = a.completed_at ? new Date(a.completed_at).getTime() : 0;
       const db = b.completed_at ? new Date(b.completed_at).getTime() : 0;
       return db - da;
     });
-    if (bankFilter === 'today') list = list.filter((t) => isCompletedToday(t.completed_at));
-    else if (bankFilter !== 'all') list = list.filter((t) => t.priority === bankFilter);
+    if (bankFilter === 'today') {
+      list = list.filter((t) => isCompletedToday(t.completed_at));
+    }
     if (bankSearch.trim()) {
       const q = bankSearch.trim().toLowerCase();
       list = list.filter((t) => (t.text || '').toLowerCase().includes(q));
     }
     return list;
-  }, [bankFilter, bankSearch, completedTasks]);
+  }, [bankCompleted, bankFilter, bankSearch]);
 
   const handleAddActive = () => {
-    if (addTask(newText, newPrio, '✓ Tugas baru ditambahkan')) {
+    if (addTask(newText, newType, '✓ Tugas baru ditambahkan')) {
       setNewText('');
     }
   };
+
+  const startEditing = (task: TaskItem) => {
+    setEditingId(task.id);
+    setEditText(task.text);
+    setEditType(task.task_type);
+  };
+
+  const cancelEditing = () => {
+    setEditingId(null);
+    setEditText('');
+  };
+
+  const saveEditing = (id: string) => {
+    if (updateTask(id, { text: editText, task_type: editType })) {
+      setEditingId(null);
+      setEditText('');
+    }
+  };
+
+  const sections: Array<{
+    type: TaskType;
+    items: TaskItem[];
+    badgeLabel: string;
+    emptyText: string;
+  }> = [
+    {
+      type: 'daily',
+      items: daily,
+      badgeLabel: `${daily.filter((t) => t.completed).length}/${daily.length} hari ini`,
+      emptyText: 'Belum ada tugas harian. Tambahkan rutinitas harianmu di kotak atas.',
+    },
+    {
+      type: 'weekly',
+      items: weekly,
+      badgeLabel: `${weekly.filter((t) => t.completed).length}/${weekly.length} minggu ini`,
+      emptyText: 'Belum ada tugas mingguan (mis. bereskan debu kamar, ganti sprei).',
+    },
+    {
+      type: 'once',
+      items: onceActive,
+      badgeLabel: `${onceActive.length} tersisa`,
+      emptyText: 'Semua tugas sekali kelar beres! 🎉',
+    },
+  ];
 
   return (
     <div id="view-bank" className="app-view">
@@ -58,23 +107,23 @@ export const TasksPage: React.FC = () => {
         <div className="page-header">
           <div className="page-title-group">
             <div className="page-title-row">
-              <span className="page-title-icon">🏦</span>
+              <span className="page-title-icon">📋</span>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                   <h1 className="page-title">Tugas &amp; Bank Task</h1>
                   <span className="bank-page-badge">
-                    {activeTasks.length} Aktif • {completedTasks.length} Selesai
+                    {pendingTotalCount} Belum Beres • {bankCompleted.length} Bank
                   </span>
                 </div>
                 <p className="page-subtitle">
-                  Kelola daftar tugas aktif harian dan arsip pencapaian tugas yang telah selesai
+                  Kelola tugas rutin harian (reset 00:00 WIB), mingguan (reset Senin), dan tugas sekali kelar
                 </p>
               </div>
             </div>
           </div>
 
           <div className="page-header-actions">
-            {tasksSubTab === 'archive' && completedTasks.length > 0 && (
+            {tasksSubTab === 'archive' && bankCompleted.length > 0 && (
               <button
                 type="button"
                 className="btn-clear-bank"
@@ -93,76 +142,160 @@ export const TasksPage: React.FC = () => {
             className={`health-subnav-btn ${tasksSubTab === 'active' ? 'active' : ''}`}
             onClick={() => setTasksSubTab('active')}
           >
-            <span>📋 Tugas Aktif</span>
+            <span>📋 Tugas</span>
           </button>
           <button
             type="button"
             className={`health-subnav-btn ${tasksSubTab === 'archive' ? 'active' : ''}`}
             onClick={() => setTasksSubTab('archive')}
           >
-            <span>🏦 Riwayat Selesai (Bank)</span>
+            <span>🏦 Bank Task ({bankCompleted.length})</span>
           </button>
         </div>
 
         {tasksSubTab === 'active' ? (
           <div className="comics-tab-pane">
-            <div className="dash-task-quick-add" style={{ marginBottom: '16px' }}>
+            <div className="dash-task-quick-add task-page-add-bar">
               <input
                 type="text"
-                placeholder="Tambah tugas aktif baru (P0 / P1 / P2)..."
+                placeholder="Tambah tugas baru (Harian / Mingguan / Sekali Kelar)..."
                 value={newText}
                 onChange={(e) => setNewText(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleAddActive()}
               />
               <select
                 className="priority-select"
-                value={newPrio}
-                onChange={(e) => setNewPrio(e.target.value as TaskPriority)}
+                value={newType}
+                onChange={(e) => setNewType(e.target.value as TaskType)}
+                aria-label="Pilih tipe tugas"
               >
-                <option value="P0">P0 Urgent</option>
-                <option value="P1">P1 Penting</option>
-                <option value="P2">P2 Normal</option>
+                {TASK_TYPE_ORDER.map((tt) => (
+                  <option key={tt} value={tt}>
+                    {TASK_TYPE_META[tt].icon} {TASK_TYPE_META[tt].label}
+                  </option>
+                ))}
               </select>
               <button type="button" className="btn-primary" onClick={handleAddActive}>
                 + Tambah
               </button>
             </div>
 
-            <div className="bank-task-list">
-              {activeTasks.length === 0 ? (
-                <div className="bank-empty-state">
-                  <div className="bank-empty-title">Semua tugas aktif beres! 🎉</div>
-                  <div className="bank-empty-desc">
-                    Tambahkan tugas baru di kotak atas, atau cek tab Riwayat Selesai (Bank).
-                  </div>
-                </div>
-              ) : (
-                activeTasks.map((task) => {
-                  const badgeText =
-                    task.priority === 'P0' ? 'P0 Urgent' : task.priority === 'P1' ? 'P1 Penting' : 'P2 Normal';
-                  return (
-                    <div key={task.id} className="bank-task-item">
-                      <div
-                        className="modern-checkbox"
-                        style={{ cursor: 'pointer' }}
-                        title="Tandai selesai"
-                        onClick={() => toggleTask(task.id)}
-                      />
-                      <div className="bank-task-content">
-                        <div className="bank-task-title-row">
-                          <span className={`task-badge-pill ${task.priority}`}>{badgeText}</span>
-                          <span className="bank-task-text">{task.text}</span>
+            <div className="tasks-sections-stack">
+              {sections.map((sec) => {
+                const meta = TASK_TYPE_META[sec.type];
+                return (
+                  <section key={sec.type} className="tasks-group-card">
+                    <div className="tasks-group-header">
+                      <div className="tasks-group-title-wrap">
+                        <span className="tasks-group-icon">{meta.icon}</span>
+                        <div>
+                          <h2 className="tasks-group-title">{meta.label}</h2>
+                          <span className="tasks-group-sub">{meta.resetHint}</span>
                         </div>
                       </div>
-                      <div className="bank-task-actions">
-                        <button type="button" className="btn-bank-del" title="Hapus tugas" onClick={() => deleteTask(task.id)}>
-                          ✕
-                        </button>
-                      </div>
+                      <span className={`task-type-pill ${meta.badgeCls}`}>{sec.badgeLabel}</span>
                     </div>
-                  );
-                })
-              )}
+
+                    {sec.items.length === 0 ? (
+                      <div className="tasks-group-empty">{sec.emptyText}</div>
+                    ) : (
+                      <div className="tasks-group-list">
+                        {sec.items.map((task) => {
+                          const isEditing = editingId === task.id;
+                          return (
+                            <div
+                              key={task.id}
+                              className={`tasks-row-item ${task.completed ? 'is-done' : ''}`}
+                            >
+                              {isEditing ? (
+                                <div className="tasks-inline-edit-row">
+                                  <input
+                                    type="text"
+                                    className="modern-input"
+                                    value={editText}
+                                    autoFocus
+                                    onChange={(e) => setEditText(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') saveEditing(task.id);
+                                      if (e.key === 'Escape') cancelEditing();
+                                    }}
+                                  />
+                                  <select
+                                    className="priority-select"
+                                    value={editType}
+                                    onChange={(e) => setEditType(e.target.value as TaskType)}
+                                    aria-label="Ubah tipe tugas"
+                                  >
+                                    {TASK_TYPE_ORDER.map((tt) => (
+                                      <option key={tt} value={tt}>
+                                        {TASK_TYPE_META[tt].shortLabel}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    className="btn-subtle-pill"
+                                    onClick={() => saveEditing(task.id)}
+                                  >
+                                    Simpan
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-check-icon"
+                                    onClick={cancelEditing}
+                                    title="Batal"
+                                  >
+                                    ✕
+                                  </button>
+                                </div>
+                              ) : (
+                                <>
+                                  <div
+                                    className={`modern-checkbox ${task.completed ? 'checked' : ''}`}
+                                    style={{ cursor: 'pointer', flexShrink: 0 }}
+                                    title={task.completed ? 'Batalkan centang' : 'Tandai selesai'}
+                                    onClick={() => toggleTask(task.id)}
+                                  />
+                                  <div
+                                    className="tasks-row-content"
+                                    onClick={() => toggleTask(task.id)}
+                                    style={{ cursor: 'pointer' }}
+                                  >
+                                    <span className="tasks-row-text">{task.text}</span>
+                                    {task.completed && (
+                                      <span className="tasks-row-status">
+                                        {task.task_type === 'daily' ? '✓ Selesai hari ini' : '✓ Selesai minggu ini'}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="bank-task-actions">
+                                    <button
+                                      type="button"
+                                      className="btn-check-icon"
+                                      title="Edit / ubah tipe tugas"
+                                      onClick={() => startEditing(task)}
+                                    >
+                                      ✎
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn-bank-del"
+                                      title="Hapus tugas"
+                                      onClick={() => deleteTask(task.id)}
+                                    >
+                                      ✕
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
             </div>
           </div>
         ) : (
@@ -189,9 +322,6 @@ export const TasksPage: React.FC = () => {
                   [
                     ['all', 'Semua'],
                     ['today', 'Hari Ini'],
-                    ['P0', 'P0 Urgent'],
-                    ['P1', 'P1 Penting'],
-                    ['P2', 'P2 Normal'],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -206,7 +336,7 @@ export const TasksPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="bank-task-list">
+            <div className="bank-task-list tasks-archive-list">
               {filteredBank.length === 0 ? (
                 <div className="bank-empty-state">
                   <div className="bank-empty-title">
@@ -214,56 +344,51 @@ export const TasksPage: React.FC = () => {
                   </div>
                   <div className="bank-empty-desc">
                     {bankSearch || bankFilter !== 'all'
-                      ? 'Coba ubah kata kunci pencarian atau filter prioritas.'
-                      : 'Tugas yang kamu selesaikan di daftar prioritas akan otomatis masuk dan tersimpan rapi di sini.'}
+                      ? 'Coba ubah kata kunci pencarian atau filter waktu.'
+                      : 'Tugas sekali kelar yang kamu selesaikan akan otomatis masuk dan tersimpan rapi di sini.'}
                   </div>
                 </div>
               ) : (
-                filteredBank.map((task) => {
-                  const badgeText =
-                    task.priority === 'P0' ? 'P0 Urgent' : task.priority === 'P1' ? 'P1 Penting' : 'P2 Normal';
-                  return (
-                    <div key={task.id} className="bank-task-item">
-                      <div className="bank-check-icon">✓</div>
-                      <div className="bank-task-content">
-                        <div className="bank-task-title-row">
-                          <span className={`task-badge-pill ${task.priority}`}>{badgeText}</span>
-                          <span className="bank-task-text">
-                            {highlightQueryParts(task.text, bankSearch).map((p, idx) =>
-                              p.match ? (
-                                <mark key={idx} className="search-highlight">
-                                  {p.text}
-                                </mark>
-                              ) : (
-                                <React.Fragment key={idx}>{p.text}</React.Fragment>
-                              ),
-                            )}
-                          </span>
-                        </div>
-                        <span className="bank-task-meta">{formatCompletionMeta(task.completed_at)}</span>
+                filteredBank.map((task) => (
+                  <div key={task.id} className="bank-task-item">
+                    <div className="bank-check-icon">✓</div>
+                    <div className="bank-task-content">
+                      <div className="bank-task-title-row">
+                        <span className="bank-task-text">
+                          {highlightQueryParts(task.text, bankSearch).map((p, idx) =>
+                            p.match ? (
+                              <mark key={idx} className="search-highlight">
+                                {p.text}
+                              </mark>
+                            ) : (
+                              <React.Fragment key={idx}>{p.text}</React.Fragment>
+                            ),
+                          )}
+                        </span>
                       </div>
-                      <div className="bank-task-actions">
-                        <button
-                          type="button"
-                          className="btn-bank-restore"
-                          title="Kembalikan ke daftar tugas aktif"
-                          onClick={() => restoreBankTask(task.id)}
-                        >
-                          <span>↩️</span>
-                          <span>Pulihkan</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-bank-del"
-                          title="Hapus permanen dari riwayat"
-                          onClick={() => deleteBankTaskPermanent(task.id)}
-                        >
-                          ✕
-                        </button>
-                      </div>
+                      <span className="bank-task-meta">{formatCompletionMeta(task.completed_at)}</span>
                     </div>
-                  );
-                })
+                    <div className="bank-task-actions">
+                      <button
+                        type="button"
+                        className="btn-bank-restore"
+                        title="Kembalikan ke daftar tugas sekali kelar"
+                        onClick={() => restoreBankTask(task.id)}
+                      >
+                        <span>↩️</span>
+                        <span>Pulihkan</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-bank-del"
+                        title="Hapus permanen dari riwayat"
+                        onClick={() => deleteBankTaskPermanent(task.id)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                ))
               )}
             </div>
           </div>

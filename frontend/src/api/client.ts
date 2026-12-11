@@ -16,9 +16,12 @@ import type {
   PmoData,
   PrayerTimesResponse,
   PrayersMap,
+  SacralCheckItem,
+  SacralResponse,
   ScheduleBlock,
   ScheduleData,
   SearchLocationItem,
+  SelfCompassData,
   TaskItem,
   WishlistItem,
 } from '../types/models';
@@ -105,7 +108,7 @@ export const api = {
   // Tasks & Wishlist
   getTasks: () => requestJson<TaskItem[]>('/api/tasks'),
   saveTasks: (tasks: TaskItem[]) =>
-    requestJson<{ saved: boolean }>('/api/tasks', {
+    requestJson<{ saved: boolean; tasks?: TaskItem[] }>('/api/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(tasks),
@@ -230,6 +233,32 @@ export const api = {
   // Analytics & Insights
   getAnalytics: (range: AnalyticsRange = '30d') =>
     requestJson<AnalyticsResponse>(`/api/analytics?range=${encodeURIComponent(range)}`),
+
+  // Kompas Diri (Self Blueprint & Sacral Authority)
+  getSelfCompass: () => requestJson<SelfCompassData>('/api/self-compass'),
+  saveSelfCompass: (payload: Partial<SelfCompassData>) =>
+    requestJson<{ saved: boolean; data: SelfCompassData }>('/api/self-compass', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  setCompassMode: (mode: string) =>
+    requestJson<{ saved: boolean; data: SelfCompassData }>('/api/self-compass/mode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode }),
+    }),
+  addSacralCheck: (question: string, response: SacralResponse, note = '') =>
+    requestJson<{ saved: boolean; entry: SacralCheckItem; data: SelfCompassData }>('/api/self-compass/sacral', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, response, note }),
+    }),
+  deleteSacralCheck: (checkId: string) =>
+    requestJson<{ deleted: boolean; data: SelfCompassData }>(
+      `/api/self-compass/sacral/${encodeURIComponent(checkId)}`,
+      { method: 'DELETE' },
+    ),
 
   // Weather, Geolocation, Prayer Times & Backup
   getWeather: (lat: number, lon: number) =>

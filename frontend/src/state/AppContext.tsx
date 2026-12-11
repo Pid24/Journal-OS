@@ -25,6 +25,8 @@ import type {
   ComicBtState,
   ComicItem,
   ComicTab,
+  CompassModeId,
+  CompassTab,
   HealthRoadmapData,
   HealthTab,
   IbadahState,
@@ -34,13 +36,15 @@ import type {
   PmoData,
   PrayerTimesResponse,
   PrayersMap,
+  SacralResponse,
   ScheduleBlock,
   ScheduleData,
   ScheduleTab,
+  SelfCompassData,
   SwitchViewParams,
   TaskItem,
-  TaskPriority,
   TasksSubTab,
+  TaskType,
   ViewName,
   WishlistItem,
 } from '../types/models';
@@ -54,6 +58,7 @@ import { applyDailyListState, getScheduleBlocksForDate } from '../utils/schedule
 import { getCareerDailyTargets } from '../utils/careerHelpers';
 import { getTodayDate, getYesterdayDate } from '../utils/date';
 import { playHapticSound } from '../utils/sound';
+import { getTaskPeriodKey, isTaskCompletedForPeriod, normalizeTaskItem, normalizeTaskType } from '../utils/taskHelpers';
 import { generateId, sanitizeSafeMediaUrl } from '../utils/text';
 
 export type ModalState =
@@ -91,6 +96,8 @@ interface AppContextValue {
   setScheduleTab: (tab: ScheduleTab) => void;
   tasksSubTab: TasksSubTab;
   setTasksSubTab: (tab: TasksSubTab) => void;
+  compassTab: CompassTab;
+  setCompassTab: (tab: CompassTab) => void;
   activePrayerKey: string;
   setActivePrayerKey: (key: string) => void;
   mobileSidebarOpen: boolean;
@@ -133,7 +140,8 @@ interface AppContextValue {
   toggleIbadah: (type: 'wajib' | 'sunnah', name: string) => void;
   tasks: TaskItem[];
   tasksLoaded: boolean;
-  addTask: (text: string, priority: TaskPriority, toastMsg?: string) => boolean;
+  addTask: (text: string, taskType?: TaskType, toastMsg?: string) => boolean;
+  updateTask: (id: string, updates: { text: string; task_type: TaskType }) => boolean;
   toggleTask: (id: string) => void;
   deleteTask: (id: string) => void;
   restoreBankTask: (id: string) => void;
@@ -184,6 +192,12 @@ interface AppContextValue {
   upsertScheduleBlock: (block: Partial<ScheduleBlock>) => Promise<ScheduleData | null>;
   deleteScheduleBlock: (blockId: string) => Promise<boolean>;
   saveScheduleNotesImmediate: (notes: string) => Promise<void>;
+  selfCompass: SelfCompassData | null;
+  loadSelfCompass: () => Promise<void>;
+  saveSelfCompassData: (payload: Partial<SelfCompassData>) => Promise<boolean>;
+  setCompassMode: (mode: CompassModeId) => Promise<void>;
+  addSacralCheck: (question: string, response: SacralResponse, note?: string) => Promise<boolean>;
+  deleteSacralCheck: (checkId: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -214,6 +228,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [comicTab, setComicTab] = useState<ComicTab>('list');
   const [scheduleTab, setScheduleTab] = useState<ScheduleTab>('monthly');
   const [tasksSubTab, setTasksSubTab] = useState<TasksSubTab>('active');
+  const [compassTab, setCompassTab] = useState<CompassTab>('manual');
   const [activePrayerKey, setActivePrayerKey] = useState<string>('subuh');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
@@ -517,12 +532,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [tasksLoaded, setTasksLoaded] = useState(false);
+  const tasksSeqRef = useRef(0);
 
   const [wishlist, setWishlist] = useState<WishlistItem[]>([]);
   const [wishlistLoaded, setWishlistLoaded] = useState(false);
 
   const [prayers, setPrayers] = useState<PrayersMap>({});
   const [partnerVision, setPartnerVision] = useState<PartnerVisionData>(() => createDefaultPartnerVision());
+  const [selfCompass, setSelfCompass] = useState<SelfCompassData | null>(null);
   const [healthRoadmap, setHealthRoadmap] = useState<HealthRoadmapData | null>(null);
   const [pmoData, setPmoData] = useState<PmoData>(() => createDefaultPmoData());
   const [comics, setComics] = useState<ComicItem[]>([]);
@@ -569,9 +586,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const loadTasks = useCallback(async () => {
+    const seq = ++tasksSeqRef.current;
     try {
       const data = await api.getTasks();
-      setTasks(Array.isArray(data) ? data : []);
+      if (seq !== tasksSeqRef.current) return;
+      const list = Array.isArray(data) ? data.map((t) => normalizeTaskItem(t)) : [];
+      setTasks(list);
       setTasksLoaded(true);
     } catch {
       setTasksLoaded(false);
@@ -617,6 +637,79 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // keep default
     }
   }, []);
+
+  const loadSelfCompass = useCallback(async () => {
+    try {
+      const data = await api.getSelfCompass();
+      if (data) setSelfCompass(data);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const saveSelfCompassData = useCallback(
+    async (payload: Partial<SelfCompassData>): Promise<boolean> => {
+      try {
+        const res = await api.saveSelfCompass(payload);
+        if (res?.data) setSelfCompass(res.data);
+        playHapticSound('check');
+        showToast('✓ Kompas Diri berhasil disimpan!');
+        return true;
+      } catch {
+        showToast('⚠️ Gagal menyimpan Kompas Diri');
+        return false;
+      }
+    },
+    [showToast],
+  );
+
+  const setCompassMode = useCallback(
+    async (mode: CompassModeId) => {
+      setSelfCompass((prev) => (prev ? { ...prev, current_mode: mode } : prev));
+      playHapticSound('check');
+      try {
+        const res = await api.setCompassMode(mode);
+        if (res?.data) setSelfCompass(res.data);
+      } catch {
+        void loadSelfCompass();
+      }
+    },
+    [loadSelfCompass],
+  );
+
+  const addSacralCheck = useCallback(
+    async (question: string, response: SacralResponse, note = ''): Promise<boolean> => {
+      const clean = question.trim();
+      if (!clean) {
+        showToast('Tulis dulu opsi atau pertanyaan yang ingin dicek.');
+        return false;
+      }
+      try {
+        const res = await api.addSacralCheck(clean, response, note);
+        if (res?.data) setSelfCompass(res.data);
+        playHapticSound('check');
+        showToast(response === 'gas' ? '🔥 Dicatat: Sacral Gas (Satisfied)!' : '🧱 Dicatat: Sacral Berat (Frustrated)');
+        return true;
+      } catch {
+        showToast('⚠️ Gagal mencatat Sacral Check');
+        return false;
+      }
+    },
+    [showToast],
+  );
+
+  const deleteSacralCheck = useCallback(
+    async (checkId: string) => {
+      try {
+        const res = await api.deleteSacralCheck(checkId);
+        if (res?.data) setSelfCompass(res.data);
+        showToast('🗑️ Catatan Sacral Check dihapus');
+      } catch {
+        showToast('⚠️ Gagal menghapus catatan Sacral Check');
+      }
+    },
+    [showToast],
+  );
 
   const savePartnerVisionData = useCallback(
     async (payload: PartnerVisionData): Promise<boolean> => {
@@ -836,27 +929,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Tasks mutations
   const persistTasks = useCallback(
     (next: TaskItem[]) => {
-      api.saveTasks(next).catch(() => showToast('⚠️ Gagal menyimpan tugas ke server'));
+      const seq = ++tasksSeqRef.current;
+      api
+        .saveTasks(next)
+        .then((res) => {
+          if (seq === tasksSeqRef.current && Array.isArray(res?.tasks)) {
+            setTasks(res.tasks.map((t) => normalizeTaskItem(t)));
+          }
+        })
+        .catch(() => showToast('⚠️ Gagal menyimpan tugas ke server'));
     },
     [showToast],
   );
 
   const addTask = useCallback(
-    (text: string, priority: TaskPriority, toastMsg?: string): boolean => {
+    (text: string, taskType: TaskType = 'once', toastMsg?: string): boolean => {
       if (!tasksLoaded) {
         showToast('⚠️ Daftar tugas sedang dimuat / gagal terhubung, coba refresh dulu.');
         return false;
       }
       const clean = text.trim();
       if (!clean) return false;
+      const ttype = normalizeTaskType(taskType);
       const next: TaskItem[] = [
         ...tasks,
         {
           id: generateId(),
           text: clean,
-          priority,
+          task_type: ttype,
           completed: false,
           completed_at: null,
+          last_completed_period: '',
           created_at: new Date().toISOString(),
         },
       ];
@@ -868,19 +971,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [persistTasks, showToast, tasks, tasksLoaded],
   );
 
+  const updateTask = useCallback(
+    (id: string, updates: { text: string; task_type: TaskType }): boolean => {
+      if (!tasksLoaded) return false;
+      const clean = updates.text.trim();
+      if (!clean) return false;
+      const target = tasks.find((t) => t.id === id);
+      if (!target) return false;
+
+      const nextType = normalizeTaskType(updates.task_type);
+      const typeChanged = normalizeTaskType(target.task_type) !== nextType;
+      const next = tasks.map((t) => {
+        if (t.id !== id) return t;
+        if (!typeChanged) {
+          return { ...t, text: clean };
+        }
+        return {
+          ...t,
+          text: clean,
+          task_type: nextType,
+          completed: false,
+          completed_at: null,
+          last_completed_period: '',
+        };
+      });
+      setTasks(next);
+      persistTasks(next);
+      showToast('✓ Tugas diperbarui!');
+      return true;
+    },
+    [persistTasks, showToast, tasks, tasksLoaded],
+  );
+
   const toggleTask = useCallback(
     (id: string) => {
       if (!tasksLoaded) return;
       const target = tasks.find((t) => t.id === id);
       if (!target) return;
-      const willComplete = !target.completed;
+      const ttype = normalizeTaskType(target.task_type);
+      const curDone = isTaskCompletedForPeriod(target);
+      const willComplete = !curDone;
+      const periodKey = willComplete ? getTaskPeriodKey(ttype) : '';
       playHapticSound(willComplete ? 'check' : 'uncheck');
       const next = tasks.map((t) =>
-        t.id === id ? { ...t, completed: willComplete, completed_at: willComplete ? new Date().toISOString() : null } : t,
+        t.id === id
+          ? {
+              ...t,
+              task_type: ttype,
+              completed: willComplete,
+              completed_at: willComplete ? new Date().toISOString() : null,
+              last_completed_period: periodKey,
+            }
+          : t,
       );
       setTasks(next);
       persistTasks(next);
-      if (willComplete) showToast('✓ Tugas masuk ke Bank Task', true);
+      if (willComplete) {
+        if (ttype === 'daily') showToast('✓ Tugas harian selesai hari ini!');
+        else if (ttype === 'weekly') showToast('✓ Tugas mingguan selesai minggu ini!');
+        else showToast('✓ Tugas masuk ke Bank Task', true);
+      }
     },
     [persistTasks, showToast, tasks, tasksLoaded],
   );
@@ -899,10 +1049,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (id: string) => {
       if (!tasksLoaded) return;
       playHapticSound('uncheck');
-      const next = tasks.map((t) => (t.id === id ? { ...t, completed: false, completed_at: null } : t));
+      const next = tasks.map((t) =>
+        t.id === id ? { ...t, completed: false, completed_at: null, last_completed_period: '' } : t,
+      );
       setTasks(next);
       persistTasks(next);
-      showToast('↩️ Tugas dipulihkan ke daftar aktif');
+      showToast('↩️ Tugas dipulihkan ke daftar Sekali Kelar');
     },
     [persistTasks, showToast, tasks, tasksLoaded],
   );
@@ -920,10 +1072,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearBankTasks = useCallback(() => {
     if (!tasksLoaded) return;
-    const completedCount = tasks.filter((t) => t.completed).length;
+    const isArchivedOnce = (t: TaskItem) => normalizeTaskType(t.task_type) === 'once' && !!t.completed;
+    const completedCount = tasks.filter(isArchivedOnce).length;
     if (completedCount === 0) return;
     if (!window.confirm(`Hapus permanen semua (${completedCount}) tugas dari Bank Task?`)) return;
-    const next = tasks.filter((t) => !t.completed);
+    const next = tasks.filter((t) => !isArchivedOnce(t));
     setTasks(next);
     persistTasks(next);
     showToast('🗑️ Semua riwayat Bank Task telah dibersihkan');
@@ -1540,9 +1693,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (viewName === 'dashboard') {
         void loadJournalArchive();
         void loadSchedule();
+        void loadTasks();
         void loadCareerRoadmap();
         void loadHealthRoadmap();
         void loadPmoTracker();
+        void loadSelfCompass();
+      } else if (viewName === 'compass') {
+        void loadSelfCompass();
+        void loadJournalArchive();
+        void loadSchedule();
+        void loadCareerRoadmap();
+        void loadPmoTracker();
+        if (params.tab && (['manual', 'systems', 'hd', 'shadow'] as const).includes(params.tab as CompassTab)) {
+          setCompassTab(params.tab as CompassTab);
+        }
+      } else if (viewName === 'bank') {
+        void loadTasks();
       } else if (viewName === 'comics') {
         void loadComics();
         if (params.tab === 'bt' || comicTab === 'bt') void loadComicBt(getTodayDate());
@@ -1571,6 +1737,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       loadPmoTracker,
       loadPrayers,
       loadSchedule,
+      loadSelfCompass,
+      loadTasks,
       loadWishlist,
       prayers,
     ],
@@ -1589,6 +1757,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void loadJournalArchive();
     void loadPrayers();
     void loadPartnerVision();
+    void loadSelfCompass();
     void loadTasks();
     void loadWishlist();
     void loadComics();
@@ -1619,6 +1788,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         lastDaySeenRef.current = nowDay;
         setComicBt({ date: nowDay, items: [] });
         void loadComicBt(nowDay);
+        void loadTasks();
         void loadSchedule();
         void loadCareerRoadmap();
         void loadIbadah(nowDay);
@@ -1743,6 +1913,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setScheduleTab,
     tasksSubTab,
     setTasksSubTab,
+    compassTab,
+    setCompassTab,
     activePrayerKey,
     setActivePrayerKey,
     mobileSidebarOpen,
@@ -1782,6 +1954,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     tasks,
     tasksLoaded,
     addTask,
+    updateTask,
     toggleTask,
     deleteTask,
     restoreBankTask,
@@ -1832,6 +2005,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     upsertScheduleBlock,
     deleteScheduleBlock,
     saveScheduleNotesImmediate,
+    selfCompass,
+    loadSelfCompass,
+    saveSelfCompassData,
+    setCompassMode,
+    addSacralCheck,
+    deleteSacralCheck,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

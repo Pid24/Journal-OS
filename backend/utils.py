@@ -38,6 +38,13 @@ def wib_today_str() -> str:
     return wib_now().strftime("%Y-%m-%d")
 
 
+def wib_iso_week_str(dt: Optional[datetime] = None) -> str:
+    """Return ISO week key 'YYYY-Www' in Asia/Jakarta (Monday-to-Sunday)."""
+    ref = dt or wib_now()
+    iso_year, iso_week, _ = ref.date().isocalendar()
+    return f"{iso_year}-W{iso_week:02d}"
+
+
 def validate_yyyy_mm_dd(date_str: Any, label: str = "Format tanggal") -> str:
     """Validate strict zero-padded YYYY-MM-DD calendar date."""
     s = str(date_str or "")

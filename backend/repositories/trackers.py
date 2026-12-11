@@ -7,7 +7,39 @@ import uuid
 from typing import Any, Dict, List
 
 from backend.db import get_db
-from backend.utils import dump_val, load_val, safe_json_list, wib_now
+from backend.utils import dump_val, load_val, safe_json_list, wib_iso_week_str, wib_now, wib_today_str
+
+VALID_TASK_TYPES = ("daily", "weekly", "once")
+
+
+def normalize_task_type(raw: Any) -> str:
+    """Normalize task recurrence type to one of daily, weekly, or once."""
+    val = str(raw or "once").strip().lower()
+    return val if val in VALID_TASK_TYPES else "once"
+
+
+def current_task_period_key(task_type: str, today_str: Optional[str] = None, week_str: Optional[str] = None) -> str:
+    """Return active WIB period key for daily/weekly tasks, or empty string for one-time tasks."""
+    if task_type == "daily":
+        return today_str or wib_today_str()
+    if task_type == "weekly":
+        return week_str or wib_iso_week_str()
+    return ""
+
+
+def is_task_completed_now(
+    task_type: str,
+    completed_flag: Any,
+    last_completed_period: Any,
+    today_str: Optional[str] = None,
+    week_str: Optional[str] = None,
+) -> bool:
+    """Determine whether a task counts as completed in its current WIB period."""
+    ttype = normalize_task_type(task_type)
+    if ttype in ("daily", "weekly"):
+        expected = current_task_period_key(ttype, today_str=today_str, week_str=week_str)
+        return str(last_completed_period or "").strip() == expected
+    return bool(completed_flag)
 
 DEFAULT_IBADAH = {
     "sholat_wajib": {
@@ -92,60 +124,104 @@ def save_ibadah_db(date: str, payload: Dict[str, Any]) -> None:
 
 
 def get_tasks_db() -> List[Dict[str, Any]]:
-    """Retrieve all tasks sorted by sort_order and created_at."""
+    """Retrieve all tasks sorted by sort_order and created_at, evaluating WIB daily/weekly resets."""
+    today_key = wib_today_str()
+    week_key = wib_iso_week_str()
     with get_db(write=False) as con:
         rows = con.execute("""
-            SELECT id, text, priority, completed, completed_at, created_at, sort_order
+            SELECT id, text, priority, task_type, completed, completed_at, last_completed_period, created_at, sort_order
             FROM tasks
             ORDER BY sort_order ASC, created_at ASC
         """).fetchall()
 
-        return [
-            {
+        result: List[Dict[str, Any]] = []
+        for r in rows:
+            ttype = normalize_task_type(r["task_type"])
+            last_period = str(r["last_completed_period"] or "").strip()
+            is_done = is_task_completed_now(
+                ttype,
+                r["completed"],
+                last_period,
+                today_str=today_key,
+                week_str=week_key,
+            )
+            result.append({
                 "id": r["id"],
                 "text": r["text"],
+                "task_type": ttype,
                 "priority": r["priority"] or "P1",
-                "completed": bool(r["completed"]),
-                "completed_at": r["completed_at"],
+                "completed": is_done,
+                "completed_at": r["completed_at"] if is_done else None,
+                "last_completed_period": last_period if is_done else "",
                 "created_at": r["created_at"],
-            }
-            for r in rows
-        ]
+            })
+        return result
 
 
-def save_tasks_db(tasks_list: List[Dict[str, Any]]) -> None:
-    """Replace all tasks atomically with the validated updated list."""
+def save_tasks_db(tasks_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Replace all tasks atomically with the validated updated list and return normalized rows."""
     if not isinstance(tasks_list, list):
         raise ValueError("tasks_list must be a list")
-    now_iso = wib_now().isoformat()
+    now_dt = wib_now()
+    now_iso = now_dt.isoformat()
+    today_key = now_dt.strftime("%Y-%m-%d")
+    week_key = wib_iso_week_str(now_dt)
+
     seen_ids = set()
     rows = []
     for idx, t in enumerate(tasks_list):
         if not isinstance(t, dict):
             raise ValueError("Setiap item tugas harus berupa objek")
+        text = str(t.get("text") or "").strip()
+        if not text:
+            continue
         tid = str(t.get("id") or "").strip() or f"task_{idx}_{uuid.uuid4().hex[:8]}"
         if tid in seen_ids:
             tid = f"{tid}_{uuid.uuid4().hex[:4]}"
         seen_ids.add(tid)
+
+        ttype = normalize_task_type(t.get("task_type"))
         prio = str(t.get("priority") or "P1").strip() or "P1"
         if prio not in ("P0", "P1", "P2"):
             prio = "P1"
-        comp_at = t.get("completed_at")
+
+        completed_flag = bool(t.get("completed"))
+        if ttype in ("daily", "weekly"):
+            expected_period = current_task_period_key(ttype, today_str=today_key, week_str=week_key)
+            raw_period = str(t.get("last_completed_period") or "").strip()
+            if completed_flag:
+                last_period = raw_period if raw_period == expected_period else expected_period
+                comp_int = 1
+                comp_at = str(t.get("completed_at") or now_iso)
+            else:
+                last_period = ""
+                comp_int = 0
+                comp_at = None
+        else:
+            last_period = ""
+            comp_int = 1 if completed_flag else 0
+            raw_comp_at = t.get("completed_at")
+            comp_at = str(raw_comp_at) if (completed_flag and raw_comp_at) else (now_iso if completed_flag else None)
+
         rows.append((
             tid,
-            str(t.get("text") or "").strip(),
+            text,
             prio,
-            1 if t.get("completed") else 0,
-            str(comp_at) if comp_at else None,
+            ttype,
+            comp_int,
+            comp_at,
+            last_period,
             str(t.get("created_at") or now_iso),
             idx,
         ))
     with get_db() as con:
         con.execute("DELETE FROM tasks;")
         con.executemany("""
-            INSERT INTO tasks (id, text, priority, completed, completed_at, created_at, sort_order)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO tasks (
+                id, text, priority, task_type, completed, completed_at, last_completed_period, created_at, sort_order
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, rows)
+    return get_tasks_db()
 
 
 def get_wishlist_db() -> List[Dict[str, Any]]:

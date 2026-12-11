@@ -1,6 +1,7 @@
 export type ViewName =
   | 'dashboard'
   | 'analytics'
+  | 'compass'
   | 'journal'
   | 'schedule'
   | 'comics'
@@ -16,6 +17,9 @@ export type HealthTab = 'roadmap' | 'immunity' | 'circadian' | 'pmo';
 export type ComicTab = 'list' | 'bt';
 export type ScheduleTab = 'monthly' | 'weekly';
 export type TasksSubTab = 'active' | 'archive';
+export type CompassTab = 'manual' | 'systems' | 'hd' | 'shadow';
+export type CompassModeId = 'flow' | 'paralysis' | 'impulsive' | 'emotional_wall' | 'safe_vs_free';
+export type SacralResponse = 'gas' | 'berat';
 
 export interface SwitchViewParams {
   date?: string;
@@ -83,15 +87,18 @@ export interface IbadahState {
   };
 }
 
-export type TaskPriority = 'P0' | 'P1' | 'P2';
+export type TaskType = 'daily' | 'weekly' | 'once';
+export type TaskFilterMode = 'all' | TaskType;
 
 export interface TaskItem {
   id: string;
   text: string;
-  priority: TaskPriority;
+  task_type: TaskType;
   completed: boolean;
   completed_at: string | null;
+  last_completed_period?: string;
   created_at: string;
+  priority?: string;
 }
 
 export interface WishlistItem {
@@ -468,7 +475,18 @@ export interface AnalyticsPmoPatterns {
 }
 
 export interface AnalyticsPillarsSnapshot {
-  tasks: { total: number; done: number; active: number; p0_active: number };
+  tasks: {
+    total: number;
+    done: number;
+    active: number;
+    p0_active?: number;
+    daily_total?: number;
+    daily_done?: number;
+    weekly_total?: number;
+    weekly_done?: number;
+    once_active?: number;
+    once_done?: number;
+  };
   health: {
     starting_weight: number;
     current_weight: number;
@@ -515,6 +533,95 @@ export interface AnalyticsResponse {
   pmo_patterns: AnalyticsPmoPatterns;
   pillars_snapshot: AnalyticsPillarsSnapshot;
   insights: AnalyticsInsight[];
+  compass_insights?: AnalyticsInsight[];
+}
+
+export interface CompassIdentity {
+  full_name: string;
+  birth_date: string;
+  birth_time: string;
+  birth_place: string;
+  blood_type: string;
+  hd_chart_image: string;
+  core_contrast: string;
+  golden_rule: string;
+}
+
+export interface CompassOperatingManual {
+  decision_rule: string;
+  work_style: string;
+  money_channel: string;
+  energy_bridge: string;
+  relationship_rule: string;
+  custom_notes: string;
+}
+
+export interface CompassSystemCard {
+  key: string;
+  icon: string;
+  name: string;
+  result: string;
+  keywords: string;
+  details: string[];
+}
+
+export interface CompassOpenCenter {
+  name: string;
+  trap: string;
+  remedy: string;
+}
+
+export interface CompassHumanDesign {
+  type: string;
+  strategy: string;
+  authority: string;
+  signature: string;
+  not_self: string;
+  profile: string;
+  definition: string;
+  incarnation_cross: string;
+  variable: string;
+  defined_channels: string[];
+  split_note: string;
+  open_centers: CompassOpenCenter[];
+}
+
+export interface CompassBaziPillar {
+  pillar: string;
+  stem: string;
+  branch: string;
+  role: string;
+}
+
+export interface CompassShadowProtocol {
+  id: CompassModeId | string;
+  icon: string;
+  title: string;
+  sources: string;
+  symptom: string;
+  steps: string[];
+  action_view: ViewName;
+  action_label: string;
+}
+
+export interface SacralCheckItem {
+  id: string;
+  question: string;
+  response: SacralResponse;
+  note: string;
+  created_at: string;
+}
+
+export interface SelfCompassData {
+  current_mode: CompassModeId;
+  updated_at: string;
+  identity: CompassIdentity;
+  operating_manual: CompassOperatingManual;
+  systems_overview: CompassSystemCard[];
+  human_design: CompassHumanDesign;
+  bazi_pillars: CompassBaziPillar[];
+  shadow_protocols: CompassShadowProtocol[];
+  sacral_checks: SacralCheckItem[];
 }
 
 export interface PrayerTimingsMap {

@@ -40,6 +40,16 @@ const NAV_SECTIONS: NavSection[] = [
           </svg>
         ),
       },
+      {
+        id: 'compass',
+        label: 'Kompas Diri',
+        icon: (
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+          </svg>
+        ),
+      },
     ],
   },
   {
@@ -142,8 +152,7 @@ const NAV_SECTIONS: NavSection[] = [
 ];
 
 export const Sidebar: React.FC = () => {
-  const { currentView, switchView, mobileSidebarOpen, setMobileSidebarOpen, showToast, tasks } = useApp();
-  const activeTasksCount = tasks.filter((t) => !t.completed).length;
+  const { currentView, switchView, mobileSidebarOpen, setMobileSidebarOpen, showToast } = useApp();
 
   const handleBackup = async () => {
     showToast('Sedang menyiapkan unduhan backup .ZIP...');
@@ -187,7 +196,6 @@ export const Sidebar: React.FC = () => {
               <div className="sidebar-section-items">
                 {sec.items.map((item) => {
                   const isActive = currentView === item.id;
-                  const showTaskBadge = item.id === 'bank' && activeTasksCount > 0;
                   return (
                     <button
                       key={item.id}
@@ -197,11 +205,6 @@ export const Sidebar: React.FC = () => {
                     >
                       <span className="nav-item-icon">{item.icon}</span>
                       <span className="nav-item-label">{item.label}</span>
-                      {showTaskBadge && (
-                        <span className="nav-item-badge" aria-label={`${activeTasksCount} tugas aktif`}>
-                          {activeTasksCount}
-                        </span>
-                      )}
                     </button>
                   );
                 })}

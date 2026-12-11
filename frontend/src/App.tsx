@@ -8,6 +8,7 @@ import { ToastBar } from './components/layout/ToastBar';
 import { ModalsRoot } from './components/modals/ModalsRoot';
 import { DashboardPage } from './pages/DashboardPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { KompasPage } from './pages/KompasPage';
 import { JournalPage } from './pages/JournalPage';
 import { SchedulePage } from './pages/SchedulePage';
 import { ComicsPage } from './pages/ComicsPage';
@@ -42,6 +43,7 @@ export const App: React.FC = () => {
           <main id="main-col">
             {currentView === 'dashboard' && <DashboardPage />}
             {currentView === 'analytics' && <AnalyticsPage />}
+            {currentView === 'compass' && <KompasPage />}
             {currentView === 'journal' && <JournalPage />}
             {currentView === 'schedule' && <SchedulePage />}
             {currentView === 'comics' && <ComicsPage />}

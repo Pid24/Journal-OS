@@ -211,12 +211,22 @@ def init_db() -> None:
                 id TEXT PRIMARY KEY,
                 text TEXT NOT NULL,
                 priority TEXT DEFAULT 'P1',
+                task_type TEXT DEFAULT 'once',
                 completed INTEGER DEFAULT 0,
                 completed_at TEXT,
+                last_completed_period TEXT DEFAULT '',
                 created_at TEXT,
                 sort_order INTEGER DEFAULT 0
             );
         """)
+        for alter_sql in (
+            "ALTER TABLE tasks ADD COLUMN task_type TEXT DEFAULT 'once';",
+            "ALTER TABLE tasks ADD COLUMN last_completed_period TEXT DEFAULT '';",
+        ):
+            try:
+                con.execute(alter_sql)
+            except Exception:
+                pass
 
         # 5. Wishlist Table
         con.execute("""

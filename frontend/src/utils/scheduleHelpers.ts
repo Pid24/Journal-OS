@@ -75,6 +75,8 @@ export function formatScheduleDaysTag(block: ScheduleBlock): string {
   if (days.length === 7) return 'Setiap hari';
   const sorted = [...days].sort((a, b) => SCH_WEEKDAY_ORDER.indexOf(a) - SCH_WEEKDAY_ORDER.indexOf(b));
   if (sorted.join(',') === 'sen,sel,rab,kam,jum,sab') return 'Sen–Sab';
+  if (sorted.join(',') === 'sel,rab,kam,jum,sab,min') return 'Sel–Min';
+  if (sorted.join(',') === 'sel,rab,kam,jum,min') return 'Sel–Jum & Min';
   if (sorted.join(',') === 'sel,rab,kam,jum') return 'Sel–Jum';
   if (sorted.join(',') === 'sen,sab') return 'Sen & Sab';
   if (sorted.length === 1) return SCH_WEEKDAY_LABELS[sorted[0]] || sorted[0];
