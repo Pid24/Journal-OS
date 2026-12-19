@@ -3,7 +3,6 @@ import { api } from '../api/client';
 import { MOOD_LABELS } from '../data/presets';
 import { useApp } from '../state/AppContext';
 import type { JournalEntry, JournalSummary, OnThisDayEntry } from '../types/models';
-import { JOURNAL_COMPASS_PROMPTS, type JournalCompassPrompt } from '../utils/compassHelpers';
 import {
   formatDateDisplay,
   formatFriendlyDate,
@@ -35,6 +34,46 @@ function emptyJournal(): JournalEntry {
     tags: [],
     images: [],
   };
+}
+
+function normalizeJournalSnapshot(data: JournalEntry): JournalEntry {
+  return {
+    ...emptyJournal(),
+    ...data,
+    title: (data.title || '').trim(),
+    location: (data.location || '').trim(),
+    weather: (data.weather || '').trim(),
+    mood: data.mood || 0,
+    focus: (data.focus || '').trim(),
+    gratitude: [
+      (data.gratitude?.[0] || '').trim(),
+      (data.gratitude?.[1] || '').trim(),
+      (data.gratitude?.[2] || '').trim(),
+    ],
+    body: (data.body || '').trim(),
+    reflection_good: (data.reflection_good || '').trim(),
+    reflection_better: (data.reflection_better || '').trim(),
+    tags: Array.isArray(data.tags) ? data.tags : [],
+    images: Array.isArray(data.images) ? data.images : [],
+  };
+}
+
+function areJournalsEquivalent(a: JournalEntry, b: JournalEntry): boolean {
+  const na = normalizeJournalSnapshot(a);
+  const nb = normalizeJournalSnapshot(b);
+  return (
+    na.title === nb.title &&
+    na.location === nb.location &&
+    na.weather === nb.weather &&
+    na.mood === nb.mood &&
+    na.focus === nb.focus &&
+    na.body === nb.body &&
+    na.reflection_good === nb.reflection_good &&
+    na.reflection_better === nb.reflection_better &&
+    na.gratitude.join('\u0000') === nb.gratitude.join('\u0000') &&
+    na.tags.join('\u0000') === nb.tags.join('\u0000') &&
+    na.images.join('\u0000') === nb.images.join('\u0000')
+  );
 }
 
 export const JournalPage: React.FC = () => {
@@ -307,13 +346,24 @@ export const JournalPage: React.FC = () => {
       .getJournal(targetDate)
       .then((serverData) => {
         if (seq !== loadSeqRef.current || dateRef.current !== targetDate) return;
+        const resolvedServer = serverData || emptyJournal();
         if (pendingDraft) {
+          if (areJournalsEquivalent(pendingDraft, resolvedServer)) {
+            try {
+              localStorage.removeItem(`journal_draft_${targetDate}`);
+            } catch {
+              // ignore
+            }
+            applyToEditor(resolvedServer);
+            setSyncStatus('Tersimpan');
+            return;
+          }
           applyToEditor(pendingDraft);
           showToast('📝 Draft lokal yang tertunda dipulihkan — menyinkronkan...');
           flushSaveImmediately(targetDate);
           return;
         }
-        applyToEditor(serverData || emptyJournal());
+        applyToEditor(resolvedServer);
         setSyncStatus('Tersimpan');
       })
       .catch(() => {
@@ -356,11 +406,10 @@ export const JournalPage: React.FC = () => {
   };
 
   const updateField = <K extends keyof JournalEntry>(field: K, val: JournalEntry[K]) => {
-    setEntry((prev) => {
-      const next = { ...prev, [field]: val };
-      scheduleSave(next);
-      return next;
-    });
+    const next = { ...entryRef.current, [field]: val };
+    entryRef.current = next;
+    setEntry(next);
+    scheduleSave(next);
   };
 
   const handleSyncWeather = () => {
@@ -370,11 +419,10 @@ export const JournalPage: React.FC = () => {
       !liveWeatherString.includes('Mendeteksi') &&
       !liveWeatherString.includes('tidak tersedia')
     ) {
-      setEntry((prev) => {
-        const next = { ...prev, location: locationNameOnly, weather: weatherSummaryOnly };
-        scheduleSave(next);
-        return next;
-      });
+      const next = { ...entryRef.current, location: locationNameOnly, weather: weatherSummaryOnly };
+      entryRef.current = next;
+      setEntry(next);
+      scheduleSave(next);
       playHapticSound('check');
       showToast('✓ Lokasi & cuaca terkini disalin ke catatan');
     } else {
@@ -485,11 +533,11 @@ export const JournalPage: React.FC = () => {
       const res = await api.uploadMedia(file);
       const safe = sanitizeSafeMediaUrl(res.url);
       if (safe && dateRef.current === targetDate) {
-        setEntry((prev) => {
-          const next = { ...prev, images: [...prev.images, safe] };
-          scheduleSave(next);
-          return next;
-        });
+        const cur = entryRef.current;
+        const next = { ...cur, images: [...cur.images, safe] };
+        entryRef.current = next;
+        setEntry(next);
+        scheduleSave(next);
         setSyncStatus(`Tersimpan ${formatTimestamp()}`);
       }
     } catch {
@@ -523,24 +571,6 @@ export const JournalPage: React.FC = () => {
       setSyncStatus('Gagal link');
       showToast('⚠️ Gagal memuat pratinjau link');
     }
-  };
-
-  const insertCompassPrompt = (item: JournalCompassPrompt) => {
-    if (!bodyRef.current) return;
-    const html = `<p><strong>${escapeHTML(item.heading)}</strong><br/><em>${escapeHTML(item.prompt)}</em></p><p><br/></p>`;
-    bodyRef.current.focus();
-    const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || !bodyRef.current.contains(sel.anchorNode)) {
-      const range = document.createRange();
-      range.selectNodeContents(bodyRef.current);
-      range.collapse(false);
-      sel?.removeAllRanges();
-      sel?.addRange(range);
-    }
-    document.execCommand('insertHTML', false, html);
-    updateBodyStats();
-    scheduleSave();
-    showToast(`🧭 Prompt "${item.label}" disisipkan`);
   };
 
   const visibleArchive = searchResults !== null ? searchResults : journalArchive;
@@ -1136,20 +1166,6 @@ export const JournalPage: React.FC = () => {
               </div>
 
               <div className="block-card-content">
-                <div className="journal-compass-prompts-bar">
-                  <span className="journal-compass-label">🧭 Prompt Kompas Diri:</span>
-                  {JOURNAL_COMPASS_PROMPTS.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className="btn-subtle-pill"
-                      onClick={() => insertCompassPrompt(p)}
-                      title={p.prompt}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
                 <div
                   ref={bodyRef}
                   id="journal-body"

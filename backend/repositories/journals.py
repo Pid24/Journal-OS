@@ -228,7 +228,21 @@ def save_journal_db(date: str, payload: Dict[str, Any]) -> Dict[str, Any]:
             now_iso,
         ))
 
-    return {"saved": True, "updated_at": now_time, "body": body}
+    return {
+        "saved": True,
+        "updated_at": now_time,
+        "title": title,
+        "location": location,
+        "weather": weather,
+        "mood": mood,
+        "focus": focus,
+        "gratitude": gratitude,
+        "reflection_good": refl_good,
+        "reflection_better": refl_better,
+        "tags": tags,
+        "images": images,
+        "body": body,
+    }
 
 
 def delete_journal_db(date: str) -> bool:

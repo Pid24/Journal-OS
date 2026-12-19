@@ -72,6 +72,17 @@ def toggle_health_item_db(item_id: str) -> bool:
                 break
 
         if found:
+            valid_items = [it for it in items if isinstance(it, dict)]
+            done_count = sum(1 for it in valid_items if bool(it.get("done")))
+            if valid_items and done_count == len(valid_items):
+                phase["status"] = "completed"
+                phase["status_label"] = "Selesai"
+            elif done_count > 0 or phase.get("status") == "completed":
+                phase["status"] = "in_progress"
+                phase["status_label"] = "Sedang Berjalan"
+            elif phase.get("status") not in ("in_progress", "upcoming"):
+                phase["status"] = "upcoming"
+                phase["status_label"] = "Mendatang"
             now_iso = wib_now().isoformat()
             con.execute(
                 "UPDATE health_roadmap SET data = ?, updated_at = ? WHERE key = 'main'",
@@ -107,16 +118,16 @@ def update_health_weight_db(current_weight: float) -> Dict[str, Any]:
 
 
 def _parse_iso_wib(raw_iso: Any) -> datetime:
-    """Parse an ISO-8601 datetime string and normalize naive values to Asia/Jakarta."""
+    """Parse an ISO-8601 datetime string and normalize it to Asia/Jakarta (+07:00)."""
     if not isinstance(raw_iso, str) or not raw_iso.strip():
         raise ValueError("Format waktu ISO tidak valid")
     cleaned = raw_iso.strip()
-    if cleaned.endswith("Z"):
+    if cleaned.endswith(("Z", "z")):
         cleaned = cleaned[:-1] + "+00:00"
     dt = datetime.fromisoformat(cleaned)
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=WIB_TZ)
-    return dt
+        return dt.replace(tzinfo=WIB_TZ)
+    return dt.astimezone(WIB_TZ)
 
 
 def seed_default_pmo_if_empty() -> None:
@@ -264,13 +275,16 @@ def delete_pmo_relapse_db(relapse_id: str) -> bool:
                     valid_dates.append(_parse_iso_wib(r[0]))
                 except Exception:
                     pass
+            now_iso = wib_now().isoformat(timespec="seconds")
             if valid_dates:
                 latest_iso = max(valid_dates, key=lambda d: d.timestamp()).isoformat()
-                now_iso = wib_now().isoformat()
-                con.execute("""
-                    INSERT OR REPLACE INTO app_settings (key, value, updated_at)
-                    VALUES ('pmo_clean_since', ?, ?)
-                """, (latest_iso, now_iso))
+            else:
+                # Reset clean baseline when all relapse records are deleted so stale deleted timestamp isn't kept.
+                latest_iso = now_iso
+            con.execute("""
+                INSERT OR REPLACE INTO app_settings (key, value, updated_at)
+                VALUES ('pmo_clean_since', ?, ?)
+            """, (latest_iso, now_iso))
         return ok
 
 

@@ -25,8 +25,6 @@ import type {
   ComicBtState,
   ComicItem,
   ComicTab,
-  CompassModeId,
-  CompassTab,
   HealthRoadmapData,
   HealthTab,
   IbadahState,
@@ -36,7 +34,6 @@ import type {
   PmoData,
   PrayerTimesResponse,
   PrayersMap,
-  SacralResponse,
   ScheduleBlock,
   ScheduleData,
   ScheduleTab,
@@ -96,8 +93,6 @@ interface AppContextValue {
   setScheduleTab: (tab: ScheduleTab) => void;
   tasksSubTab: TasksSubTab;
   setTasksSubTab: (tab: TasksSubTab) => void;
-  compassTab: CompassTab;
-  setCompassTab: (tab: CompassTab) => void;
   activePrayerKey: string;
   setActivePrayerKey: (key: string) => void;
   mobileSidebarOpen: boolean;
@@ -195,9 +190,6 @@ interface AppContextValue {
   selfCompass: SelfCompassData | null;
   loadSelfCompass: () => Promise<void>;
   saveSelfCompassData: (payload: Partial<SelfCompassData>) => Promise<boolean>;
-  setCompassMode: (mode: CompassModeId) => Promise<void>;
-  addSacralCheck: (question: string, response: SacralResponse, note?: string) => Promise<boolean>;
-  deleteSacralCheck: (checkId: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -228,7 +220,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [comicTab, setComicTab] = useState<ComicTab>('list');
   const [scheduleTab, setScheduleTab] = useState<ScheduleTab>('monthly');
   const [tasksSubTab, setTasksSubTab] = useState<TasksSubTab>('active');
-  const [compassTab, setCompassTab] = useState<CompassTab>('manual');
   const [activePrayerKey, setActivePrayerKey] = useState<string>('subuh');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
@@ -525,6 +516,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [journalArchive, setJournalArchive] = useState<JournalSummary[]>([]);
   const [ibadahState, setIbadahState] = useState<IbadahState>(() => createEmptyIbadah());
   const ibadahSeqRef = useRef(0);
+  const ibadahStateRef = useRef(ibadahState);
+  useEffect(() => {
+    ibadahStateRef.current = ibadahState;
+  }, [ibadahState]);
+
+  const currentViewRef = useRef(currentView);
+  useEffect(() => {
+    currentViewRef.current = currentView;
+  }, [currentView]);
+
   const currentDateRef = useRef(currentDate);
   useEffect(() => {
     currentDateRef.current = currentDate;
@@ -576,10 +577,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const data = await api.getIbadah(dateStr);
       if (seq !== ibadahSeqRef.current || currentDateRef.current !== dateStr) return;
       const def = createEmptyIbadah();
-      setIbadahState({
+      const loaded: IbadahState = {
         sholat_wajib: { ...def.sholat_wajib, ...(data.sholat_wajib || {}) },
         sholat_sunnah: { ...def.sholat_sunnah, ...(data.sholat_sunnah || {}) },
-      });
+      };
+      ibadahStateRef.current = loaded;
+      setIbadahState(loaded);
     } catch {
       // ignore
     }
@@ -653,59 +656,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const res = await api.saveSelfCompass(payload);
         if (res?.data) setSelfCompass(res.data);
         playHapticSound('check');
-        showToast('✓ Kompas Diri berhasil disimpan!');
+        showToast('✓ Profil Kompas Diri berhasil disimpan!');
         return true;
       } catch {
         showToast('⚠️ Gagal menyimpan Kompas Diri');
         return false;
-      }
-    },
-    [showToast],
-  );
-
-  const setCompassMode = useCallback(
-    async (mode: CompassModeId) => {
-      setSelfCompass((prev) => (prev ? { ...prev, current_mode: mode } : prev));
-      playHapticSound('check');
-      try {
-        const res = await api.setCompassMode(mode);
-        if (res?.data) setSelfCompass(res.data);
-      } catch {
-        void loadSelfCompass();
-      }
-    },
-    [loadSelfCompass],
-  );
-
-  const addSacralCheck = useCallback(
-    async (question: string, response: SacralResponse, note = ''): Promise<boolean> => {
-      const clean = question.trim();
-      if (!clean) {
-        showToast('Tulis dulu opsi atau pertanyaan yang ingin dicek.');
-        return false;
-      }
-      try {
-        const res = await api.addSacralCheck(clean, response, note);
-        if (res?.data) setSelfCompass(res.data);
-        playHapticSound('check');
-        showToast(response === 'gas' ? '🔥 Dicatat: Sacral Gas (Satisfied)!' : '🧱 Dicatat: Sacral Berat (Frustrated)');
-        return true;
-      } catch {
-        showToast('⚠️ Gagal mencatat Sacral Check');
-        return false;
-      }
-    },
-    [showToast],
-  );
-
-  const deleteSacralCheck = useCallback(
-    async (checkId: string) => {
-      try {
-        const res = await api.deleteSacralCheck(checkId);
-        if (res?.data) setSelfCompass(res.data);
-        showToast('🗑️ Catatan Sacral Check dihapus');
-      } catch {
-        showToast('⚠️ Gagal menghapus catatan Sacral Check');
       }
     },
     [showToast],
@@ -885,45 +840,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const toggleIbadah = useCallback(
     (type: 'wajib' | 'sunnah', name: string) => {
       const targetDate = currentDateRef.current;
-      let nextStateSnapshot: IbadahState = ibadahState;
+      const prev = ibadahStateRef.current;
+      const wajib = { ...prev.sholat_wajib };
+      const sunnah = { ...prev.sholat_sunnah };
       let nowChecked = false;
 
-      setIbadahState((prev) => {
-        const wajib = { ...prev.sholat_wajib };
-        const sunnah = { ...prev.sholat_sunnah };
-        if (type === 'wajib') {
-          if (name === 'dzuhur') {
-            const nextVal = !wajib.dzuhur;
-            wajib.dzuhur = nextVal;
-            if (!nextVal && sunnah.jumat) sunnah.jumat = false;
-          } else {
-            wajib[name] = !wajib[name];
-          }
-          nowChecked = !!wajib[name];
+      if (type === 'wajib') {
+        if (name === 'dzuhur') {
+          const nextVal = !wajib.dzuhur;
+          wajib.dzuhur = nextVal;
+          if (!nextVal && sunnah.jumat) sunnah.jumat = false;
         } else {
-          if (name === 'jumat') {
-            const nextVal = !(sunnah.jumat || wajib.dzuhur);
-            sunnah.jumat = nextVal;
-            wajib.dzuhur = nextVal;
-            nowChecked = nextVal;
-          } else {
-            sunnah[name] = !sunnah[name];
-            nowChecked = !!sunnah[name];
-          }
+          wajib[name] = !wajib[name];
         }
-        if (sunnah.jumat) wajib.dzuhur = true;
-        nextStateSnapshot = { sholat_wajib: wajib, sholat_sunnah: sunnah };
-        return nextStateSnapshot;
-      });
+        nowChecked = !!wajib[name];
+      } else {
+        if (name === 'jumat') {
+          const nextVal = !(sunnah.jumat || wajib.dzuhur);
+          sunnah.jumat = nextVal;
+          wajib.dzuhur = nextVal;
+          nowChecked = nextVal;
+        } else {
+          sunnah[name] = !sunnah[name];
+          nowChecked = !!sunnah[name];
+        }
+      }
+      if (sunnah.jumat) wajib.dzuhur = true;
+
+      const nextStateSnapshot: IbadahState = { sholat_wajib: wajib, sholat_sunnah: sunnah };
+      ibadahStateRef.current = nextStateSnapshot;
+      setIbadahState(nextStateSnapshot);
 
       playHapticSound(nowChecked ? 'check' : 'uncheck');
       if (type === 'sunnah' && name === 'jumat') {
         showToast(nowChecked ? '✓ Sholat Jumat selesai!' : 'Sholat Jumat dibatalkan');
       }
-      api.saveIbadah(targetDate, nextStateSnapshot).catch(() => {});
+      const seq = ++ibadahSeqRef.current;
+      api.saveIbadah(targetDate, nextStateSnapshot).catch(() => {
+        showToast('⚠️ Gagal menyimpan status ibadah.');
+        if (seq === ibadahSeqRef.current && currentDateRef.current === targetDate) {
+          void loadIbadah(targetDate);
+        }
+      });
       syncScheduleFromIbadah(targetDate, nextStateSnapshot);
     },
-    [ibadahState, showToast, syncScheduleFromIbadah],
+    [loadIbadah, showToast, syncScheduleFromIbadah],
   );
 
   // Tasks mutations
@@ -1296,9 +1257,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteComicItem = useCallback(
     async (comicId: string) => {
-      await api.deleteComic(comicId);
-      showToast('✓ Komik berhasil dihapus');
-      await loadComics();
+      try {
+        await api.deleteComic(comicId);
+        showToast('✓ Komik berhasil dihapus');
+        await loadComics();
+      } catch (err) {
+        showToast(err instanceof Error ? `⚠️ ${err.message}` : '⚠️ Gagal menghapus komik.');
+      }
     },
     [loadComics, showToast],
   );
@@ -1320,17 +1285,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteComicBt = useCallback(
     async (btId: string) => {
-      const res = await api.deleteComicBt(btId, getTodayDate());
-      setComicBt(res);
-      showToast('✓ Nama dihapus dari catatan BT hari ini');
+      try {
+        const res = await api.deleteComicBt(btId, getTodayDate());
+        setComicBt(res);
+        showToast('✓ Nama dihapus dari catatan BT hari ini');
+      } catch (err) {
+        showToast(err instanceof Error ? `⚠️ ${err.message}` : '⚠️ Gagal menghapus catatan BT.');
+      }
     },
     [showToast],
   );
 
   const clearAllComicBt = useCallback(async () => {
-    const res = await api.clearComicBt();
-    setComicBt(res);
-    showToast('🧹 Catatan BT hari ini dikosongkan');
+    try {
+      const res = await api.clearComicBt(getTodayDate());
+      setComicBt(res);
+      showToast('🧹 Catatan BT hari ini dikosongkan');
+    } catch (err) {
+      showToast(err instanceof Error ? `⚠️ ${err.message}` : '⚠️ Gagal mengosongkan catatan BT.');
+    }
   }, [showToast]);
 
   // Career mutations
@@ -1697,16 +1670,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         void loadCareerRoadmap();
         void loadHealthRoadmap();
         void loadPmoTracker();
-        void loadSelfCompass();
       } else if (viewName === 'compass') {
         void loadSelfCompass();
         void loadJournalArchive();
         void loadSchedule();
         void loadCareerRoadmap();
         void loadPmoTracker();
-        if (params.tab && (['manual', 'systems', 'hd', 'shadow'] as const).includes(params.tab as CompassTab)) {
-          setCompassTab(params.tab as CompassTab);
-        }
       } else if (viewName === 'bank') {
         void loadTasks();
       } else if (viewName === 'comics') {
@@ -1786,12 +1755,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const nowDay = getTodayDate();
       if (nowDay !== lastDaySeenRef.current) {
         lastDaySeenRef.current = nowDay;
+        if (currentViewRef.current !== 'journal') {
+          currentDateRef.current = nowDay;
+          setCurrentDate(nowDay);
+          void loadIbadah(nowDay);
+        }
         setComicBt({ date: nowDay, items: [] });
         void loadComicBt(nowDay);
         void loadTasks();
         void loadSchedule();
         void loadCareerRoadmap();
-        void loadIbadah(nowDay);
         void loadPrayerTimes();
       }
     }, 5000);
@@ -1913,8 +1886,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setScheduleTab,
     tasksSubTab,
     setTasksSubTab,
-    compassTab,
-    setCompassTab,
     activePrayerKey,
     setActivePrayerKey,
     mobileSidebarOpen,
@@ -2008,9 +1979,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     selfCompass,
     loadSelfCompass,
     saveSelfCompassData,
-    setCompassMode,
-    addSacralCheck,
-    deleteSacralCheck,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

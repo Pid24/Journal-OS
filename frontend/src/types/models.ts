@@ -17,9 +17,6 @@ export type HealthTab = 'roadmap' | 'immunity' | 'circadian' | 'pmo';
 export type ComicTab = 'list' | 'bt';
 export type ScheduleTab = 'monthly' | 'weekly';
 export type TasksSubTab = 'active' | 'archive';
-export type CompassTab = 'manual' | 'systems' | 'hd' | 'shadow';
-export type CompassModeId = 'flow' | 'paralysis' | 'impulsive' | 'emotional_wall' | 'safe_vs_free';
-export type SacralResponse = 'gas' | 'berat';
 
 export interface SwitchViewParams {
   date?: string;
@@ -533,7 +530,6 @@ export interface AnalyticsResponse {
   pmo_patterns: AnalyticsPmoPatterns;
   pillars_snapshot: AnalyticsPillarsSnapshot;
   insights: AnalyticsInsight[];
-  compass_insights?: AnalyticsInsight[];
 }
 
 export interface CompassIdentity {
@@ -594,26 +590,17 @@ export interface CompassBaziPillar {
 }
 
 export interface CompassShadowProtocol {
-  id: CompassModeId | string;
+  id: string;
   icon: string;
   title: string;
   sources: string;
   symptom: string;
   steps: string[];
-  action_view: ViewName;
-  action_label: string;
-}
-
-export interface SacralCheckItem {
-  id: string;
-  question: string;
-  response: SacralResponse;
-  note: string;
-  created_at: string;
+  action_view?: ViewName;
+  action_label?: string;
 }
 
 export interface SelfCompassData {
-  current_mode: CompassModeId;
   updated_at: string;
   identity: CompassIdentity;
   operating_manual: CompassOperatingManual;
@@ -621,7 +608,6 @@ export interface SelfCompassData {
   human_design: CompassHumanDesign;
   bazi_pillars: CompassBaziPillar[];
   shadow_protocols: CompassShadowProtocol[];
-  sacral_checks: SacralCheckItem[];
 }
 
 export interface PrayerTimingsMap {

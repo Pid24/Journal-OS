@@ -72,9 +72,9 @@ async def add_comic_bt(payload: Dict[str, Any] = Body(...)):
 
 
 @router.delete("/api/comic-bt")
-async def clear_comic_bt():
-    """Kosongkan seluruh daftar catatan BT hari ini."""
-    return run_db_action(clear_comic_bt_db)
+async def clear_comic_bt(date: Optional[str] = Query(None)):
+    """Kosongkan daftar catatan BT untuk tanggal target (default hari ini)."""
+    return run_db_action(clear_comic_bt_db, today_str=date)
 
 
 @router.delete("/api/comic-bt/{bt_id}")

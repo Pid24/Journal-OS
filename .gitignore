@@ -8,12 +8,10 @@
 *.db-journal
 *.db-wal
 *.db-shm
-data/*.db
-data/*.db-journal
-data/*.db-wal
-data/*.db-shm
+*.db.bak*
+data/*.db*
 
-# Private Personal Journals & Media Attachments
+# Private Personal Journals, Exports & Media Attachments
 data/journals/*
 !data/journals/.gitkeep
 data/media/*
@@ -22,6 +20,12 @@ data/trash/
 data/backup_*
 data/rekapan_*.md
 rekapan_*.md
+data/rekapan_*.pdf
+rekapan_*.pdf
+*.pdf
+jadwal_harian.md
+mindmap_karier.md
+DOKUMENTASI_PROJECT.md
 
 # Python bytecode & virtual environments
 __pycache__/

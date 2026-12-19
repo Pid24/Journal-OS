@@ -1,27 +1,15 @@
-"""SQLite repository for Kompas Diri (Personal Blueprint, Sacral Checks & Adaptive Protocols)."""
+"""SQLite repository for Kompas Diri (Static Personal Blueprint & Profile Manual)."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
-import uuid
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 from backend.db import get_db
 from backend.utils import SAFE_URL_RE, dump_val, load_val, wib_now
 
-VALID_COMPASS_MODES = (
-    "flow",
-    "paralysis",
-    "impulsive",
-    "emotional_wall",
-    "safe_vs_free",
-)
-
-VALID_SACRAL_RESPONSES = ("gas", "berat")
-
 DEFAULT_SELF_COMPASS: Dict[str, Any] = {
-    "current_mode": "flow",
     "updated_at": "",
     "identity": {
         "full_name": "Rofid Nasif Annafie",
@@ -248,7 +236,6 @@ DEFAULT_SELF_COMPASS: Dict[str, Any] = {
             "action_label": "Cek Roadmap Karier",
         },
     ],
-    "sacral_checks": [],
 }
 
 
@@ -269,29 +256,6 @@ def _clean_overview_item(item: Any, fallback: Dict[str, Any]) -> Dict[str, Any]:
         "keywords": str(item.get("keywords") or fallback.get("keywords") or "").strip()[:240],
         "details": clean_details,
     }
-
-
-def _normalize_sacral_checks(raw_checks: Any) -> List[Dict[str, Any]]:
-    if not isinstance(raw_checks, list):
-        return []
-    out: List[Dict[str, Any]] = []
-    for item in raw_checks[:60]:
-        if not isinstance(item, dict):
-            continue
-        q = str(item.get("question") or "").strip()[:220]
-        if not q:
-            continue
-        resp = str(item.get("response") or "gas").strip().lower()
-        if resp not in VALID_SACRAL_RESPONSES:
-            resp = "gas"
-        out.append({
-            "id": str(item.get("id") or f"sac_{uuid.uuid4().hex[:8]}"),
-            "question": q,
-            "response": resp,
-            "note": str(item.get("note") or "").strip()[:300],
-            "created_at": str(item.get("created_at") or ""),
-        })
-    return out
 
 
 def _normalize_compass_payload(raw_data: Any) -> Dict[str, Any]:
@@ -351,12 +315,7 @@ def _normalize_compass_payload(raw_data: Any) -> Dict[str, Any]:
         json.dumps(raw_shadows if isinstance(raw_shadows, list) and raw_shadows else DEFAULT_SELF_COMPASS["shadow_protocols"])
     )
 
-    mode = str(raw_data.get("current_mode") or "flow").strip()
-    if mode not in VALID_COMPASS_MODES:
-        mode = "flow"
-
     return {
-        "current_mode": mode,
         "updated_at": str(raw_data.get("updated_at") or ""),
         "identity": identity,
         "operating_manual": operating_manual,
@@ -364,7 +323,6 @@ def _normalize_compass_payload(raw_data: Any) -> Dict[str, Any]:
         "human_design": human_design,
         "bazi_pillars": bazi_pillars,
         "shadow_protocols": shadow_protocols,
-        "sacral_checks": _normalize_sacral_checks(raw_data.get("sacral_checks")),
     }
 
 
@@ -409,7 +367,7 @@ def get_self_compass_db() -> Dict[str, Any]:
 
 
 def save_self_compass_db(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Validate and save full Kompas Diri blueprint while preserving sacral checks if omitted."""
+    """Validate and save static Kompas Diri profile & operating manual."""
     if not isinstance(payload, dict):
         raise ValueError("Payload Kompas Diri harus berupa objek")
     with get_db() as con:
@@ -417,53 +375,5 @@ def save_self_compass_db(payload: Dict[str, Any]) -> Dict[str, Any]:
         merged = {
             **existing,
             **payload,
-            "sacral_checks": payload.get("sacral_checks", existing.get("sacral_checks", [])),
         }
         return _save_compass_in_tx(con, merged)
-
-
-def set_compass_mode_db(mode: str) -> Dict[str, Any]:
-    """Update the user's active energy/mindset mode atomically."""
-    clean_mode = str(mode or "").strip()
-    if clean_mode not in VALID_COMPASS_MODES:
-        raise ValueError("Mode Kompas Diri tidak valid")
-    with get_db() as con:
-        cur = _load_compass_in_tx(con)
-        cur["current_mode"] = clean_mode
-        return _save_compass_in_tx(con, cur)
-
-
-def add_sacral_check_db(question: str, response: str, note: str = "") -> Dict[str, Any]:
-    """Log a concrete Sacral Authority gut-check ('gas' vs 'berat')."""
-    clean_q = str(question or "").strip()[:220]
-    if not clean_q:
-        raise ValueError("Pertanyaan atau opsi Sacral Check tidak boleh kosong")
-    clean_resp = str(response or "").strip().lower()
-    if clean_resp not in VALID_SACRAL_RESPONSES:
-        raise ValueError("Respons Sacral harus 'gas' atau 'berat'")
-    entry = {
-        "id": f"sac_{uuid.uuid4().hex[:8]}",
-        "question": clean_q,
-        "response": clean_resp,
-        "note": str(note or "").strip()[:300],
-        "created_at": wib_now().isoformat(timespec="seconds"),
-    }
-    with get_db() as con:
-        cur = _load_compass_in_tx(con)
-        checks = [entry] + list(cur.get("sacral_checks") or [])
-        cur["sacral_checks"] = checks[:60]
-        saved = _save_compass_in_tx(con, cur)
-    return {"saved": True, "entry": entry, "data": saved}
-
-
-def delete_sacral_check_db(check_id: str) -> Dict[str, Any]:
-    """Delete a Sacral Authority check entry by ID."""
-    with get_db() as con:
-        cur = _load_compass_in_tx(con)
-        before = list(cur.get("sacral_checks") or [])
-        filtered = [c for c in before if c.get("id") != check_id]
-        if len(filtered) == len(before):
-            return {"deleted": False, "data": cur}
-        cur["sacral_checks"] = filtered
-        saved = _save_compass_in_tx(con, cur)
-    return {"deleted": True, "data": saved}

@@ -2943,142 +2943,21 @@ button:disabled {
   color: var(--text-muted);
 }
 
-.compass-mode-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.compass-details-disclosure {
+  border-top: 1px dashed var(--border-light);
+  padding-top: 10px;
 }
 
-.compass-mode-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 13px;
-  border-radius: 999px;
-  border: 1px solid var(--border-light);
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
-  font-family: var(--font-sans);
-  font-size: 0.78rem;
-  font-weight: 600;
+.compass-details-summary {
   cursor: pointer;
-  transition: all 0.14s ease;
-}
-
-.compass-mode-pill.is-sm {
-  padding: 5px 10px;
-  font-size: 0.73rem;
-}
-
-.compass-mode-pill:hover {
-  border-color: var(--border-mid);
-  background: var(--bg-hover);
-  color: var(--text-main);
-}
-
-.compass-mode-pill.active {
-  background: var(--accent-primary);
-  border-color: var(--accent-primary);
-  color: #ffffff;
-}
-
-.compass-mode-pill.is-flow.active {
-  background: #10b981;
-  border-color: #10b981;
-}
-
-.compass-mode-pill.is-paralysis.active {
-  background: #3b82f6;
-  border-color: #3b82f6;
-}
-
-.compass-mode-pill.is-impulsive.active {
-  background: #f59e0b;
-  border-color: #f59e0b;
-  color: #111827;
-}
-
-.compass-mode-pill.is-emotional.active {
-  background: #0ea5e9;
-  border-color: #0ea5e9;
-}
-
-.compass-mode-pill.is-safe.active {
-  background: #8b5cf6;
-  border-color: #8b5cf6;
-}
-
-.compass-mode-callout {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-light);
-  border-left: 4px solid var(--accent-primary);
-  flex-wrap: wrap;
-}
-
-.compass-mode-callout.is-flow {
-  border-left-color: #10b981;
-}
-
-.compass-mode-callout.is-impulsive {
-  border-left-color: #f59e0b;
-}
-
-.compass-mode-callout.is-emotional {
-  border-left-color: #0ea5e9;
-}
-
-.compass-mode-callout.is-safe {
-  border-left-color: #8b5cf6;
-}
-
-.compass-callout-main {
-  flex: 1;
-  min-width: 240px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.compass-callout-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.88rem;
-  color: var(--text-main);
-}
-
-.compass-callout-diag {
-  margin: 0;
-  font-size: 0.81rem;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-.compass-callout-action-box {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 0.81rem;
-  color: var(--text-main);
-  line-height: 1.45;
-  margin-top: 2px;
-}
-
-.callout-badge {
-  font-size: 0.68rem;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--accent-subtle);
+  font-size: 0.8rem;
+  font-weight: 600;
   color: var(--accent-primary);
-  white-space: nowrap;
-  flex-shrink: 0;
+  user-select: none;
+}
+
+.compass-details-body {
+  margin-top: 12px;
 }
 
 .compass-manual-grid {
@@ -3111,139 +2990,6 @@ button:disabled {
   color: var(--text-secondary);
   line-height: 1.5;
   white-space: pre-line;
-}
-
-.compass-sacral-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.compass-sacral-btns {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.btn-sacral-gas,
-.btn-sacral-berat {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border-radius: var(--radius-md);
-  font-family: var(--font-sans);
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
-  border: 1px solid transparent;
-  transition: all 0.14s ease;
-  white-space: nowrap;
-}
-
-.btn-sacral-gas.is-compact,
-.btn-sacral-berat.is-compact {
-  padding: 7px 11px;
-  font-size: 0.76rem;
-}
-
-.btn-sacral-gas {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
-  border-color: rgba(16, 185, 129, 0.35);
-}
-
-.btn-sacral-gas:hover {
-  background: #10b981;
-  color: #ffffff;
-}
-
-[data-theme="light"] .btn-sacral-gas {
-  color: #059669;
-}
-
-[data-theme="light"] .btn-sacral-gas:hover {
-  color: #ffffff;
-}
-
-.btn-sacral-berat {
-  background: rgba(239, 68, 68, 0.13);
-  color: #f87171;
-  border-color: rgba(239, 68, 68, 0.32);
-}
-
-.btn-sacral-berat:hover {
-  background: #ef4444;
-  color: #ffffff;
-}
-
-[data-theme="light"] .btn-sacral-berat {
-  color: #dc2626;
-}
-
-[data-theme="light"] .btn-sacral-berat:hover {
-  color: #ffffff;
-}
-
-.compass-sacral-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.compass-sacral-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-}
-
-.sacral-pill {
-  font-size: 0.68rem;
-  font-weight: 800;
-  padding: 3px 8px;
-  border-radius: 999px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.sacral-pill.is-gas {
-  background: rgba(16, 185, 129, 0.16);
-  color: #10b981;
-}
-
-[data-theme="light"] .sacral-pill.is-gas {
-  color: #059669;
-}
-
-.sacral-pill.is-berat {
-  background: rgba(239, 68, 68, 0.14);
-  color: #f87171;
-}
-
-[data-theme="light"] .sacral-pill.is-berat {
-  color: #dc2626;
-}
-
-.sacral-row-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.sacral-row-q {
-  font-size: 0.84rem;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.sacral-row-meta {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  margin-top: 2px;
 }
 
 .compass-table-wrap {
@@ -3412,35 +3158,6 @@ button:disabled {
   line-height: 1.48;
 }
 
-.compass-shadow-card.is-active-shadow {
-  border-color: var(--accent-primary);
-  box-shadow: 0 0 0 1px var(--accent-primary);
-}
-
-.compass-shadow-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.compass-active-flag {
-  font-size: 0.68rem;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--accent-subtle);
-  color: var(--accent-primary);
-  white-space: nowrap;
-}
-
-.compass-shadow-symptom {
-  margin: 0;
-  font-size: 0.81rem;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
 .compass-shadow-steps {
   margin: 0;
   padding-left: 18px;
@@ -3450,16 +3167,6 @@ button:disabled {
   font-size: 0.81rem;
   color: var(--text-main);
   line-height: 1.48;
-}
-
-.compass-shadow-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 8px;
-  flex-wrap: wrap;
 }
 
 .compass-edit-card {
@@ -3496,80 +3203,6 @@ button:disabled {
   gap: 10px;
 }
 
-/* Dashboard Kompas Widget */
-.dash-compass-card {
-  gap: 12px;
-}
-
-.dash-compass-advice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-light);
-  border-left: 3px solid var(--accent-primary);
-  flex-wrap: wrap;
-}
-
-.dash-compass-advice.is-flow {
-  border-left-color: #10b981;
-}
-
-.dash-compass-advice.is-impulsive {
-  border-left-color: #f59e0b;
-}
-
-.dash-compass-advice.is-emotional {
-  border-left-color: #0ea5e9;
-}
-
-.dash-compass-advice.is-safe {
-  border-left-color: #8b5cf6;
-}
-
-.dash-compass-advice-text {
-  flex: 1;
-  min-width: 220px;
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-  line-height: 1.45;
-}
-
-.dash-compass-advice-text strong {
-  color: var(--text-main);
-}
-
-.dash-sacral-quick-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.dash-sacral-quick-row .modern-input {
-  flex: 1;
-}
-
-/* Journal Compass Prompts Bar */
-.journal-compass-prompts-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-  padding-bottom: 10px;
-  border-bottom: 1px dashed var(--border-light);
-}
-
-.journal-compass-label {
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  margin-right: 2px;
-}
-
 @media (max-width: 900px) {
   .compass-hero-grid,
   .compass-manual-grid,
@@ -3585,14 +3218,5 @@ button:disabled {
 @media (max-width: 560px) {
   .compass-hd-props-grid {
     grid-template-columns: 1fr;
-  }
-
-  .dash-sacral-quick-row {
-    flex-wrap: wrap;
-  }
-
-  .dash-sacral-quick-row .modern-input {
-    width: 100%;
-    flex: 1 0 100%;
   }
 }

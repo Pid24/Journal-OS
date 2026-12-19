@@ -34,13 +34,34 @@ export const CareerPage: React.FC = () => {
   const boardRef = useRef<HTMLDivElement | null>(null);
   const nodeRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const notesTimerRef = useRef<number | null>(null);
+  const careerRoadmapRef = useRef(careerRoadmap);
+  const latestNotesRef = useRef('');
+
+  useEffect(() => {
+    careerRoadmapRef.current = careerRoadmap;
+  }, [careerRoadmap]);
 
   // Keep notes draft synchronized cleanly unless dirty
   useEffect(() => {
     if (careerRoadmap && !careerNotesDirtyRef.current) {
-      setNotesDraft(careerRoadmap.notes || '');
+      const nextNotes = careerRoadmap.notes || '';
+      latestNotesRef.current = nextNotes;
+      setNotesDraft(nextNotes);
     }
   }, [careerNotesDirtyRef, careerRoadmap]);
+
+  useEffect(() => {
+    return () => {
+      if (notesTimerRef.current) {
+        window.clearTimeout(notesTimerRef.current);
+        notesTimerRef.current = null;
+        const latestRoadmap = careerRoadmapRef.current;
+        if (latestRoadmap && careerNotesDirtyRef.current) {
+          void saveCareerRoadmapData({ ...latestRoadmap, notes: latestNotesRef.current });
+        }
+      }
+    };
+  }, [careerNotesDirtyRef, saveCareerRoadmapData]);
 
   // Reset invalid selected node if branch deleted
   useEffect(() => {
@@ -122,13 +143,15 @@ export const CareerPage: React.FC = () => {
   }, [computeSvgLines]);
 
   const handleNotesChange = (val: string) => {
+    latestNotesRef.current = val;
     setNotesDraft(val);
     careerNotesDirtyRef.current = true;
     if (notesTimerRef.current) window.clearTimeout(notesTimerRef.current);
     notesTimerRef.current = window.setTimeout(() => {
       notesTimerRef.current = null;
-      if (!careerRoadmap) return;
-      void saveCareerRoadmapData({ ...careerRoadmap, notes: val });
+      const latestRoadmap = careerRoadmapRef.current;
+      if (!latestRoadmap) return;
+      void saveCareerRoadmapData({ ...latestRoadmap, notes: val });
     }, 500);
   };
 
@@ -658,7 +681,7 @@ export const CareerPage: React.FC = () => {
                 <h3 className="career-section-heading">📝 Catatan Progres &amp; Evaluasi Karier</h3>
                 <textarea
                   className="career-notes-textarea"
-                  placeholder="Catat progres CBT TOAFL, feedback interview HR/User, atau evaluasi belajar SKD di sini (tersimpan otomatis)..."
+                  placeholder="Catat progres Web CPNS & Journal OS, feedback lamaran Plan B, atau evaluasi try out SKD di sini (tersimpan otomatis)..."
                   value={notesDraft}
                   onChange={(e) => handleNotesChange(e.target.value)}
                 />

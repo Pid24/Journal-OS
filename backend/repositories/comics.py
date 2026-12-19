@@ -291,10 +291,19 @@ def _purge_stale_bt_rows_if_current(con: sqlite3.Connection, target_date: str) -
 def get_comic_bt_db(today_str: Optional[str] = None) -> Dict[str, Any]:
     """Retrieve today's BT partner list (auto-resetting stale prior-day entries on day change)."""
     target_date = _bt_today_str(today_str)
-    should_purge = abs((datetime.strptime(target_date, "%Y-%m-%d").date() - wib_now().date()).days) <= 1
-    with get_db(write=should_purge) as con:
-        if should_purge:
-            _purge_stale_bt_rows_if_current(con, target_date)
+    should_check_purge = abs((datetime.strptime(target_date, "%Y-%m-%d").date() - wib_now().date()).days) <= 1
+    has_stale = False
+    with get_db(write=False) as con:
+        if should_check_purge:
+            has_stale = con.execute(
+                "SELECT 1 FROM comic_bt_logs WHERE log_date < ? LIMIT 1",
+                (target_date,),
+            ).fetchone() is not None
+        if not has_stale:
+            items = _fetch_today_bt_rows(con, target_date)
+            return {"date": target_date, "items": items}
+    with get_db(write=True) as con:
+        _purge_stale_bt_rows_if_current(con, target_date)
         items = _fetch_today_bt_rows(con, target_date)
     return {"date": target_date, "items": items}
 
@@ -357,8 +366,9 @@ def delete_comic_bt_db(bt_id: str, today_str: Optional[str] = None) -> Dict[str,
 
 
 def clear_comic_bt_db(today_str: Optional[str] = None) -> Dict[str, Any]:
-    """Remove all BT log entries."""
+    """Remove BT log entries for target_date only."""
     target_date = _bt_today_str(today_str)
     with get_db() as con:
-        con.execute("DELETE FROM comic_bt_logs")
-    return {"cleared": True, "date": target_date, "items": []}
+        con.execute("DELETE FROM comic_bt_logs WHERE log_date = ?", (target_date,))
+        remaining = _fetch_today_bt_rows(con, target_date)
+    return {"cleared": True, "date": target_date, "items": remaining}

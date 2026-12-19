@@ -11,7 +11,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend.db import get_db
 from backend.repositories.career import _normalize_career_payload
-from backend.repositories.compass import _normalize_compass_payload
 from backend.repositories.health import _parse_iso_wib
 from backend.repositories.journals import _is_journal_meaningful
 from backend.repositories.schedule import SCHEDULE_WEEKDAYS, _normalize_schedule_payload
@@ -873,87 +872,6 @@ def get_analytics_db(range_key: str = "30d") -> Dict[str, Any]:
             ),
         })
 
-    # 14. Kompas Diri (Self-Blueprint + Live Telemetry Synthesis)
-    compass_data = _normalize_compass_payload(load_val(settings_map.get("self_compass")))
-    sacral_checks = compass_data.get("sacral_checks") or []
-    sacral_gas = sum(1 for c in sacral_checks if c.get("response") == "gas")
-    sacral_berat = sum(1 for c in sacral_checks if c.get("response") == "berat")
-    compass_insights: List[Dict[str, Any]] = []
-
-    if career_pct_avg >= 60 or schedule_pct_avg >= 60:
-        compass_insights.append({
-            "tone": "positive",
-            "icon": "🪵",
-            "title": "Elemen Kayu & Generator Satisfaction Aktif",
-            "text": (
-                f"Eksekusi jadwal ({schedule_pct_avg}%) dan target karier ({career_pct_avg}%) menunjukkan pola Elemen Kayu "
-                "berjalan konkret—menjaga ritme Gate 15–5 dan memuaskan mesin energi Generator-mu."
-            ),
-        })
-    else:
-        compass_insights.append({
-            "tone": "info",
-            "icon": "🪵",
-            "title": "Jembatan Split Definition: Butuh Output Kayu Kecil",
-            "text": (
-                f"Dengan capaian jadwal {schedule_pct_avg}% dan karier {career_pct_avg}%, waspadai jeda antara kepala yang ramai "
-                "(Ajna 17–62 / Double 7) dan aksi tubuh. Mulai dari 1 aksi 5 menit atau pindah suasana agar energi Split menyambung."
-            ),
-        })
-
-    if pmo_patterns["peak_window"]:
-        pw = pmo_patterns["peak_window"]
-        compass_insights.append({
-            "tone": "warning",
-            "icon": "⚡",
-            "title": "Radar Wu–Wu Self-Penalty & Moon Sagitarius",
-            "text": (
-                f"Catatan PMO terbanyak ada di {pw['label']} ({pw['pct']}%). Sesuai peta BaZi (Wu–Wu) dan Moon Sagitarius, "
-                "fase gelisah/bosan sering memicu pencarian lega instan—kunci dengan gerak fisik ringan & jadwal hiburan tetap 19:30."
-            ),
-        })
-    else:
-        compass_insights.append({
-            "tone": "positive",
-            "icon": "🛡️",
-            "title": "Kendali Energi Sacral & Air Terjaga",
-            "text": (
-                f"Streak bersih PMO saat ini {round(current_pmo_hours / 24.0, 1)} hari. "
-                "Saat energi Sacral diarahkan ke karya nyata (Kayu) dan ritme tidur terjaga, dorongan impulsif Wu–Wu jauh lebih jinak."
-            ),
-        })
-
-    if len(journal_records) > 0:
-        compass_insights.append({
-            "tone": "positive",
-            "icon": "🌊",
-            "title": "Katup Open Solar Plexus & Double 7",
-            "text": (
-                f"Kamu telah menuliskan {len(journal_records)} jurnal ({summary['total_words']:,} kata). "
-                "Menulis rutin berfungsi sebagai katup aman agar emosi Open Solar Plexus dan pikiran Double 7 tidak menumpuk diam-diam."
-            ).replace(",", "."),
-        })
-
-    if sacral_checks:
-        compass_insights.append({
-            "tone": "info",
-            "icon": "🔥",
-            "title": "Latihan Sacral Authority (Wait to Respond)",
-            "text": (
-                f"Sudah tercatat {len(sacral_checks)} Sacral Check ({sacral_gas} Gas vs {sacral_berat} Berat). "
-                "Teruskan memutus overthinking Ajna dengan respons perut spontan pada opsi nyata."
-            ),
-        })
-    else:
-        compass_insights.append({
-            "tone": "info",
-            "icon": "🔥",
-            "title": "Sacral Authority Belum Dipakai di Log",
-            "text": (
-                "Saat ragu soal lowongan, tugas, atau keputusan harian, catat di Sacral Check (Gas vs Berat) agar tidak terjebak Analysis Paralysis Double 7."
-            ),
-        })
-
     return {
         "range": normalized_range,
         "generated_at": wib_now().isoformat(timespec="seconds"),
@@ -974,5 +892,4 @@ def get_analytics_db(range_key: str = "30d") -> Dict[str, Any]:
         "pmo_patterns": pmo_patterns,
         "pillars_snapshot": pillars_snapshot,
         "insights": insights,
-        "compass_insights": compass_insights,
     }

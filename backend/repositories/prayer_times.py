@@ -186,8 +186,10 @@ def save_prayer_times_batch_db(entries: Dict[str, Dict[str, Any]]) -> None:
     """Persist fetched date->timings entries into app_settings cache, pruning old dates."""
     if not entries:
         return
-    now_iso = wib_now().isoformat(timespec="seconds")
-    cutoff = (wib_now().date() - timedelta(days=7)).isoformat()
+    now_dt = wib_now()
+    now_iso = now_dt.isoformat(timespec="seconds")
+    today_str = now_dt.date().isoformat()
+    cutoff = (now_dt.date() - timedelta(days=7)).isoformat()
     with get_db() as con:
         cache = _read_cache_map(con)
         for k, v in entries.items():
@@ -196,15 +198,22 @@ def save_prayer_times_batch_db(entries: Dict[str, Dict[str, Any]]) -> None:
                 "timezone": v.get("timezone") or "Asia/Jakarta",
                 "fetched_at": v.get("fetched_at") or now_iso,
             }
-        # Prune stale keys older than 7 days and bound max size
-        kept_items = [
+        # Prune stale keys older than 7 days, preserving today & upcoming dates first.
+        valid_items = [
             (k, v)
             for k, v in cache.items()
             if isinstance(v, dict) and k.split("|", 1)[0] >= cutoff
         ]
-        kept_items.sort(key=lambda kv: kv[0])
-        if len(kept_items) > MAX_CACHED_KEYS:
-            kept_items = kept_items[-MAX_CACHED_KEYS:]
+        future_and_today = sorted(
+            (kv for kv in valid_items if kv[0].split("|", 1)[0] >= today_str),
+            key=lambda kv: kv[0],
+        )
+        recent_past = sorted(
+            (kv for kv in valid_items if kv[0].split("|", 1)[0] < today_str),
+            key=lambda kv: kv[0],
+            reverse=True,
+        )
+        kept_items = (future_and_today + recent_past)[:MAX_CACHED_KEYS]
         pruned = dict(kept_items)
         con.execute(
             """

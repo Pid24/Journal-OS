@@ -16,8 +16,6 @@ import type {
   PmoData,
   PrayerTimesResponse,
   PrayersMap,
-  SacralCheckItem,
-  SacralResponse,
   ScheduleBlock,
   ScheduleData,
   SearchLocationItem,
@@ -190,7 +188,10 @@ export const api = {
     requestJson<ComicBtState>(`/api/comic-bt/${encodeURIComponent(btId)}?date=${encodeURIComponent(date)}`, {
       method: 'DELETE',
     }),
-  clearComicBt: () => requestJson<ComicBtState>('/api/comic-bt', { method: 'DELETE' }),
+  clearComicBt: (date?: string) =>
+    requestJson<ComicBtState>(date ? `/api/comic-bt?date=${encodeURIComponent(date)}` : '/api/comic-bt', {
+      method: 'DELETE',
+    }),
 
   // Career & Schedule
   getCareerRoadmap: () => requestJson<CareerRoadmapData>('/api/career-roadmap'),
@@ -234,7 +235,7 @@ export const api = {
   getAnalytics: (range: AnalyticsRange = '30d') =>
     requestJson<AnalyticsResponse>(`/api/analytics?range=${encodeURIComponent(range)}`),
 
-  // Kompas Diri (Self Blueprint & Sacral Authority)
+  // Kompas Diri (Static Personal Blueprint)
   getSelfCompass: () => requestJson<SelfCompassData>('/api/self-compass'),
   saveSelfCompass: (payload: Partial<SelfCompassData>) =>
     requestJson<{ saved: boolean; data: SelfCompassData }>('/api/self-compass', {
@@ -242,23 +243,6 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  setCompassMode: (mode: string) =>
-    requestJson<{ saved: boolean; data: SelfCompassData }>('/api/self-compass/mode', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode }),
-    }),
-  addSacralCheck: (question: string, response: SacralResponse, note = '') =>
-    requestJson<{ saved: boolean; entry: SacralCheckItem; data: SelfCompassData }>('/api/self-compass/sacral', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, response, note }),
-    }),
-  deleteSacralCheck: (checkId: string) =>
-    requestJson<{ deleted: boolean; data: SelfCompassData }>(
-      `/api/self-compass/sacral/${encodeURIComponent(checkId)}`,
-      { method: 'DELETE' },
-    ),
 
   // Weather, Geolocation, Prayer Times & Backup
   getWeather: (lat: number, lon: number) =>
@@ -286,6 +270,12 @@ export const api = {
     ),
   searchLocation: (q: string) =>
     requestJson<SearchLocationItem[]>(`/api/search-location?q=${encodeURIComponent(q)}`),
+  verifyLockPassword: (password: string) =>
+    requestJson<{ unlocked: boolean }>('/api/lock/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    }),
   downloadBackupZip: async (): Promise<Blob> => {
     const resp = await fetch(`${API_BASE}/api/backup/export`);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);

@@ -68,11 +68,8 @@ from backend.repositories.trackers import (
 from backend.repositories.analytics import get_analytics_db
 from backend.repositories.compass import (
     DEFAULT_SELF_COMPASS,
-    add_sacral_check_db,
-    delete_sacral_check_db,
     get_self_compass_db,
     save_self_compass_db,
-    set_compass_mode_db,
 )
 from backend.repositories.prayer_times import (
     build_offline_prayer_response,
@@ -96,7 +93,6 @@ __all__ = [
     "SCHEDULE_CATEGORIES",
     "SCHEDULE_WEEKDAYS",
     "add_comic_bt_db",
-    "add_sacral_check_db",
     "build_offline_prayer_response",
     "calculate_prayer_times_offline",
     "clear_comic_bt_db",
@@ -104,7 +100,6 @@ __all__ = [
     "delete_comic_db",
     "delete_journal_db",
     "delete_pmo_relapse_db",
-    "delete_sacral_check_db",
     "delete_schedule_block_db",
     "get_analytics_db",
     "get_cached_prayer_times_db",
@@ -141,7 +136,6 @@ __all__ = [
     "search_journals_db",
     "seed_default_comics_if_empty",
     "seed_default_pmo_if_empty",
-    "set_compass_mode_db",
     "toggle_career_daily_target_db",
     "toggle_health_item_db",
     "toggle_schedule_completion_db",

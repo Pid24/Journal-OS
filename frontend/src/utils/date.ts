@@ -174,11 +174,13 @@ export function getMonthLabel(year: number, monthIndex: number): string {
 export function getFormattedWibDateTime(isoStr: string): string {
   const d = new Date(isoStr);
   if (isNaN(d.getTime())) return isoStr || '-';
-  return `${DAY_NAMES_SHORT[d.getDay()]}, ${d.getDate()} ${MONTH_NAMES_SHORT[d.getMonth()]} ${d.getFullYear()} — ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} WIB`;
+  const wib = new Date(d.getTime() + 7 * 3600 * 1000);
+  return `${DAY_NAMES_SHORT[wib.getUTCDay()]}, ${wib.getUTCDate()} ${MONTH_NAMES_SHORT[wib.getUTCMonth()]} ${wib.getUTCFullYear()} — ${String(wib.getUTCHours()).padStart(2, '0')}:${String(wib.getUTCMinutes()).padStart(2, '0')} WIB`;
 }
 
 export function getShortWibDateTime(isoStr: string): string {
   const d = new Date(isoStr);
   if (isNaN(d.getTime())) return '-';
-  return `${d.getDate()} ${MONTH_NAMES_SHORT[d.getMonth()]}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} WIB`;
+  const wib = new Date(d.getTime() + 7 * 3600 * 1000);
+  return `${wib.getUTCDate()} ${MONTH_NAMES_SHORT[wib.getUTCMonth()]}, ${String(wib.getUTCHours()).padStart(2, '0')}:${String(wib.getUTCMinutes()).padStart(2, '0')} WIB`;
 }

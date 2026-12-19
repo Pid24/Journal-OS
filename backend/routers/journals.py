@@ -195,18 +195,18 @@ async def save_journal(date: str, payload: JournalBody):
 
     now_str = res.get("updated_at") or wib_now().strftime("%H:%M:%S")
     md_content = build_md(
-        title=payload.title,
-        location=payload.location,
-        weather=payload.weather,
+        title=res.get("title", payload.title),
+        location=res.get("location", payload.location),
+        weather=res.get("weather", payload.weather),
         updated_at=now_str,
         body=res.get("body") if res.get("body") is not None else payload.body,
-        mood=payload.mood or 0,
-        focus=payload.focus,
-        gratitude=payload.gratitude,
-        reflection_good=payload.reflection_good,
-        reflection_better=payload.reflection_better,
-        tags=payload.tags or [],
-        images=payload.images or [],
+        mood=res.get("mood") if res.get("mood") is not None else (payload.mood or 0),
+        focus=res.get("focus", payload.focus),
+        gratitude=res.get("gratitude", payload.gratitude),
+        reflection_good=res.get("reflection_good", payload.reflection_good),
+        reflection_better=res.get("reflection_better", payload.reflection_better),
+        tags=res.get("tags") if res.get("tags") is not None else (payload.tags or []),
+        images=res.get("images") if res.get("images") is not None else (payload.images or []),
     )
     temp_path = path.with_suffix(f".tmp.{uuid.uuid4().hex[:8]}")
     try:
@@ -282,28 +282,44 @@ async def get_embed(payload: EmbedRequest):
         client_cls = _http_client_cls()
         async with client_cls(timeout=8, follow_redirects=False) as client:
             current_url = url
-            resp = None
+            html = ""
+            fetched = False
+            too_many_redirects = False
             for _ in range(4):
                 domain = await _validate_public_http_url(current_url)
-                resp = await client.get(
+                async with client.stream(
+                    "GET",
                     current_url,
                     headers={"User-Agent": "Mozilla/5.0 (compatible; JournalingOS/1.0)"},
-                )
-                if resp.is_redirect and resp.headers.get("location"):
-                    current_url = urljoin(current_url, resp.headers["location"])
-                    continue
-                break
-            if resp is None:
-                raise ValueError("Tidak ada respons dari URL")
-            if resp.is_redirect:
+                ) as resp:
+                    if resp.is_redirect and resp.headers.get("location"):
+                        current_url = urljoin(current_url, resp.headers["location"])
+                        continue
+                    if resp.is_redirect:
+                        too_many_redirects = True
+                        break
+                    resp.raise_for_status()
+                    ctype = (resp.headers.get("content-type") or "").lower()
+                    if ctype and "html" not in ctype and "text/" not in ctype:
+                        raise HTTPException(status_code=422, detail="URL bukan halaman HTML yang dapat dipratinjau")
+                    cl_header = resp.headers.get("content-length")
+                    if cl_header and cl_header.isdigit() and int(cl_header) > MAX_EMBED_BYTES:
+                        raise HTTPException(status_code=422, detail="Ukuran halaman melebihi batas pratinjau 2MB")
+                    chunks = bytearray()
+                    async for chunk in resp.aiter_bytes():
+                        chunks.extend(chunk)
+                        if len(chunks) > MAX_EMBED_BYTES:
+                            raise HTTPException(status_code=422, detail="Ukuran halaman melebihi batas pratinjau 2MB")
+                    encoding = resp.encoding or "utf-8"
+                    html = bytes(chunks).decode(encoding, errors="replace")
+                    fetched = True
+                    break
+            else:
+                too_many_redirects = True
+            if too_many_redirects:
                 raise HTTPException(status_code=422, detail="Terlalu banyak redirect pada URL")
-            resp.raise_for_status()
-            ctype = (resp.headers.get("content-type") or "").lower()
-            if ctype and "html" not in ctype and "text/" not in ctype:
-                raise HTTPException(status_code=422, detail="URL bukan halaman HTML yang dapat dipratinjau")
-            if len(resp.content) > MAX_EMBED_BYTES:
-                raise HTTPException(status_code=422, detail="Ukuran halaman melebihi batas pratinjau 2MB")
-            html = resp.text
+            if not fetched:
+                raise ValueError("Tidak ada respons dari URL")
     except HTTPException:
         raise
     except Exception as exc:

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import os
 import re
 import sqlite3
@@ -14,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from backend.db import resolve_app_paths
@@ -542,3 +544,19 @@ async def export_backup(background_tasks: BackgroundTasks):
         if tmp_zip_path.exists():
             tmp_zip_path.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=f"Gagal membuat backup: {exc}") from exc
+
+
+_DEFAULT_LOCK_SHA256 = "276661ecec843f1e2edcc1b74423405dc96feed88e023dbb5c7b2d31324916a3"
+
+
+@router.post("/api/lock/verify")
+async def verify_app_lock(payload: Dict[str, Any] = Body(...)):
+    """Verify personal app lock password server-side (configurable via JOURNAL_LOCK_PASSWORD)."""
+    candidate = str(payload.get("password") or "").strip()
+    env_pw = os.environ.get("JOURNAL_LOCK_PASSWORD")
+    if env_pw is not None and env_pw.strip():
+        ok = hmac.compare_digest(candidate, env_pw.strip())
+    else:
+        digest = hashlib.sha256(candidate.encode("utf-8")).hexdigest()
+        ok = hmac.compare_digest(digest, _DEFAULT_LOCK_SHA256)
+    return {"unlocked": ok}

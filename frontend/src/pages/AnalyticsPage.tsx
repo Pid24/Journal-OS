@@ -379,33 +379,6 @@ export const AnalyticsPage: React.FC = () => {
               </div>
             </section>
 
-            {Array.isArray(data.compass_insights) && data.compass_insights.length > 0 && (
-              <section className="analytics-section">
-                <div className="analytics-section-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                  <div>
-                    <h2 className="analytics-section-title">🧭 Pembacaan Berbasis Kompas Diri</h2>
-                    <p className="analytics-section-sub">
-                      Menghubungkan data aktualmu dengan pola Generator 5/1, Double 7, BaZi Elemen Kayu &amp; Open Solar Plexus
-                    </p>
-                  </div>
-                  <button type="button" className="btn-subtle-pill" onClick={() => switchView('compass')}>
-                    Buka Kompas Diri →
-                  </button>
-                </div>
-                <div className="analytics-insights-grid">
-                  {data.compass_insights.map((ins, idx) => (
-                    <div key={`comp-${idx}`} className={`analytics-insight-card tone-${ins.tone}`}>
-                      <div className="analytics-insight-icon">{ins.icon}</div>
-                      <div className="analytics-insight-body">
-                        <div className="analytics-insight-title">{ins.title}</div>
-                        <p className="analytics-insight-text">{ins.text}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
             {/* 3. Interactive Multi-Metric Trend SVG Chart */}
             <section className="analytics-card">
               <div className="analytics-card-head">

@@ -7,7 +7,6 @@ import {
   formatLocalYYYYMMDD,
   getMonthLabel,
   getNowHHMM,
-  getTodayDate,
   parseLocalYYYYMMDD,
 } from '../utils/date';
 import { computeLivePrayerStatus, formatPrayerCountdownCompact } from '../utils/prayerTimes';
@@ -35,20 +34,50 @@ export const SchedulePage: React.FC = () => {
     switchView,
   } = useApp();
 
-  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDate());
-  const [viewYear, setViewYear] = useState<number>(() => new Date().getFullYear());
-  const [viewMonth, setViewMonth] = useState<number>(() => new Date().getMonth());
+  const nowMs = useNowMs(1000);
+  const todayStr = formatLocalYYYYMMDD(new Date(nowMs));
+  const [selectedDate, setSelectedDate] = useState<string>(() => todayStr);
+  const [viewYear, setViewYear] = useState<number>(() => new Date(nowMs).getFullYear());
+  const [viewMonth, setViewMonth] = useState<number>(() => new Date(nowMs).getMonth());
   const [notesDraft, setNotesDraft] = useState('');
   const [notesStatus, setNotesStatus] = useState('Tersimpan');
   const notesTimerRef = useRef<number | null>(null);
-  const nowMs = useNowMs(1000);
+  const latestNotesRef = useRef('');
+  const prevTodayRef = useRef(todayStr);
   const prayerLive = computeLivePrayerStatus(prayerTimes, nowMs);
 
   useEffect(() => {
+    if (todayStr !== prevTodayRef.current) {
+      const prevToday = prevTodayRef.current;
+      prevTodayRef.current = todayStr;
+      if (selectedDate === prevToday) {
+        setSelectedDate(todayStr);
+        const dt = parseLocalYYYYMMDD(todayStr);
+        setViewYear(dt.getFullYear());
+        setViewMonth(dt.getMonth());
+      }
+    }
+  }, [selectedDate, todayStr]);
+
+  useEffect(() => {
     if (schedule && !scheduleNotesDirtyRef.current) {
-      setNotesDraft(schedule.free_time_notes || '');
+      const nextVal = schedule.free_time_notes || '';
+      latestNotesRef.current = nextVal;
+      setNotesDraft(nextVal);
     }
   }, [schedule, scheduleNotesDirtyRef]);
+
+  useEffect(() => {
+    return () => {
+      if (notesTimerRef.current) {
+        window.clearTimeout(notesTimerRef.current);
+        notesTimerRef.current = null;
+        if (scheduleNotesDirtyRef.current) {
+          void saveScheduleNotesImmediate(latestNotesRef.current).catch(() => {});
+        }
+      }
+    };
+  }, [saveScheduleNotesImmediate, scheduleNotesDirtyRef]);
 
   const selectDate = (dateStr: string) => {
     setSelectedDate(dateStr);
@@ -70,6 +99,7 @@ export const SchedulePage: React.FC = () => {
   };
 
   const handleNotesInput = (val: string) => {
+    latestNotesRef.current = val;
     setNotesDraft(val);
     scheduleNotesDirtyRef.current = true;
     setNotesStatus('Menyimpan...');
@@ -79,7 +109,7 @@ export const SchedulePage: React.FC = () => {
       notesTimerRef.current = null;
       void saveScheduleNotesImmediate(sentVal)
         .then(() => {
-          if (sentVal === val && !notesTimerRef.current) {
+          if (sentVal === latestNotesRef.current && !notesTimerRef.current) {
             scheduleNotesDirtyRef.current = false;
             setNotesStatus('✓ Tersimpan');
           }
@@ -88,7 +118,6 @@ export const SchedulePage: React.FC = () => {
     }, 500);
   };
 
-  const todayStr = getTodayDate();
   const streak = getScheduleStreak(schedule);
   const nowHHMM = getNowHHMM();
 

@@ -1,6 +1,5 @@
 import type { IbadahState, PmoData } from '../types/models';
 
-export const APP_LOCK_PASS = '24062002';
 export const LOCATION_CACHE_TTL_MS = 10 * 60 * 1000;
 
 export const MOOD_LABELS: Record<number, string> = {
@@ -92,9 +91,12 @@ export const SCH_SYNC_LINKS: Record<string, SyncLinkMeta> = {
   sch_maghrib: { type: 'ibadah', prayers: ['maghrib'], label: 'Ibadah Maghrib' },
   sch_isya: { type: 'ibadah', prayers: ['isya'], label: 'Ibadah Isya' },
   sch_cpns_pagi: { type: 'career', targets: ['dt_cpns'], label: 'Target CPNS' },
+  sch_cpns_siang: { type: 'career', targets: ['dt_cpns'], label: 'Target CPNS' },
+  sch_cpns_siang_senin: { type: 'career', targets: ['dt_cpns'], label: 'Target CPNS' },
+  sch_qa_coding: { type: 'career', targets: ['dt_cpns'], label: 'Target CPNS' },
   sch_tryout_minggu: { type: 'career', targets: ['dt_cpns'], label: 'Target CPNS' },
-  sch_qa_coding: { type: 'career', targets: ['dt_qa', 'dt_dev'], label: 'Target QA & Dev' },
-  sch_qa_coding_sabtu: { type: 'career', targets: ['dt_qa', 'dt_dev'], label: 'Target QA & Dev' },
+  sch_qa_coding_sabtu: { type: 'career', targets: ['dt_qa'], label: 'Target Plan B' },
+  sch_planb_minggu: { type: 'career', targets: ['dt_qa'], label: 'Target Plan B' },
 };
 
 export const SCH_CATEGORY_META: Record<string, { label: string; cls: string }> = {

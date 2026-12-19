@@ -4,12 +4,31 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from backend.db import get_db
 from backend.utils import dump_val, load_val, safe_json_list, wib_iso_week_str, wib_now, wib_today_str
 
 VALID_TASK_TYPES = ("daily", "weekly", "once")
+VALID_SHOLAT_KEYS = frozenset({
+    "subuh",
+    "dzuhur",
+    "ashar",
+    "maghrib",
+    "isya",
+    "dhuha",
+    "tahajud",
+    "taubat",
+    "hajat",
+    "jumat",
+})
+
+
+def _validate_sholat_key(raw_key: Any) -> str:
+    key = str(raw_key or "").strip().lower()
+    if key not in VALID_SHOLAT_KEYS:
+        raise ValueError(f"Kunci sholat tidak valid: {raw_key}")
+    return key
 
 
 def normalize_task_type(raw: Any) -> str:
@@ -315,8 +334,9 @@ def save_prayers_db(prayers_dict: Dict[str, Any]) -> None:
     now_iso = wib_now().isoformat()
     with get_db() as con:
         for key, p in prayers_dict.items():
+            clean_key = _validate_sholat_key(key)
             if not isinstance(p, dict):
-                raise ValueError(f"Item doa '{key}' harus berupa objek")
+                raise ValueError(f"Item doa '{clean_key}' harus berupa objek")
             bacaan = p.get("bacaan_sunnah") if isinstance(p.get("bacaan_sunnah"), list) else []
             con.execute("""
                 INSERT INTO prayers (
@@ -332,8 +352,8 @@ def save_prayers_db(prayers_dict: Dict[str, Any]) -> None:
                     doa_penutup = excluded.doa_penutup,
                     updated_at = excluded.updated_at;
             """, (
-                str(key),
-                str(p.get("name") or str(key).capitalize()),
+                clean_key,
+                str(p.get("name") or clean_key.capitalize()),
                 str(p.get("icon") or "🕌"),
                 str(p.get("theme") or ""),
                 json.dumps(bacaan, ensure_ascii=False),
@@ -346,13 +366,14 @@ def save_prayers_db(prayers_dict: Dict[str, Any]) -> None:
 
 def update_prayer_single_db(sholat_key: str, payload: Dict[str, Any]) -> None:
     """Update custom prayer or sunnah reading for a single sholat."""
+    clean_key = _validate_sholat_key(sholat_key)
     if not isinstance(payload, dict):
         raise ValueError("Payload doa harus berupa objek")
     now_iso = wib_now().isoformat()
     with get_db() as con:
-        existing = con.execute("SELECT * FROM prayers WHERE sholat_key = ?", (sholat_key,)).fetchone()
+        existing = con.execute("SELECT * FROM prayers WHERE sholat_key = ?", (clean_key,)).fetchone()
         if existing:
-            new_name = str(payload.get("name") or existing["name"] or sholat_key.capitalize()) if "name" in payload else existing["name"]
+            new_name = str(payload.get("name") or existing["name"] or clean_key.capitalize()) if "name" in payload else existing["name"]
             new_icon = str(payload.get("icon") or existing["icon"] or "🕌") if "icon" in payload else existing["icon"]
             new_doa = dump_val(payload.get("doa_khusus")) if "doa_khusus" in payload else existing["doa_khusus"]
             if "bacaan_sunnah" in payload:
@@ -375,7 +396,7 @@ def update_prayer_single_db(sholat_key: str, payload: Dict[str, Any]) -> None:
                     theme = ?,
                     updated_at = ?
                 WHERE sholat_key = ?;
-            """, (new_name, new_icon, new_doa, new_bacaan, new_pembuka, new_penutup, new_theme, now_iso, sholat_key))
+            """, (new_name, new_icon, new_doa, new_bacaan, new_pembuka, new_penutup, new_theme, now_iso, clean_key))
         else:
             raw_bac = payload.get("bacaan_sunnah")
             con.execute("""
@@ -383,8 +404,8 @@ def update_prayer_single_db(sholat_key: str, payload: Dict[str, Any]) -> None:
                     sholat_key, name, icon, theme, bacaan_sunnah, pembuka_doa, doa_khusus, doa_penutup, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
-                sholat_key,
-                str(payload.get("name") or sholat_key.capitalize()),
+                clean_key,
+                str(payload.get("name") or clean_key.capitalize()),
                 str(payload.get("icon") or "🕌"),
                 str(payload.get("theme") or ""),
                 json.dumps(raw_bac if isinstance(raw_bac, list) else [], ensure_ascii=False),

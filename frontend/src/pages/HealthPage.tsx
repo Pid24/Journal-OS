@@ -287,8 +287,20 @@ export const HealthPage: React.FC = () => {
                     <div className="phase-title-group">
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <span className="phase-detail-name">{currentPhase.name}</span>
-                        <span className={`health-phase-status ${currentPhase.status === 'in_progress' ? 'in_progress' : 'upcoming'}`}>
-                          {currentPhase.status === 'in_progress' ? 'Sedang Berjalan' : currentPhase.status_label || 'Mendatang'}
+                        <span
+                          className={`health-phase-status ${
+                            currentPhase.status === 'completed'
+                              ? 'completed'
+                              : currentPhase.status === 'in_progress'
+                                ? 'in_progress'
+                                : 'upcoming'
+                          }`}
+                        >
+                          {currentPhase.status === 'completed'
+                            ? currentPhase.status_label || 'Selesai'
+                            : currentPhase.status === 'in_progress'
+                              ? 'Sedang Berjalan'
+                              : currentPhase.status_label || 'Mendatang'}
                         </span>
                       </div>
                       <span className="phase-detail-period">🗓️ {currentPhase.period}</span>

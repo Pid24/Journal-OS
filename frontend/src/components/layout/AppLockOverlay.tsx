@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { APP_LOCK_PASS } from '../../data/presets';
+import { api } from '../../api/client';
 import { useApp } from '../../state/AppContext';
 import { playHapticSound } from '../../utils/sound';
 
@@ -7,7 +7,8 @@ export const AppLockOverlay: React.FC = () => {
   const { isLocked, unlockApp } = useApp();
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
-  const [error, setError] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [checking, setChecking] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -15,24 +16,36 @@ export const AppLockOverlay: React.FC = () => {
     if (isLocked) {
       setPassword('');
       setShowPwd(false);
-      setError(false);
+      setErrorMsg('');
+      setChecking(false);
       window.setTimeout(() => inputRef.current?.focus(), 60);
     }
   }, [isLocked]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password.trim() === APP_LOCK_PASS) {
-      setPassword('');
-      setShowPwd(false);
-      setError(false);
-      unlockApp();
-    } else {
+    const candidate = password.trim();
+    if (!candidate || checking) return;
+    setChecking(true);
+    try {
+      const res = await api.verifyLockPassword(candidate);
+      if (res.unlocked) {
+        setPassword('');
+        setShowPwd(false);
+        setErrorMsg('');
+        unlockApp();
+      } else {
+        playHapticSound('error');
+        setErrorMsg('Kata sandi salah. Silakan coba lagi.');
+        setShakeKey((k) => k + 1);
+        setPassword('');
+        inputRef.current?.focus();
+      }
+    } catch {
       playHapticSound('error');
-      setError(true);
-      setShakeKey((k) => k + 1);
-      setPassword('');
-      inputRef.current?.focus();
+      setErrorMsg('Server tidak terjangkau. Pastikan Journal OS aktif lalu coba lagi.');
+    } finally {
+      setChecking(false);
     }
   };
 
@@ -52,7 +65,7 @@ export const AppLockOverlay: React.FC = () => {
         <h2 id="lock-overlay-title" className="lock-title">Journal OS Terkunci</h2>
         <p className="lock-subtitle">Masukkan kata sandi untuk membuka catatan pribadimu</p>
 
-        <form onSubmit={handleSubmit} className="lock-form">
+        <form onSubmit={(e) => void handleSubmit(e)} className="lock-form">
           <div className="lock-input-group">
             <input
               ref={inputRef}
@@ -61,6 +74,7 @@ export const AppLockOverlay: React.FC = () => {
               placeholder="Masukkan kata sandi..."
               autoComplete="current-password"
               required
+              disabled={checking}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
@@ -74,9 +88,9 @@ export const AppLockOverlay: React.FC = () => {
               <span>{showPwd ? '🙈' : '👁️'}</span>
             </button>
           </div>
-          {error && <div className="lock-error">Kata sandi salah. Silakan coba lagi.</div>}
-          <button type="submit" className="lock-submit-btn">
-            <span>Buka Kunci</span>
+          {errorMsg && <div className="lock-error">{errorMsg}</div>}
+          <button type="submit" className="lock-submit-btn" disabled={checking}>
+            <span>{checking ? 'Memeriksa...' : 'Buka Kunci'}</span>
             <span className="lock-btn-arrow">→</span>
           </button>
         </form>

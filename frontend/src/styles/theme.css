@@ -4089,6 +4089,11 @@ html, body {
   color: #10B981;
 }
 
+.health-phase-status.completed {
+  background: rgba(59, 130, 246, 0.15);
+  color: #3B82F6;
+}
+
 .health-phase-status.upcoming {
   background: var(--bg-subtle);
   color: var(--text-muted);
